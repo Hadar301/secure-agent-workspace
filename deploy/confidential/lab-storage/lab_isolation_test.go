@@ -598,7 +598,7 @@ func TestLabOwnershipClientChecksIdentityAndSafeResponse(t *testing.T) {
 				}
 				var req map[string]interface{}
 				if json.Unmarshal(raw, &req) != nil || len(req) != 4 ||
-					req["podUID"] != peer.Spec.PodUID || req["volumeID"] != peer.Spec.VolumeID || req["stagingPath"] != peer.Spec.StagingTargetPath {
+					req["podUID"] != peer.Spec.PodUID || req["volumeID"] != "approved-cloud-disk" || req["stagingPath"] != peer.Spec.StagingTargetPath {
 					t.Error("ownership request identity changed")
 					return
 				}
@@ -626,7 +626,7 @@ func TestLabOwnershipClientChecksIdentityAndSafeResponse(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
-			result, e := requestLabOwnership(ctx, path, peer)
+			result, e := requestLabOwnership(ctx, path, peer, "approved-cloud-disk")
 			if mode == "initialized" || mode == "verified" {
 				if e != nil || !ownershipSuccess(result) {
 					t.Fatal("approved ownership response rejected")
@@ -665,5 +665,86 @@ func TestLabOwnershipSuccessSurvivesPublishStatus(t *testing.T) {
 		if report.Status.State != api.NodePublishVolumeApplied || report.Status.Reason != reason {
 			t.Fatal("ownership evidence lost on publish")
 		}
+	}
+}
+
+// The wrapper record is keyed by PV name; the CSI request carries the cloud ID.
+func TestLabOwnershipUsesCachedStageCloudIdentity(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-only protocol test; runs in the Linux build")
+	}
+	original := api.PeerpodVolume{ObjectMeta: metav1.ObjectMeta{Name: "pvc-lab", Namespace: "lab", ResourceVersion: "1"}}
+	original.Spec.PodUID = "01234567-89ab-4cde-8fab-0123456789ab"
+	original.Spec.VolumeID = "pvc-lab"
+	original.Spec.VolumeName = "pvc-lab"
+	original.Spec.StagingTargetPath = "/lab/stage"
+	original.Spec.WrapperNodeStageVolumeReq = `{"volumeId":"approved-cloud-disk"}`
+	original.Spec.WrapperControllerPublishVolumeRes = `{"publishContext":{"LUN":"0"}}`
+	original.Status.State = api.ControllerPublishVolumeApplied
+	var report api.PeerpodVolume
+	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			json.NewEncoder(w).Encode(original)
+			return
+		}
+		if json.NewDecoder(r.Body).Decode(&report) != nil {
+			t.Error("invalid status")
+		}
+		json.NewEncoder(w).Encode(report)
+	}))
+	defer apiServer.Close()
+	client, e := peerclient.NewForConfig(&rest.Config{Host: apiServer.URL})
+	if e != nil {
+		t.Fatal(e)
+	}
+	backendPath := filepath.Join(t.TempDir(), "backend.sock")
+	listener, e := net.Listen("unix", backendPath)
+	if e != nil {
+		t.Fatal(e)
+	}
+	backend := &labStageBackend{}
+	server := grpc.NewServer()
+	csi.RegisterNodeServer(server, backend)
+	go server.Serve(listener)
+	defer server.Stop()
+	ownerPath := filepath.Join(t.TempDir(), "owner.sock")
+	owner, e := net.ListenUnix("unix", &net.UnixAddr{Name: ownerPath, Net: "unix"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer owner.Close()
+	if os.Chmod(ownerPath, 0600) != nil {
+		t.Fatal("socket mode failed")
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, e := owner.AcceptUnix()
+		if e != nil {
+			return
+		}
+		defer conn.Close()
+		raw, e := io.ReadAll(conn)
+		if e != nil {
+			return
+		}
+		var r map[string]interface{}
+		if json.Unmarshal(raw, &r) != nil || r["volumeID"] != "approved-cloud-disk" || r["podUID"] != original.Spec.PodUID {
+			t.Error("PV record name replaced the approved cloud ID")
+			return
+		}
+		_ = json.NewEncoder(conn).Encode(map[string]interface{}{"version": 1, "reason": "GuestOwnershipInitialized"})
+	}()
+	service := NewPodVMNodeService(backendPath, "lab", client)
+	service.OwnershipSocket = ownerPath
+	service.operationTimeout = time.Second
+	service.ReproduceNodeStageVolume(&original)
+	<-done
+	if report.Status.State != api.NodeStageVolumeApplied || report.Status.Reason != "GuestOwnershipInitialized" {
+		t.Fatal("approved cloud disk did not pass ownership gate")
+	}
+	if original.Spec.VolumeID != "pvc-lab" {
+		t.Fatal("wrapper record identity was changed")
 	}
 }
