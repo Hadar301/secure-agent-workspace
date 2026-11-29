@@ -751,6 +751,38 @@ def approved_credential_references(site, owner, profile, secret_names, kv_mount,
         raise AttestationError("CredentialReferenceRejected")
     return result
 
+def _guest_components(cfg, owner, registration, policy):
+    """Use only validated settings and a checked policy from a trusted caller."""
+    aa = ("[token_configs]\n"
+          "[token_configs.coco_as]\nurl = "+json.dumps(cfg["kbsURL"])+"\n"
+          "[token_configs.kbs]\nurl = "+json.dumps(cfg["kbsURL"])
+          +"\ncert = "+json.dumps(cfg["kbsCA"])+"\n")
+    cdh = ("socket = \"unix:///run/confidential-containers/cdh.sock\"\ncredentials = []\n[kbc]\nname = \"cc_kbc\"\nurl = "
+           +json.dumps(cfg["kbsURL"])+"\nkbs_cert = "+json.dumps(cfg["kbsCA"])
+           +"\n[image]\nimage_security_policy_uri = "
+           +json.dumps("kbs:///"+resource(owner, registration, "image-policy"))+"\n")
+    return {"aa.toml": aa, "cdh.toml": cdh, "policy.rego": policy}
+
+
+def encode_initdata(values):
+    """Encode the three supported public guest components deterministically."""
+    if (not isinstance(values,dict) or set(values)!={'aa.toml','cdh.toml','policy.rego'}
+            or any(not isinstance(v,str) for v in values.values())
+            or sum(len(v.encode()) for v in values.values())>1024*1024):
+        raise AttestationError('AttestationInitdataRejected')
+    # Format follows OSC initdata: only supported guest component keys.
+    text = 'version = "0.1.0"\nalgorithm = "sha256"\n[data]\n'
+    text += "".join(json.dumps(k)+" = "+json.dumps(v, ensure_ascii=True)+"\n" for k,v in sorted(values.items()))
+    raw = text.encode()
+    if len(raw)>1024*1024:
+        raise AttestationError('AttestationInitdataRejected')
+    compressed = io.BytesIO()
+    with gzip.GzipFile(fileobj=compressed, mode="wb", filename="", mtime=0) as stream:
+        stream.write(raw)
+    return {"annotation":base64.b64encode(compressed.getvalue()).decode(),
+            "sha256":hashlib.sha256(raw).hexdigest()}
+
+
 def initdata(site, owner, registration, installation, slot, role):
     cfg = validate(site)
     if cfg is None or role not in {"supervisor", "workload"}:
@@ -787,24 +819,8 @@ def initdata(site, owner, registration, installation, slot, role):
         # Resource policy must bind that verified measurement to this identity.
         policy = IDENTITY_MEMBER.sub(
             '\"saw_identity\": ' + canonical(identity), cfg["guestPolicy"], count=1)
-    aa = ("[token_configs]\n"
-          "[token_configs.coco_as]\nurl = "+json.dumps(cfg["kbsURL"])+"\n"
-          "[token_configs.kbs]\nurl = "+json.dumps(cfg["kbsURL"])
-          +"\ncert = "+json.dumps(cfg["kbsCA"])+"\n")
-    cdh = ("socket = \"unix:///run/confidential-containers/cdh.sock\"\ncredentials = []\n[kbc]\nname = \"cc_kbc\"\nurl = "
-           +json.dumps(cfg["kbsURL"])+"\nkbs_cert = "+json.dumps(cfg["kbsCA"])
-           +"\n[image]\nimage_security_policy_uri = "
-           +json.dumps("kbs:///"+resource(owner, registration, "image-policy"))+"\n")
-    values = {"aa.toml": aa, "cdh.toml": cdh, "policy.rego": policy}
-    # Format follows OSC initdata: only supported guest component keys.
-    text = 'version = "0.1.0"\nalgorithm = "sha256"\n[data]\n'
-    text += "".join(json.dumps(k)+" = "+json.dumps(v, ensure_ascii=True)+"\n" for k,v in sorted(values.items()))
-    raw = text.encode()
-    compressed = io.BytesIO()
-    with gzip.GzipFile(fileobj=compressed, mode="wb", filename="", mtime=0) as stream:
-        stream.write(raw)
-    return {"identity": identity, "annotation": base64.b64encode(compressed.getvalue()).decode(),
-            "sha256": hashlib.sha256(raw).hexdigest(), "boundarySHA256": digest(cfg)}
+    encoded = encode_initdata(_guest_components(cfg, owner, registration, policy))
+    return {"identity": identity, **encoded, "boundarySHA256": digest(cfg)}
 
 
 def verify_launch_spec(settings, slot, sandbox_spec):

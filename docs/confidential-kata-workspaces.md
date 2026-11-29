@@ -1928,6 +1928,32 @@ write cluster resources or release a scheduling gate.
 Public-image component tests passed for both complete Pod shapes: initializer
 and workload. These are local generator tests. They do not prove image
 signature verification, hardware attestation, guest startup or disk access.
-The next source steps are measured init-data assembly, driver integration and
-controlled lifecycle ordering. A separately reviewed live canary is still
+The measured init-data operation below completes source assembly. Driver
+integration and controlled lifecycle ordering remain pending. A separately reviewed live canary is still
 required before real provider keys or qualification changes.
+
+
+### Measured storage init-data candidate
+
+Use `compile-storage-initdata` with the same arguments as
+`compile-storage-policy` to prepare the three guest components. This operation
+runs the same checked generator path. It does not accept a caller-supplied
+policy artifact. It binds the checked owner, registration, installation, slot
+and Pod role into the measured policy. The initializer has role `initializer`;
+it cannot reuse the workload identity. The measured storage boundary also
+binds the subject and complete approved storage configuration.
+
+The operation uses the existing AA/CDH configuration function and one shared
+deterministic encoder. Ordinary schema-2 init-data and the bootstrap binder use
+that same encoder. The only supported guest components remain `aa.toml`,
+`cdh.toml` and `policy.rego`. The workload's exact public bootstrap reference
+enters `policy.rego` when per-Pod binding is enabled. No credential enters any
+of these components.
+
+The new local file contains the final policy, annotation and uncompressed
+init-data hash. Its status stays `prepared-unqualified`, and the associated
+reservation request stays `initdataPending`. The artifact is not a Trustee
+measurement approval or a final launch receipt. Generate and verify the exact
+reference values, load the reviewed Trustee mappings and complete the existing
+administrator review before any gate release. Source assembly does not enable
+the schema-3 driver or prove hardware attestation.

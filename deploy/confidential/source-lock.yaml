@@ -77,9 +77,9 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/launch_authority.py
     sha256: e0c9f23565e315d52e118aa9eedd46987907bdad042fed7a028396382f3ace6b
   - path: scripts/saw-confidential-launch.py
-    sha256: 09c088325dfddfd96706f0d21e23ab2ded6420dd93543256664c0cf7d709d95b
+    sha256: 7691148cfc35e29a93973fd0afee3b8a8dbc22026e4d4d2ce8a696f5b5cbed3a
   - path: kubernetes-runtime/saw_kubernetes/bootstrap_binding.py
-    sha256: 6308c5d56fb681487b2c93077930f15141f2f6074da9fe044399f641b98ceb3e
+    sha256: c8944b9f34d58cd1c1373cbecbe7336d19533adc076e76797d6a8393811cf393
   - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
     sha256: 7469bb011cea7fbb6a810f973997717b08c678522d4debbea31ca18639c45d43
   - path: scripts/confidential-artifacts.py
@@ -87,7 +87,7 @@ experimentalStorageLaunch:
   - path: deploy/confidential/admission-test/secret_template_test.go
     sha256: a2b7de9846692bb57583780b83cd7104a1e750b1f2cf8582dbef6e0bc4e2df5d
   - path: kubernetes-runtime/saw_kubernetes/storage_policy.py
-    sha256: db7571204be431cd0f3526d97407f5f23accd964017c8f26551aa40633c6edd6
+    sha256: 226b4380e1fee6355da049ee2f0c9afb8e45bc7638bedd4530f90f5fb5f7ce81
   - path: kubernetes-runtime/saw_kubernetes/storage_runtime_policy.py
     sha256: 229ce25e9bd7f5f941f9f98068c098bc9c903f6b056a03f25d3e05c509b1d665
   - path: kubernetes-runtime/saw_kubernetes/policy_assets/rules.rego
@@ -108,12 +108,12 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: 351a9d0b4008ac942f724e9d3a6592eb61fbb45cef930a1a8d927f7b6d80a9ff
+    sourceSHA256: da263d146fe3c8e36395210a2f2e03561974336851cae512aa8449ac7f2d4617
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false
     privateImageAuthentication: false
-    measuredInitdataAssembly: false
+    measuredInitdataAssembly: true
     driverIntegration: false
     liveQualification: false
     generatorImage: quay.io/openshift_sandboxed_containers/coco-tools@sha256:ad6e652427ca263faf7e1ab089871c35bf62f8822b817db6ffc5a19d2acfbefb

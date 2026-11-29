@@ -166,14 +166,9 @@ def bind_initdata(encoded, identity):
         policy=value['data']['policy.rego']
         if CONSTANT in policy: raise ValueError()
         value['data']['policy.rego']=policy.rstrip()+'\n\n'+CONSTANT+' := '+a.canonical(identity)+'\n'
-        raw=('version = "0.1.0"\nalgorithm = "sha256"\n[data]\n'+''.join(
-            json.dumps(k)+' = '+json.dumps(v,ensure_ascii=True)+'\n' for k,v in sorted(value['data'].items()))).encode()
-        stream=io.BytesIO()
-        with gzip.GzipFile(fileobj=stream,mode='wb',filename='',mtime=0) as zipped:
-            zipped.write(raw)
-        result=base64.b64encode(stream.getvalue()).decode()
-        verify_initdata(result,identity)
-        return {'annotation':result,'sha256':hashlib.sha256(raw).hexdigest(),'bootstrapSHA256':a.digest(identity)}
+        result=a.encode_initdata(value['data'])
+        verify_initdata(result['annotation'],identity)
+        return {**result,'bootstrapSHA256':a.digest(identity)}
     except Exception:
         raise BootstrapError('ConfidentialBootstrapMeasurementRejected') from None
 

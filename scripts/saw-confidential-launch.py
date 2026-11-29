@@ -16,7 +16,7 @@ from saw_kubernetes import attestation, launch_approval as launch, launch_author
 
 
 OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
-              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "compile-storage-policy", "bind-bootstrap-policy"]
+              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "compile-storage-policy", "compile-storage-initdata", "bind-bootstrap-policy"]
 
 
 def unique(pairs):
@@ -198,18 +198,22 @@ def execute(args, client):
             stream.write(result["annotation"]+"\n")
         return {"reason":"ConfidentialBootstrapPolicyBound", "initdataSHA256":result["sha256"],
                 "bootstrapSHA256":result["bootstrapSHA256"], "request":request}
-    if args.operation == "compile-storage-policy":
+    if args.operation in {"compile-storage-policy", "compile-storage-initdata"}:
         if (not isinstance(storage, dict) or storage.get("schemaVersion") != 3
                 or not args.output or not args.runtime_profile
                 or args.pod_uid != pod["metadata"]["uid"] or args.pod_sha256 != launch.pod_digest(pod)):
             raise launch.LaunchError("ConfidentialLaunchReservationRequired")
-        prepared = storage_policy.prepare(pod, storage, read, load(args.runtime_profile))
+        compile_policy = (storage_policy.prepare_initdata if args.operation == "compile-storage-initdata"
+                          else storage_policy.prepare)
+        prepared = compile_policy(pod, storage, read, load(args.runtime_profile))
         namespace_checked()
         fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as stream:
             stream.write(attestation.canonical(prepared)+"\n")
-        return {"reason":"ConfidentialStoragePolicyPreparedUnqualified",
-                "policySHA256":prepared["policySHA256"],"request":prepared["request"]}
+        return {"reason":("ConfidentialStorageInitdataPreparedUnqualified" if args.operation == "compile-storage-initdata"
+                          else "ConfidentialStoragePolicyPreparedUnqualified"),
+                "policySHA256":prepared["policySHA256"],"request":prepared["request"],
+                **({"initdataSHA256":prepared["initdata"]["sha256"]} if "initdata" in prepared else {})}
     if args.operation == "policy-input":
         if (not isinstance(storage, dict) or storage.get("schemaVersion") != 3
                 or not args.output or args.pod_uid != pod["metadata"]["uid"]

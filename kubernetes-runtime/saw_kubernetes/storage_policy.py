@@ -236,3 +236,29 @@ def prepare(pod, config, read, runtime_profile):
     return {'schemaVersion':1,'status':'prepared-unqualified','generatorImage':GENERATOR_IMAGE,
             'request':receipt,'generatorInputSHA256':a.digest(latest),
             'policySHA256':hashlib.sha256(policy.encode()).hexdigest(),'policy':policy}
+
+
+def prepare_initdata(pod, config, read, runtime_profile):
+    """Prepare a measured candidate. This never approves or releases it."""
+    from . import storage_contract, bootstrap_binding
+    config=storage_contract.validate(config)
+    prepared=prepare(pod,config,read,runtime_profile)
+    try:
+        role=prepared['request']['instance']['role']
+        if role not in storage_contract.ROLES or prepared['policy'].count(a.IDENTITY_MARKER)!=1: raise ValueError()
+        original=config['identity']
+        identity={key:original[key] for key in ('owner','registration','installation')}
+        identity.update(slot=original['workspace']+'/'+original['sandbox'],role=role)
+        policy=prepared['policy'].replace(a.IDENTITY_MARKER,a.canonical(identity))
+        components=a._guest_components(config['attestation'],original['owner'],original['registration'],policy)
+        encoded=a.encode_initdata(components)
+        reference=prepared['request'].get('bootstrapReference')
+        if reference is not None:
+            if role!='workload': raise ValueError()
+            encoded=bootstrap_binding.bind_initdata(encoded['annotation'],reference)
+        decoded=bootstrap_binding._initdata(encoded['annotation'])
+        final_policy=decoded['data']['policy.rego']
+        return {**prepared,'policy':final_policy,'policySHA256':hashlib.sha256(final_policy.encode()).hexdigest(),
+                'initdata':{**encoded,'identity':identity,'boundarySHA256':a.digest(config)}}
+    except Exception:
+        raise PolicyError('ConfidentialStorageInitdataRejected') from None

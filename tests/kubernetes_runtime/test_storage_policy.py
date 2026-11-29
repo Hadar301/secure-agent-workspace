@@ -204,8 +204,9 @@ def test_prepare_rechecks_dependencies_after_generator(monkeypatch,enrolled):
         m.prepare(pod,config,objects.__getitem__,PROFILE)
 
 
+@pytest.mark.parametrize('operation',['compile-storage-policy','compile-storage-initdata'])
 @pytest.mark.parametrize('change',['none','stale-uid','existing-output'])
-def test_compile_cli_writes_only_new_local_artifact(monkeypatch,enrolled,tmp_path,change):
+def test_compile_cli_writes_only_new_local_artifact(monkeypatch,enrolled,tmp_path,change,operation):
     import importlib.util
     pod,config,objects=reserved(enrolled,'workload')
     spec=importlib.util.spec_from_file_location('storage_compile_cli',ROOT/'scripts/saw-confidential-launch.py')
@@ -214,7 +215,7 @@ def test_compile_cli_writes_only_new_local_artifact(monkeypatch,enrolled,tmp_pat
     boundary,profile,output=tmp_path/'boundary.json',tmp_path/'profile.json',tmp_path/'review.json'
     boundary.write_text(json.dumps(config));profile.write_text(json.dumps(PROFILE))
     if change=='existing-output': output.write_text('retained')
-    args=cli.parser().parse_args(['compile-storage-policy','--context','test-context','--namespace','saw-alice',
+    args=cli.parser().parse_args([operation,'--context','test-context','--namespace','saw-alice',
         '--pod','notebook','--boundary-sha256',a.digest(config),'--storage-approval',str(boundary),
         '--runtime-profile',str(profile),'--pod-uid',pod['metadata']['uid'] if change!='stale-uid' else 'foreign',
         '--pod-sha256',launch_approval.pod_digest(pod),'--output',str(output)])
@@ -225,7 +226,10 @@ def test_compile_cli_writes_only_new_local_artifact(monkeypatch,enrolled,tmp_pat
         def command(self,*args): pytest.fail('compiler must not write to cluster')
     if change=='none':
         result=cli.execute(args,Client())
-        assert result['reason']=='ConfidentialStoragePolicyPreparedUnqualified'
+        assert result['reason']==('ConfidentialStoragePolicyPreparedUnqualified' if operation=='compile-storage-policy'
+                                  else 'ConfidentialStorageInitdataPreparedUnqualified')
+        if operation=='compile-storage-initdata':
+            assert result['initdataSHA256']==json.loads(output.read_text())['initdata']['sha256']
         assert output.stat().st_mode & 0o777==0o600
         assert json.loads(output.read_text())['request']['initdataPending'] is True
     elif change=='stale-uid':
@@ -253,3 +257,65 @@ def test_prepared_policy_passes_opa_and_keeps_debug_requests_denied(monkeypatch,
             capture_output=True,text=True,timeout=20)
         assert evaluated.returncode==0
         assert json.loads(evaluated.stdout)['result'][0]['expressions'][0]['value'] is False
+
+from saw_kubernetes import bootstrap_binding
+from .test_bootstrap_binding import bound
+
+
+@pytest.mark.parametrize('role',storage_contract.ROLES)
+def test_measured_storage_candidate_reuses_aa_cdh_and_binds_role(monkeypatch,enrolled,role):
+    pod,config,objects=reserved(enrolled,role)
+    fake_generated(monkeypatch,role)
+    result=m.prepare_initdata(pod,config,objects.__getitem__,PROFILE)
+    identity=result['initdata']['identity']
+    assert identity=={'owner':'alice','registration':config['identity']['registration'],
+        'installation':config['identity']['installation'],'slot':'default/notebook','role':role}
+    decoded=bootstrap_binding._initdata(result['initdata']['annotation'])
+    assert set(decoded['data'])=={'aa.toml','cdh.toml','policy.rego'}
+    legacy=a.initdata({'attestation':config['attestation']},'alice',config['identity']['registration'],
+        config['identity']['installation'],'default/notebook','workload')
+    legacy_data=bootstrap_binding._initdata(legacy['annotation'])['data']
+    for key in ('aa.toml','cdh.toml'): assert decoded['data'][key]==legacy_data[key]
+    assert a.IDENTITY_MARKER not in result['policy']
+    assert decoded['data']['policy.rego']==result['policy']
+    assert '"role":"'+role+'"' in result['policy']
+    assert result['request']['initdataPending'] is True
+    assert result['status']=='prepared-unqualified'
+    assert result==m.prepare_initdata(pod,config,objects.__getitem__,PROFILE)
+
+
+def test_measured_workload_binds_full_bootstrap_reference(monkeypatch,bound):
+    pod,config,objects,secret,parent=bound
+    del pod['metadata']['annotations'][a.ANNOTATION]
+    objects['/api/v1/namespaces/saw-alice/pods/notebook']=pod
+    fake_generated(monkeypatch,'workload')
+    result=m.prepare_initdata(pod,config,objects.__getitem__,PROFILE)
+    reference=result['request']['bootstrapReference']
+    assert reference['generation']==parent['metadata']['annotations']['openshell.ai/sandbox-runtime-generation']
+    assert reference['secretUID']==secret['metadata']['uid']
+    bootstrap_binding.verify_initdata(result['initdata']['annotation'],reference)
+    assert result['initdata']['bootstrapSHA256']==a.digest(reference)
+    changed=copy.deepcopy(reference);changed['secretUID']='00000000-0000-4000-8000-000000009999'
+    with pytest.raises(bootstrap_binding.BootstrapError):
+        bootstrap_binding.verify_initdata(result['initdata']['annotation'],changed)
+
+
+def test_canonical_encoder_retains_legacy_bytes():
+    import hashlib
+    values={'aa.toml':'public-aa','cdh.toml':'public-cdh','policy.rego':'package agent_policy\n'}
+    raw=('version = "0.1.0"\nalgorithm = "sha256"\n[data]\n'+''.join(
+        json.dumps(k)+' = '+json.dumps(v,ensure_ascii=True)+'\n' for k,v in sorted(values.items()))).encode()
+    result=a.encode_initdata(values)
+    assert gzip.decompress(base64.b64decode(result['annotation']))==raw
+    assert result['sha256']==hashlib.sha256(raw).hexdigest()
+    assert result==a.encode_initdata(values)
+
+
+@pytest.mark.parametrize('change',['extra-component','missing-component','not-text','oversize'])
+def test_canonical_encoder_rejects_unsupported_input(change):
+    values={'aa.toml':'public-aa','cdh.toml':'public-cdh','policy.rego':'public-policy'}
+    if change=='extra-component': values['secret']='PRIVATE_INPUT'
+    elif change=='missing-component': del values['aa.toml']
+    elif change=='not-text': values['cdh.toml']={'private':'PRIVATE_INPUT'}
+    else: values['policy.rego']='x'*(1024*1024+1)
+    with pytest.raises(a.AttestationError,match='^AttestationInitdataRejected$'):a.encode_initdata(values)
