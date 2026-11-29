@@ -24,7 +24,7 @@ READ_COMMAND = 'set -eu; /usr/local/bin/saw-azure-disk-links --verify-work-mount
 FIELDS = {"registration", "nodeName", "runtimeClass", "image", "claimName", "podUID", "pvName", "apiAudience", "apiHost", "apiPort", "applicationUID", "volumeID"}
 
 
-def build(site):
+def _build_single(site):
     """Return a preview only. Its UID and claim inputs must later be reserved."""
     try:
         if not isinstance(site, dict) or set(site) not in [FIELDS, FIELDS | {"testMode"}]:
@@ -101,6 +101,85 @@ def build(site):
                     {"downwardAPI": {"items": [{"path": "namespace", "fieldRef": {"fieldPath": "metadata.namespace"}}]}}]}}]}}
     except (ValueError, TypeError, KeyError, AttributeError):
         raise ContractError("LabGuestContractRejected") from None
+
+
+THREE_FIELDS = (FIELDS - {"claimName", "pvName", "volumeID"}) | {"volumes", "testMode"}
+VOLUME_FIELDS = {"role", "claimName", "claimUID", "pvName", "pvUID", "recordUID", "volumeID"}
+
+
+def volume_plan(site):
+    """Return only the exact public identities bound into the measured command."""
+    try:
+        if not isinstance(site, dict) or set(site) != THREE_FIELDS or site["testMode"] not in {"seed", "verify"}:
+            raise ValueError()
+        values = site["volumes"]
+        if not isinstance(values, list) or len(values) != 3:
+            raise ValueError()
+        seen_uids, seen_pvs, seen_claims = set(), set(), set()
+        group = None
+        result = []
+        for role, value in zip(["work", "gate", "audit"], values):
+            if not isinstance(value, dict) or set(value) != VOLUME_FIELDS or value["role"] != role:
+                raise ValueError()
+            for key in ["pvName", "claimName"]:
+                if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,251}", value[key]) or ".." in value[key]:
+                    raise ValueError()
+            if value["pvName"] in seen_pvs or value["claimName"] in seen_claims:
+                raise ValueError()
+            seen_pvs.add(value["pvName"])
+            seen_claims.add(value["claimName"])
+            for key in ["pvUID", "claimUID", "recordUID"]:
+                if (str(uuid.UUID(value[key])) != value[key] or value[key] in seen_uids
+                        or not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", value[key])):
+                    raise ValueError()
+                seen_uids.add(value[key])
+            suffix = "/disks/" + value["pvName"]
+            if not re.fullmatch(r"/subscriptions/[a-f0-9-]{36}/resourceGroups/[A-Za-z0-9_.()-]{1,90}/providers/Microsoft\.Compute" + re.escape(suffix), value["volumeID"]):
+                raise ValueError()
+            prefix = value["volumeID"][:-len(suffix)]
+            if group is not None and prefix != group:
+                raise ValueError()
+            group = prefix
+            result.append(dict(value, readOnly=role == "gate" and site["testMode"] == "verify"))
+        return result
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise ContractError("LabThreeVolumeContractRejected") from None
+
+
+def build(site):
+    if not isinstance(site, dict) or "volumes" not in site:
+        return _build_single(site)
+    plan = volume_plan(site)
+    work = plan[0]
+    single = {key: value for key, value in site.items() if key not in {"volumes", "testMode"}}
+    single.update(claimName=work["claimName"], pvName=work["pvName"], volumeID=work["volumeID"])
+    pod = _build_single(single)
+    encoded = json.dumps(plan, sort_keys=True, separators=(",", ":"))
+    control = "saw-ppvc-" + site["registration"]
+    driver = control + ".disk.csi.saw.redhat.com"
+    disk, wrapper, app = pod["spec"]["containers"]
+    disk["args"] = ["mount -t devtmpfs none /dev && exec /usr/local/bin/saw-azure-disk-links --serve-ownership --registration=" + site["registration"] + " --pod-uid=$POD_UID --driver=" + driver + " --volume-plan-json=" + shlex.quote(encoded)]
+    wrapper["args"].append("--volume-plan-json=" + encoded)
+    app["command"] = ["/usr/local/bin/saw-azure-disk-links"]
+    app["args"] = ["--exercise-volumes", site["testMode"]]
+    app["volumeMounts"] = [{"name": v["role"], "mountPath": "/" + v["role"], "mountPropagation": "HostToContainer", **({"readOnly": True} if v["readOnly"] else {})} for v in plan]
+    claims = [{"name": v["role"], "persistentVolumeClaim": {"claimName": v["claimName"], **({"readOnly": True} if v["readOnly"] else {})}} for v in plan]
+    pod["spec"]["volumes"][3:4] = claims
+    pod["metadata"]["annotations"]["io.confidentialcontainers.org.peerpodvolumes.target_path"] = ",".join("/var/lib/kubelet/pods/" + site["podUID"] + "/volumes/kubernetes.io~csi/" + v["pvName"] + "/mount" for v in plan)
+    return pod
+
+
+def _checked_generator_layout(oci, name, site):
+    """Normalize only the three reviewed data mounts for the fixed-layout hash."""
+    result = copy.deepcopy(oci)
+    if name != "mount-check" or "volumes" not in site:
+        return result
+    plan = volume_plan(site)
+    expected = [{"destination": "/" + v["role"], "source": "$(sfprefix)" + v["role"] + "$", "type_": "bind", "options": ["rbind", "rprivate", "ro" if v["readOnly"] else "rw"]} for v in plan]
+    if result["Mounts"][-3:] != expected:
+        raise ValueError()
+    result["Mounts"][-3:] = [{"destination": "/work", "source": "$(sfprefix)work$", "type_": "bind", "options": ["rbind", "rprivate", "rw"]}]
+    return result
 
 
 def validate(pod, site):
@@ -382,7 +461,8 @@ def compile_policy(pod, site, generated, runtime_profile, *, admission_context=N
             for env in declared["env"]:
                 if process["Env"].count(env["name"] + "=" + env["value"]) != 1:
                     raise ValueError()
-            if any(a.digest(o[key]) != value for key, value in FIXED_LAYOUT[name].items()):
+            layout = _checked_generator_layout(o, name, site)
+            if any(a.digest(layout[key]) != value for key, value in FIXED_LAYOUT[name].items()):
                 raise ValueError()
             declared_env = {entry["name"] for entry in declared["env"]}
             base_env = [v for v in process["Env"] if v.split("=", 1)[0] not in declared_env]
@@ -451,18 +531,22 @@ saw_storage_lab_mount_label(oci) if {
         converted_data["saw_storage_lab"] = {"podUID": site["podUID"], "roles": roles, "originalPodSHA256": a.digest(pod), "previewOnly": admission_context is None, "admissionContextSHA256": a.digest(admission_context)}
         # Generated HostToContainer uses rprivate. CRI-O uses rslave for it.
         app = next(c for c in converted_data["containers"] if c["OCI"]["Annotations"].get("io.kubernetes.cri.container-name") == "mount-check")
-        mount, = [m for m in app["OCI"]["Mounts"] if m["destination"] == "/work"]
-        if mount["options"] != ["rbind", "rprivate", "rw", "bind"]:
-            raise ValueError()
-        mount["options"] = ["rbind", "rslave", "rw", "bind"]
-        target = pod["metadata"]["annotations"]["io.confidentialcontainers.org.peerpodvolumes.target_path"]
-        mount["source"] = target
+        plan = volume_plan(site) if "volumes" in site else [{"role": "work", "pvName": site["pvName"], "readOnly": False}]
+        direct_mounts = []
+        for value in plan:
+            mount, = [m for m in app["OCI"]["Mounts"] if m["destination"] == "/" + value["role"]]
+            mode = "ro" if value["readOnly"] else "rw"
+            if mount["options"] != ["rbind", "rprivate", mode, "bind"]:
+                raise ValueError()
+            mount["options"] = ["rbind", "rslave", mode, "bind"]
+            mount["source"] = "/var/lib/kubelet/pods/" + site["podUID"] + "/volumes/kubernetes.io~csi/" + value["pvName"] + "/mount"
+            direct_mounts.append(copy.deepcopy(mount))
         disk = next(c for c in converted_data["containers"] if c["OCI"]["Annotations"].get("io.kubernetes.cri.container-name") == "azure-disk-helper")
         root_mount, = [m for m in disk["OCI"]["Mounts"] if m["destination"] == "/var/lib/kubelet"]
         if root_mount["options"] != ["rbind", "rshared", "rw", "bind"]:
             raise ValueError()
         root_mount["source"] = "/var/lib/kubelet"
-        converted_data["saw_storage_lab"]["directMounts"] = {"azure-disk-helper": [copy.deepcopy(root_mount)], "mount-check": [copy.deepcopy(mount)]}
+        converted_data["saw_storage_lab"]["directMounts"] = {"azure-disk-helper": [copy.deepcopy(root_mount)], "mount-check": direct_mounts}
         rules += '\n\nsaw_storage_lab_mounts if {\n    input.OCI.Annotations["io.kubernetes.cri-o.ContainerType"] == "sandbox"\n}\n\nsaw_storage_lab_mounts if {\n    input.OCI.Annotations["io.kubernetes.cri-o.ContainerType"] == "container"\n    name := input.OCI.Annotations["io.kubernetes.container.name"]\n    every expected in object.get(policy_data.saw_storage_lab.directMounts, name, []) {\n        actual := [m | m := input.OCI.Mounts[_]; m.destination == expected.destination]\n        count(actual) == 1\n        actual[0] == expected\n    }\n}\n'
         _crio_guest_layout(converted_data, site["applicationUID"])
         converted_data["saw_identity"] = a.IDENTITY_MARKER

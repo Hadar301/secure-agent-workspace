@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	api "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/apis/peerpodvolume/v1alpha1"
 	peerclient "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/generated/peerpodvolume/clientset/versioned"
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 	"io"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"net"
 	"net/http"
@@ -791,5 +793,181 @@ func TestLabDeviceStartupReasonsAreFailureOnly(t *testing.T) {
 	}
 	if ownershipStartupFailures["GuestOwnershipDeviceprivate-inputRejected"] {
 		t.Fatal("unknown reason accepted")
+	}
+}
+
+func labThreePlanFixture(t *testing.T) ([]LabVolume, []api.PeerpodVolume, string, string, string) {
+	t.Helper()
+	pod := "01234567-89ab-4cde-8fab-0123456789ab"
+	ns := "saw-ppvc-0123456789abcdef"
+	node := "lab-worker"
+	volumes := []LabVolume{}
+	records := []api.PeerpodVolume{}
+	marshal := func(v interface {
+		Reset()
+		String() string
+		ProtoMessage()
+	}) string {
+		raw, e := (&jsonpb.Marshaler{}).MarshalToString(v)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return raw
+	}
+	for i, role := range []string{"work", "gate", "audit"} {
+		v := LabVolume{Role: role, PVName: "pvc-" + role, PVUID: fmt.Sprintf("10000000-0000-4000-8000-%012d", i), ClaimName: "public-" + role, ClaimUID: fmt.Sprintf("20000000-0000-4000-8000-%012d", i), RecordUID: fmt.Sprintf("30000000-0000-4000-8000-%012d", i), VolumeID: "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/lab-rg/providers/Microsoft.Compute/disks/pvc-" + role, ReadOnly: role == "gate"}
+		stage := "/var/lib/kubelet/plugins/kubernetes.io/csi/" + ns + ".disk.csi.saw.redhat.com/" + strings.Repeat(fmt.Sprint(i+1), 64) + "/globalmount"
+		target := "/var/lib/kubelet/pods/" + pod + "/volumes/kubernetes.io~csi/" + v.PVName + "/mount"
+		vc := map[string]string{"csi.storage.k8s.io/pv/name": v.PVName, "csi.storage.k8s.io/pvc/name": v.ClaimName, "csi.storage.k8s.io/pvc/namespace": "saw-ppvc-probe-0123456789abcdef"}
+		cap := &csi.VolumeCapability{AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{}}}
+		record := api.PeerpodVolume{ObjectMeta: metav1.ObjectMeta{Name: v.PVName, Namespace: ns, UID: types.UID(v.RecordUID)}, Spec: api.PeerpodVolumeSpec{PodUID: pod, PodName: "storage-mount-lab", PodNamespace: vc["csi.storage.k8s.io/pvc/namespace"], NodeName: node, NodeID: node, VolumeName: v.PVName, VolumeID: v.PVName, VMID: "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/lab-rg/providers/Microsoft.Compute/virtualMachines/podvm-storage-mount-lab-01234567", StagingTargetPath: stage, TargetPath: target}, Status: api.PeerpodVolumeStatus{State: api.ControllerPublishVolumeApplied}}
+		record.Spec.WrapperControllerPublishVolumeReq = marshal(&csi.ControllerPublishVolumeRequest{VolumeId: v.VolumeID, VolumeContext: vc, VolumeCapability: cap})
+		record.Spec.WrapperNodeStageVolumeReq = marshal(&csi.NodeStageVolumeRequest{VolumeId: v.VolumeID, StagingTargetPath: stage, VolumeContext: vc, VolumeCapability: cap})
+		record.Spec.WrapperNodePublishVolumeReq = marshal(&csi.NodePublishVolumeRequest{VolumeId: v.VolumeID, StagingTargetPath: stage, TargetPath: target, Readonly: v.ReadOnly, VolumeContext: vc, VolumeCapability: cap})
+		record.Spec.WrapperControllerPublishVolumeRes = fmt.Sprintf(`{"publishContext":{"LUN":"%d"}}`, i)
+		volumes = append(volumes, v)
+		records = append(records, record)
+	}
+	return volumes, records, pod, ns, node
+}
+func TestLabThreeVolumePlanBindsEachRecordAndResponse(t *testing.T) {
+	volumes, records, pod, ns, node := labThreePlanFixture(t)
+	raw, _ := json.Marshal(volumes)
+	parsed, e := ParseLabVolumes(string(raw))
+	if e != nil || len(parsed) != 3 {
+		t.Fatal("valid plan rejected", e)
+	}
+	plan, ready, e := buildLabVolumePlan(volumes, records, pod, ns, node)
+	if e != nil || !ready || len(plan.Volumes) != 3 {
+		t.Fatal("valid records rejected", e)
+	}
+	service := &PodVMNodeService{LabVolumes: volumes, labPlan: plan}
+	for i, record := range records {
+		var stage csi.NodeStageVolumeRequest
+		var publish csi.NodePublishVolumeRequest
+		decoder := &jsonpb.Unmarshaler{}
+		if decoder.Unmarshal(strings.NewReader(record.Spec.WrapperNodeStageVolumeReq), &stage) != nil || decoder.Unmarshal(strings.NewReader(record.Spec.WrapperNodePublishVolumeReq), &publish) != nil {
+			t.Fatal("fixture invalid")
+		}
+		stage.PublishContext = map[string]string{"LUN": fmt.Sprint(i)}
+		publish.PublishContext = stage.PublishContext
+		if !service.validLabVolumeOperation(&record, &stage, true) || !service.validLabVolumeOperation(&record, &publish, false) {
+			t.Fatal("approved operation rejected")
+		}
+		publish.Readonly = !publish.Readonly
+		if service.validLabVolumeOperation(&record, &publish, false) {
+			t.Fatal("changed mount mode accepted")
+		}
+		record.Spec.VMID += "foreign"
+		if service.validLabVolumeOperation(&record, &stage, true) {
+			t.Fatal("changed VM accepted")
+		}
+	}
+}
+func TestLabThreeVolumePlanRejectsForeignOrAmbiguousInputs(t *testing.T) {
+	for _, change := range []string{"duplicate-lun", "foreign-disk", "foreign-record", "foreign-pod", "foreign-claim", "foreign-vm", "wrong-target", "wrong-stage", "wrong-mode", "request-secret", "response-duplicate", "extra-record"} {
+		t.Run(change, func(t *testing.T) {
+			volumes, records, pod, ns, node := labThreePlanFixture(t)
+			r := &records[1]
+			switch change {
+			case "duplicate-lun":
+				r.Spec.WrapperControllerPublishVolumeRes = `{"publishContext":{"LUN":"0"}}`
+			case "foreign-disk":
+				r.Spec.WrapperNodeStageVolumeReq = strings.Replace(r.Spec.WrapperNodeStageVolumeReq, "pvc-gate", "foreign", 1)
+			case "foreign-record":
+				r.UID = types.UID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+			case "foreign-pod":
+				r.Spec.PodUID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+			case "foreign-claim":
+				r.Spec.WrapperNodeStageVolumeReq = strings.Replace(r.Spec.WrapperNodeStageVolumeReq, "public-gate", "foreign-claim", 1)
+			case "foreign-vm":
+				r.Spec.VMID = strings.Replace(r.Spec.VMID, "01234567", "12345678", 1)
+			case "wrong-target":
+				r.Spec.TargetPath = records[0].Spec.TargetPath
+			case "wrong-stage":
+				r.Spec.StagingTargetPath = "/foreign"
+			case "wrong-mode":
+				volumes[1].ReadOnly = false
+			case "request-secret":
+				r.Spec.WrapperNodeStageVolumeReq = strings.TrimSuffix(r.Spec.WrapperNodeStageVolumeReq, "}") + `,"secrets":{"api_key":"private-input"}}`
+			case "response-duplicate":
+				r.Spec.WrapperControllerPublishVolumeRes = `{"publishContext":{"LUN":"0","LUN":"1"}}`
+			case "extra-record":
+				records = append(records, records[0])
+			}
+			if _, _, e := buildLabVolumePlan(volumes, records, pod, ns, node); e == nil || strings.Contains(e.Error(), "private-input") {
+				t.Fatal("unsafe plan accepted or input exposed")
+			}
+		})
+	}
+}
+func TestLabThreeVolumePlanWaitsForAllResponses(t *testing.T) {
+	volumes, records, pod, ns, node := labThreePlanFixture(t)
+	if _, ready, e := buildLabVolumePlan(volumes, records[:2], pod, ns, node); e != nil || ready {
+		t.Fatal("incomplete record set accepted")
+	}
+	records[1].Status.State = api.PeerPodVSIRunning
+	if _, ready, e := buildLabVolumePlan(volumes, records, pod, ns, node); e != nil || ready {
+		t.Fatal("incomplete publish set accepted")
+	}
+}
+func TestLabThreeVolumeJSONRejectsMissingOrSecretFields(t *testing.T) {
+	v, _, _, _, _ := labThreePlanFixture(t)
+	raw, _ := json.Marshal(v)
+	for _, input := range []string{string(raw) + "{}", strings.Replace(string(raw), `"role":"work"`, `"role":"work","role":"gate"`, 1), strings.Replace(string(raw), `,"readOnly":false`, "", 1), strings.Replace(string(raw), `"readOnly":false`, `"readOnly":null`, 1), strings.Replace(string(raw), `"role":"work"`, `"role":"work","api_key":"private-input"`, 1)} {
+		if _, e := ParseLabVolumes(input); e == nil || strings.Contains(e.Error(), "private-input") {
+			t.Fatal("ambiguous input accepted or exposed")
+		}
+	}
+}
+
+func TestLabVolumePlanPublicationNeverReplacesExistingPath(t *testing.T) {
+	for _, kind := range []string{"new", "existing", "symlink"} {
+		t.Run(kind, func(t *testing.T) {
+			directory := t.TempDir()
+			path := filepath.Join(directory, "volume-plan.json")
+			raw := []byte(`{"version":1}`)
+			if kind == "existing" {
+				if e := os.WriteFile(path, []byte("preserve"), 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			if kind == "symlink" {
+				target := filepath.Join(directory, "foreign")
+				if e := os.WriteFile(target, []byte("preserve"), 0600); e != nil {
+					t.Fatal(e)
+				}
+				if e := os.Symlink(target, path); e != nil {
+					t.Fatal(e)
+				}
+			}
+			e := publishLabVolumePlan(directory, raw)
+			if (e == nil) != (kind == "new") {
+				t.Fatal("wrong publication decision", e)
+			}
+			content, readErr := os.ReadFile(path)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if kind == "new" {
+				info, e := os.Lstat(path)
+				if e != nil || info.Mode().Perm() != 0600 || string(content) != string(raw) {
+					t.Fatal("published bytes or mode changed")
+				}
+			} else if string(content) != "preserve" {
+				t.Fatal("foreign path replaced")
+			}
+		})
+	}
+}
+
+func TestLabInitialRecordSetRejectsUnknownBeforeUpdates(t *testing.T) {
+	config, records, pod, ns, _ := labThreePlanFixture(t)
+	if CheckLabVolumeRecords(config, records, pod, ns) != nil {
+		t.Fatal("approved initial records rejected")
+	}
+	records[1].Name = "foreign-record"
+	if CheckLabVolumeRecords(config, records, pod, ns) == nil {
+		t.Fatal("foreign initial record accepted")
 	}
 }

@@ -190,3 +190,19 @@ func exerciseGuestVolumes(mode string) error {
 	}
 	return verifyThreeMounted("/sys", "/proc/self/mountinfo", mode)
 }
+
+func exerciseReason(mode string, failure error) string {
+	if failure == nil && mode == "seed" {
+		return "LabThreeVolumeSeedPassed"
+	}
+	if failure == nil && mode == "verify" {
+		return "LabThreeVolumeVerifyPassed"
+	}
+	if failure != nil {
+		switch failure.Error() {
+		case "LabGateReadOnlyUnverified", "LabThreeVolumeMountRejected", "LabThreeVolumeUserRejected", "LabThreeVolumeCheckFailed":
+			return failure.Error()
+		}
+	}
+	return "LabThreeVolumeCheckFailed"
+}

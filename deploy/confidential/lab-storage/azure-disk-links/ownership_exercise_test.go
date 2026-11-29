@@ -101,3 +101,12 @@ func TestUnknownPublicMarkerIsPreserved(t *testing.T) {
 		t.Fatal("unknown marker changed")
 	}
 }
+
+func TestExerciseReasonNeverExposesInput(t *testing.T) {
+	if exerciseReason("verify", errors.New("private-input")) != "LabThreeVolumeCheckFailed" {
+		t.Fatal("input exposed")
+	}
+	if exerciseReason("seed", nil) != "LabThreeVolumeSeedPassed" || exerciseReason("verify", nil) != "LabThreeVolumeVerifyPassed" {
+		t.Fatal("success mode changed")
+	}
+}

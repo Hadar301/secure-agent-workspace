@@ -1,18 +1,20 @@
 diff --git a/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go b/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
-index e30b2c9..b03d2d1 100644
+index e30b2c9..ae7a7e1 100644
 --- a/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
 +++ b/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
-@@ -25,12 +25,17 @@ func init() {
+@@ -25,12 +25,19 @@ func init() {
  
  func main() {
  	cfg := config.Endpoints{}
 +	var ownershipSocket string
++	var volumePlan string
  
  	flag.StringVar(&cfg.Endpoint, "endpoint", "/csi/csi-podvm-wrapper.sock", "Wrapper CSI Node service endpoint path")
  	flag.StringVar(&cfg.Namespace, "namespace", "default", "The namespace where the peer pod volume crd object will be created")
  	flag.StringVar(&cfg.TargetEndpoint, "target-endpoint", "/csi/csi.sock", "Target CSI Node service endpoint path")
  
 +	flag.StringVar(&ownershipSocket, "ownership-socket", "", "Approved lab ownership socket")
++	flag.StringVar(&volumePlan, "volume-plan-json", "", "Approved lab volume identities")
  	flag.Parse()
 +	if ownershipSocket != "" && ownershipSocket != "/csi/ownership.sock" {
 +		glog.Fatalf("LabOwnershipSocketRejected")
@@ -20,14 +22,70 @@ index e30b2c9..b03d2d1 100644
  
  	glog.Infof("Endpoint: %v ", cfg.Endpoint)
  	glog.Infof("TargetEndpoint: %s", cfg.TargetEndpoint)
-@@ -52,6 +57,7 @@ func main() {
+@@ -52,6 +59,16 @@ func main() {
  
  	identityService := wrapper.NewIdentityService(cfg.TargetEndpoint)
  	podvmService := wrapper.NewPodVMNodeService(cfg.TargetEndpoint, cfg.Namespace, peerPodVolumeClient)
 +	podvmService.OwnershipSocket = ownershipSocket
++	if volumePlan != "" {
++		if ownershipSocket == "" {
++			glog.Fatal("GuestVolumePlanRejected")
++		}
++		podvmService.LabVolumes, err = wrapper.ParseLabVolumes(volumePlan)
++		if err != nil {
++			glog.Fatal("GuestVolumePlanRejected")
++		}
++	}
  
  	podVolumeMonitor, err := peerpodvolume.NewPodVolumeMonitor(
  		peerPodVolumeClient,
+@@ -62,11 +79,16 @@ func main() {
+ 	if err != nil {
+ 		glog.Fatalf("Initialize peer pod Volume Node monitor failed: %v", err)
+ 	}
+-	go func() {
+-		if err := podVolumeMonitor.Start(context.Background()); err != nil {
+-			glog.Fatalf("Running peer pod Volume Node monitor failed: %v", err)
+-		}
+-	}()
++	startMonitor := func() {
++		go func() {
++			if err := podVolumeMonitor.Start(context.Background()); err != nil {
++				glog.Fatalf("Running peer pod Volume Node monitor failed: %v", err)
++			}
++		}()
++	}
++	if volumePlan == "" {
++		startMonitor()
++	}
+ 
+ 	labelSelector := labels.SelectorFromSet(map[string]string{"podUid": string(podUID)})
+ 	options := metav1.ListOptions{
+@@ -77,6 +99,11 @@ func main() {
+ 		glog.Fatalf("Failed to get peerpodVolume crd object by podUid: %v, err: %v", podUID, err)
+ 	}
+ 	glog.Infof("peerpodVolume crd object number is: %v ", len(peerpodVolumes.Items))
++	if volumePlan != "" {
++		if err := wrapper.CheckLabVolumeRecords(podvmService.LabVolumes, peerpodVolumes.Items, podUID, cfg.Namespace); err != nil {
++			glog.Fatal("GuestVolumePlanRejected")
++		}
++	}
+ 	for idx, savedPeerpodvolume := range peerpodVolumes.Items {
+ 		glog.Infof("Index of peerpodVolumes.Items: %v ", idx)
+ 		glog.Infof("peerpodVolumes detail: %v ", savedPeerpodvolume)
+@@ -98,6 +125,12 @@ func main() {
+ 			glog.Fatalf("Error happens while Update PeerpodVolume status to PeerPodVSIRunning, err: %v", err.Error())
+ 		}
+ 	}
++	if volumePlan != "" {
++		if err := podvmService.PrepareLabVolumes(context.Background()); err != nil {
++			glog.Fatal(err.Error())
++		}
++		startMonitor()
++	}
+ 	if err := wrapper.Run(cfg.Endpoint, identityService, nil, podvmService); err != nil {
+ 		glog.Fatalf("Failed to run csi podvm plugin wrapper: %s", err.Error())
+ 	}
 diff --git a/src/csi-wrapper/pkg/apis/peerpodvolume/v1alpha1/types.go b/src/csi-wrapper/pkg/apis/peerpodvolume/v1alpha1/types.go
 index 61cdf21..76f0864 100644
 --- a/src/csi-wrapper/pkg/apis/peerpodvolume/v1alpha1/types.go
@@ -171,10 +229,10 @@ index e173ec5..8e21843 100644
  	if err != nil {
 diff --git a/src/csi-wrapper/pkg/wrapper/lab_ownership.go b/src/csi-wrapper/pkg/wrapper/lab_ownership.go
 new file mode 100644
-index 0000000..23bb7a1
+index 0000000..a10293c
 --- /dev/null
 +++ b/src/csi-wrapper/pkg/wrapper/lab_ownership.go
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,136 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package wrapper
 +
@@ -194,6 +252,8 @@ index 0000000..23bb7a1
 +)
 +
 +var ownershipStartupFailures = map[string]bool{
++	"GuestVolumePlanRejected": true, "GuestVolumePlanUnavailable": true, "GuestVolumePlanTimeout": true,
++	"GuestVolumeDeviceSetRejected": true, "GuestVolumeDeviceTimeout": true,
 +	"GuestOwnershipDeviceEntryLimitRejected":    true,
 +	"GuestOwnershipDeviceHostLayoutRejected":    true,
 +	"GuestOwnershipDeviceAddressRejected":       true,
@@ -338,6 +398,405 @@ index 0000000..b24d44e
 +		return status.Error(codes.PermissionDenied, "LabClaimScopeRejected")
 +	}
 +	return labNoRequestSecrets(req.GetSecrets())
++}
+diff --git a/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go b/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go
+new file mode 100644
+index 0000000..15906fa
+--- /dev/null
++++ b/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go
+@@ -0,0 +1,393 @@
++// SPDX-License-Identifier: Apache-2.0
++package wrapper
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"errors"
++	"io"
++	"os"
++	"path/filepath"
++	"regexp"
++	"strconv"
++	"strings"
++	"syscall"
++	"time"
++
++	api "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/apis/peerpodvolume/v1alpha1"
++	"github.com/container-storage-interface/spec/lib/go/csi"
++	"github.com/golang/protobuf/jsonpb"
++	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
++)
++
++// Each UID is approved by the administrator before launch. The guest reads
++// only its existing namespaced records; it does not gain PV/PVC permissions.
++type LabVolume struct {
++	Role      string `json:"role"`
++	PVName    string `json:"pvName"`
++	PVUID     string `json:"pvUID"`
++	ClaimName string `json:"claimName"`
++	ClaimUID  string `json:"claimUID"`
++	RecordUID string `json:"recordUID"`
++	VolumeID  string `json:"volumeID"`
++	ReadOnly  bool   `json:"readOnly"`
++}
++type labPreparedVolume struct {
++	Volume      LabVolume `json:"volume"`
++	LUN         int       `json:"lun"`
++	StagingPath string    `json:"stagingPath"`
++	TargetPath  string    `json:"targetPath"`
++}
++type labVolumePlan struct {
++	Version   int                 `json:"version"`
++	PodUID    string              `json:"podUID"`
++	VMID      string              `json:"vmID"`
++	Volumes   []labPreparedVolume `json:"volumes"`
++	snapshots map[string]api.PeerpodVolumeSpec
++}
++
++var labPlanRejected = errors.New("GuestVolumePlanRejected")
++var labUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
++var labName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,251}$`)
++
++func labPlanJSON(raw []byte, target any) error {
++	if len(raw) == 0 || len(raw) > 16384 {
++		return labPlanRejected
++	}
++	d := json.NewDecoder(bytes.NewReader(raw))
++	var value func(int) error
++	value = func(depth int) error {
++		if depth > 8 {
++			return labPlanRejected
++		}
++		token, e := d.Token()
++		if e != nil {
++			return labPlanRejected
++		}
++		if delim, ok := token.(json.Delim); ok {
++			switch delim {
++			case '{':
++				seen := map[string]bool{}
++				for d.More() {
++					key, e := d.Token()
++					s, ok := key.(string)
++					if e != nil || !ok || seen[s] {
++						return labPlanRejected
++					}
++					seen[s] = true
++					if value(depth+1) != nil {
++						return labPlanRejected
++					}
++				}
++				end, e := d.Token()
++				if e != nil || end != json.Delim('}') {
++					return labPlanRejected
++				}
++			case '[':
++				count := 0
++				for d.More() {
++					count++
++					if count > 16 || value(depth+1) != nil {
++						return labPlanRejected
++					}
++				}
++				end, e := d.Token()
++				if e != nil || end != json.Delim(']') {
++					return labPlanRejected
++				}
++			default:
++				return labPlanRejected
++			}
++		}
++		return nil
++	}
++	if value(0) != nil {
++		return labPlanRejected
++	}
++	if _, e := d.Token(); e != io.EOF {
++		return labPlanRejected
++	}
++	d = json.NewDecoder(bytes.NewReader(raw))
++	d.DisallowUnknownFields()
++	if d.Decode(target) != nil || d.Decode(new(any)) != io.EOF {
++		return labPlanRejected
++	}
++	return nil
++}
++func ParseLabVolumes(raw string) ([]LabVolume, error) {
++	var result []LabVolume
++	if labPlanJSON([]byte(raw), &result) != nil || len(result) != 3 {
++		return nil, labPlanRejected
++	}
++	var rows []map[string]json.RawMessage
++	if json.Unmarshal([]byte(raw), &rows) != nil {
++		return nil, labPlanRejected
++	}
++	ids, names, claims := map[string]bool{}, map[string]bool{}, map[string]bool{}
++	prefix := ""
++	for i, v := range result {
++		if len(rows[i]) != 8 {
++			return nil, labPlanRejected
++		}
++		for _, key := range []string{"role", "pvName", "pvUID", "claimName", "claimUID", "recordUID", "volumeID", "readOnly"} {
++			if _, ok := rows[i][key]; !ok {
++				return nil, labPlanRejected
++			}
++		}
++		boolean := strings.TrimSpace(string(rows[i]["readOnly"]))
++		if boolean != "true" && boolean != "false" {
++			return nil, labPlanRejected
++		}
++		if v.Role != []string{"work", "gate", "audit"}[i] || (v.Role != "gate" && v.ReadOnly) || !labName.MatchString(v.PVName) || !labName.MatchString(v.ClaimName) || strings.Contains(v.PVName, "..") || strings.Contains(v.ClaimName, "..") || names[v.PVName] || claims[v.ClaimName] {
++			return nil, labPlanRejected
++		}
++		for _, uid := range []string{v.PVUID, v.ClaimUID, v.RecordUID} {
++			if !labUUID.MatchString(uid) || ids[uid] {
++				return nil, labPlanRejected
++			}
++			ids[uid] = true
++		}
++		names[v.PVName] = true
++		claims[v.ClaimName] = true
++		parts := strings.Split(v.VolumeID, "/")
++		if len(parts) != 9 || parts[0] != "" || parts[1] != "subscriptions" || !labUUID.MatchString(parts[2]) || parts[3] != "resourceGroups" || !regexp.MustCompile(`^[A-Za-z0-9_.()-]{1,90}$`).MatchString(parts[4]) || parts[5] != "providers" || parts[6] != "Microsoft.Compute" || parts[7] != "disks" || parts[8] != v.PVName {
++			return nil, labPlanRejected
++		}
++		current := strings.Join(parts[:7], "/")
++		if i > 0 && current != prefix {
++			return nil, labPlanRejected
++		}
++		prefix = current
++	}
++	return result, nil
++}
++func approvedLabVolumeRecords(config []LabVolume, records []api.PeerpodVolume, podUID, namespace string) (map[string]api.PeerpodVolume, error) {
++	if len(config) != 3 || len(records) > 3 {
++		return nil, labPlanRejected
++	}
++	known := map[string]int{}
++	for i, v := range config {
++		known[v.PVName] = i
++	}
++	byName := map[string]api.PeerpodVolume{}
++	for _, record := range records {
++		i, ok := known[record.Name]
++		if !ok || byName[record.Name].Name != "" || string(record.UID) != config[i].RecordUID || record.Spec.PodUID != podUID || record.Namespace != namespace || record.DeletionTimestamp != nil {
++			return nil, labPlanRejected
++		}
++		byName[record.Name] = record
++	}
++	return byName, nil
++}
++func CheckLabVolumeRecords(config []LabVolume, records []api.PeerpodVolume, podUID, namespace string) error {
++	if len(records) != 3 {
++		return labPlanRejected
++	}
++	_, e := approvedLabVolumeRecords(config, records, podUID, namespace)
++	return e
++}
++func buildLabVolumePlan(config []LabVolume, records []api.PeerpodVolume, podUID, namespace, node string) (*labVolumePlan, bool, error) {
++	raw, e := json.Marshal(config)
++	if e != nil {
++		return nil, false, labPlanRejected
++	}
++	if _, e = ParseLabVolumes(string(raw)); e != nil || !labUUID.MatchString(podUID) || !regexp.MustCompile(`^saw-ppvc-[a-f0-9]{16}$`).MatchString(namespace) || !labName.MatchString(node) {
++		return nil, false, labPlanRejected
++	}
++	if len(records) > 3 {
++		return nil, false, labPlanRejected
++	}
++	plan := &labVolumePlan{Version: 1, PodUID: podUID, snapshots: map[string]api.PeerpodVolumeSpec{}}
++	byName, e := approvedLabVolumeRecords(config, records, podUID, namespace)
++	if e != nil {
++		return nil, false, e
++	}
++	if len(records) < 3 {
++		return nil, false, nil
++	}
++	luns := map[int]bool{}
++	for _, v := range config {
++		record := byName[v.PVName]
++		spec := record.Spec
++		if spec.PodName != "storage-mount-lab" || spec.PodNamespace != "saw-ppvc-probe-"+strings.TrimPrefix(namespace, "saw-ppvc-") || spec.NodeName != node || spec.NodeID != node || spec.VolumeID != v.PVName || spec.VolumeName != v.PVName {
++			return nil, false, labPlanRejected
++		}
++		if record.Status.State != api.ControllerPublishVolumeApplied {
++			if record.Status.State == "nodeStageVolumeFailed" || record.Status.State == "nodePublishVolumeFailed" {
++				return nil, false, labPlanRejected
++			}
++			return nil, false, nil
++		}
++		var stage csi.NodeStageVolumeRequest
++		var publish csi.NodePublishVolumeRequest
++		var controller csi.ControllerPublishVolumeRequest
++		decoder := &jsonpb.Unmarshaler{}
++		if len(spec.WrapperNodeStageVolumeReq) > 16384 || len(spec.WrapperNodePublishVolumeReq) > 16384 || len(spec.WrapperControllerPublishVolumeReq) > 16384 ||
++			decoder.Unmarshal(strings.NewReader(spec.WrapperNodeStageVolumeReq), &stage) != nil || decoder.Unmarshal(strings.NewReader(spec.WrapperNodePublishVolumeReq), &publish) != nil || decoder.Unmarshal(strings.NewReader(spec.WrapperControllerPublishVolumeReq), &controller) != nil ||
++			labNoRequestSecrets(stage.Secrets) != nil || labNoRequestSecrets(publish.Secrets) != nil || labNoRequestSecrets(controller.Secrets) != nil {
++			return nil, false, labPlanRejected
++		}
++		for _, capability := range []*csi.VolumeCapability{stage.VolumeCapability, publish.VolumeCapability, controller.VolumeCapability} {
++			if capability.GetMount() == nil || (capability.GetMount().FsType != "" && capability.GetMount().FsType != "ext4") {
++				return nil, false, labPlanRejected
++			}
++		}
++		if stage.VolumeId != v.VolumeID || publish.VolumeId != v.VolumeID || controller.VolumeId != v.VolumeID || publish.Readonly != v.ReadOnly || stage.StagingTargetPath != spec.StagingTargetPath || publish.StagingTargetPath != spec.StagingTargetPath || publish.TargetPath != spec.TargetPath {
++			return nil, false, labPlanRejected
++		}
++		for _, ctx := range []map[string]string{stage.VolumeContext, publish.VolumeContext, controller.VolumeContext} {
++			if ctx["csi.storage.k8s.io/pv/name"] != v.PVName || ctx["csi.storage.k8s.io/pvc/name"] != v.ClaimName || ctx["csi.storage.k8s.io/pvc/namespace"] != spec.PodNamespace {
++				return nil, false, labPlanRejected
++			}
++		}
++		stagePrefix := "/var/lib/kubelet/plugins/kubernetes.io/csi/" + namespace + ".disk.csi.saw.redhat.com/"
++		if !strings.HasPrefix(spec.StagingTargetPath, stagePrefix) || !regexp.MustCompile(`^[a-f0-9]{64}/globalmount$`).MatchString(strings.TrimPrefix(spec.StagingTargetPath, stagePrefix)) || spec.TargetPath != "/var/lib/kubelet/pods/"+podUID+"/volumes/kubernetes.io~csi/"+v.PVName+"/mount" {
++			return nil, false, labPlanRejected
++		}
++		var response struct {
++			PublishContext map[string]string `json:"publishContext"`
++		}
++		if labPlanJSON([]byte(spec.WrapperControllerPublishVolumeRes), &response) != nil || len(response.PublishContext) != 1 || !regexp.MustCompile(`^(0|[1-9][0-9]?)$`).MatchString(response.PublishContext["LUN"]) {
++			return nil, false, labPlanRejected
++		}
++		lun, e := strconv.Atoi(response.PublishContext["LUN"])
++		if e != nil || lun > 63 || luns[lun] {
++			return nil, false, labPlanRejected
++		}
++		luns[lun] = true
++		prefix := strings.TrimSuffix(v.VolumeID, "/disks/"+v.PVName) + "/virtualMachines/"
++		if !strings.HasPrefix(spec.VMID, prefix) || !regexp.MustCompile(`^podvm-storage-mount-lab-[a-f0-9]{8}$`).MatchString(strings.TrimPrefix(spec.VMID, prefix)) || (plan.VMID != "" && plan.VMID != spec.VMID) {
++			return nil, false, labPlanRejected
++		}
++		plan.VMID = spec.VMID
++		plan.Volumes = append(plan.Volumes, labPreparedVolume{v, lun, spec.StagingTargetPath, spec.TargetPath})
++		plan.snapshots[v.PVName] = spec
++	}
++	return plan, true, nil
++}
++func writeLabVolumePlan(path string, plan *labVolumePlan) error {
++	if path != "/csi/volume-plan.json" || os.Geteuid() != 0 {
++		return labPlanRejected
++	}
++	info, e := os.Lstat("/csi")
++	if e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
++		return labPlanRejected
++	}
++	st, ok := info.Sys().(*syscall.Stat_t)
++	if !ok || st.Uid != 0 {
++		return labPlanRejected
++	}
++	raw, e := json.Marshal(plan)
++	if e != nil || len(raw) > 16384 {
++		return labPlanRejected
++	}
++	return publishLabVolumePlan("/csi", raw)
++}
++func publishLabVolumePlan(directory string, raw []byte) error {
++	path := filepath.Join(directory, "volume-plan.json")
++	temporary := filepath.Join(directory, ".volume-plan-"+strconv.Itoa(os.Getpid()))
++	file, e := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
++	if e != nil {
++		return labPlanRejected
++	}
++	// A complete file is linked into place without replacing an existing path.
++	cleanup := func() { _ = os.Remove(temporary) }
++	_, e = file.Write(raw)
++	syncErr := file.Sync()
++	closeErr := file.Close()
++	if e != nil || syncErr != nil || closeErr != nil {
++		cleanup()
++		return labPlanRejected
++	}
++	if e = os.Link(temporary, path); e != nil {
++		cleanup()
++		return labPlanRejected
++	}
++	if e = os.Remove(temporary); e != nil {
++		return labPlanRejected
++	}
++	return nil
++}
++func (s *PodVMNodeService) PrepareLabVolumes(ctx context.Context) (result error) {
++	defer func() {
++		if result != nil {
++			s.reportLabPlanFailure(result)
++		}
++	}()
++	if len(s.LabVolumes) != 3 || s.OwnershipSocket != "/csi/ownership.sock" {
++		return labPlanRejected
++	}
++	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
++	defer cancel()
++	for {
++		listCtx, stop := context.WithTimeout(ctx, 10*time.Second)
++		records, e := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).List(listCtx, metav1.ListOptions{LabelSelector: "podUid=" + os.Getenv("POD_UID")})
++		stop()
++		if e != nil {
++			return errors.New("GuestVolumePlanUnavailable")
++		}
++		plan, ready, e := buildLabVolumePlan(s.LabVolumes, records.Items, os.Getenv("POD_UID"), s.Namespace, os.Getenv("POD_NODE_NAME"))
++		if e != nil {
++			return e
++		}
++		if ready {
++			if e = writeLabVolumePlan("/csi/volume-plan.json", plan); e != nil {
++				return e
++			}
++			s.labPlan = plan
++			return nil
++		}
++		timer := time.NewTimer(time.Second)
++		select {
++		case <-ctx.Done():
++			timer.Stop()
++			return errors.New("GuestVolumePlanTimeout")
++		case <-timer.C:
++		}
++	}
++}
++
++// Report only fixed reasons on approved records that reached controller publish.
++func (s *PodVMNodeService) reportLabPlanFailure(failure error) {
++	reason := "GuestVolumePlanRejected"
++	switch failure.Error() {
++	case "GuestVolumePlanTimeout", "GuestVolumePlanUnavailable":
++		reason = failure.Error()
++	}
++	for _, v := range s.LabVolumes {
++		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
++		record, e := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).Get(ctx, v.PVName, metav1.GetOptions{})
++		cancel()
++		if e == nil && string(record.UID) == v.RecordUID && record.Spec.PodUID == os.Getenv("POD_UID") && record.Status.State == api.ControllerPublishVolumeApplied {
++			s.reportVolumeResult(record, true, reason)
++		}
++	}
++}
++func (s *PodVMNodeService) validLabVolumeOperation(peer *api.PeerpodVolume, request any, stage bool) bool {
++	if len(s.LabVolumes) == 0 {
++		return true
++	}
++	if s.labPlan == nil || peer.Spec.PodUID != s.labPlan.PodUID || peer.Spec.VMID != s.labPlan.VMID {
++		return false
++	}
++	snapshot, ok := s.labPlan.snapshots[peer.Name]
++	if !ok || snapshot != peer.Spec {
++		return false
++	}
++	for _, v := range s.labPlan.Volumes {
++		if v.Volume.PVName != peer.Name {
++			continue
++		}
++		if string(peer.UID) != v.Volume.RecordUID {
++			return false
++		}
++		if stage {
++			r, ok := request.(*csi.NodeStageVolumeRequest)
++			return ok && r.VolumeId == v.Volume.VolumeID && r.StagingTargetPath == v.StagingPath && r.PublishContext["LUN"] == strconv.Itoa(v.LUN) && labNoRequestSecrets(r.Secrets) == nil
++		}
++		r, ok := request.(*csi.NodePublishVolumeRequest)
++		return ok && r.VolumeId == v.Volume.VolumeID && r.StagingTargetPath == v.StagingPath && r.TargetPath == v.TargetPath && r.Readonly == v.Volume.ReadOnly && r.PublishContext["LUN"] == strconv.Itoa(v.LUN) && labNoRequestSecrets(r.Secrets) == nil
++	}
++	return false
 +}
 diff --git a/src/csi-wrapper/pkg/wrapper/nodeservice.go b/src/csi-wrapper/pkg/wrapper/nodeservice.go
 index 40f2496..04a1666 100644
@@ -558,7 +1017,7 @@ index 40f2496..04a1666 100644
  			glog.Errorf("Error happens while Update PeerpodVolume status to NodeUnstageVolumeCached, err: %v", err.Error())
  			return
 diff --git a/src/csi-wrapper/pkg/wrapper/podvmservice.go b/src/csi-wrapper/pkg/wrapper/podvmservice.go
-index 019feb3..c0230fe 100644
+index 019feb3..10db2f4 100644
 --- a/src/csi-wrapper/pkg/wrapper/podvmservice.go
 +++ b/src/csi-wrapper/pkg/wrapper/podvmservice.go
 @@ -6,8 +6,14 @@ package wrapper
@@ -576,7 +1035,7 @@ index 019feb3..c0230fe 100644
  
  	peerpodvolumeV1alpha1 "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/apis/peerpodvolume/v1alpha1"
  	peerpodvolume "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/generated/peerpodvolume/clientset/versioned"
-@@ -15,14 +21,20 @@ import (
+@@ -15,14 +21,22 @@ import (
  	"github.com/golang/glog"
  	"github.com/golang/protobuf/jsonpb"
  	"google.golang.org/grpc"
@@ -588,6 +1047,8 @@ index 019feb3..c0230fe 100644
  
  type PodVMNodeService struct {
 +	OwnershipSocket     string
++	LabVolumes          []LabVolume
++	labPlan             *labVolumePlan
  	TargetEndpoint      string
  	Namespace           string
  	PeerpodvolumeClient *peerpodvolume.Clientset
@@ -597,7 +1058,7 @@ index 019feb3..c0230fe 100644
  }
  
  func NewPodVMNodeService(targetEndpoint, namespace string, peerpodvolumeClientSet *peerpodvolume.Clientset) *PodVMNodeService {
-@@ -34,18 +46,21 @@ func NewPodVMNodeService(targetEndpoint, namespace string, peerpodvolumeClientSe
+@@ -34,18 +48,21 @@ func NewPodVMNodeService(targetEndpoint, namespace string, peerpodvolumeClientSe
  }
  
  func (s *PodVMNodeService) redirect(ctx context.Context, req interface{}, fn func(context.Context, csi.NodeClient)) error {
@@ -628,7 +1089,7 @@ index 019feb3..c0230fe 100644
  
  	return nil
  }
-@@ -130,109 +145,231 @@ func (s *PodVMNodeService) NodeExpandVolume(ctx context.Context, req *csi.NodeEx
+@@ -130,109 +147,239 @@ func (s *PodVMNodeService) NodeExpandVolume(ctx context.Context, req *csi.NodeEx
  	return
  }
  
@@ -738,7 +1199,7 @@ index 019feb3..c0230fe 100644
 +	}
 +	if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
 +		return prefix + "Timeout"
- 	}
++	}
 +	switch status.Code(err) {
 +	case codes.Unavailable:
 +		return "GuestBackendUnavailable"
@@ -746,7 +1207,7 @@ index 019feb3..c0230fe 100644
 +		return prefix + "RequestRejected"
 +	case codes.PermissionDenied:
 +		return prefix + "PermissionDenied"
-+	}
+ 	}
 +	message := strings.ToLower(err.Error())
 +	if strings.Contains(message, "failed to find disk") || strings.Contains(message, "finddiskbylun") {
 +		return "GuestDeviceUnavailable"
@@ -807,7 +1268,7 @@ index 019feb3..c0230fe 100644
 +		glog.Error("LabGuestVolumeStatusReadFailed")
 +		return
 +	}
-+	if latest.Spec.PodUID != original.Spec.PodUID || latest.Spec.VolumeID != original.Spec.VolumeID ||
++	if latest.UID != original.UID || latest.Namespace != original.Namespace || latest.Spec.PodUID != original.Spec.PodUID || latest.Spec.VolumeID != original.Spec.VolumeID ||
 +		latest.Spec.TargetPath != original.Spec.TargetPath || latest.Spec.StagingTargetPath != original.Spec.StagingTargetPath ||
 +		latest.Spec.VMID != original.Spec.VMID || latest.Status.State != expected {
 +		glog.Error("LabGuestVolumeStatusIdentityChanged")
@@ -839,6 +1300,14 @@ index 019feb3..c0230fe 100644
 +
 +// Stage and publish share one retry bound and one per-volume concurrency guard.
 +func (s *PodVMNodeService) performVolumeOperation(peer *peerpodvolumeV1alpha1.PeerpodVolume, stage bool, request interface{}, call func(context.Context, csi.NodeClient) error) {
++	if !s.validLabVolumeOperation(peer, request, stage) {
++		for _, v := range s.LabVolumes {
++			if peer.Name == v.PVName && string(peer.UID) == v.RecordUID && peer.Spec.PodUID == os.Getenv("POD_UID") {
++				s.reportVolumeResult(peer, stage, "GuestVolumePlanRejected")
++			}
++		}
++		return
++	}
 +	if _, active := s.staging.LoadOrStore(peer.Name, true); active {
 +		return
 +	}
@@ -915,7 +1384,7 @@ index 019feb3..c0230fe 100644
 +		decoder.Unmarshal(bytes.NewReader([]byte(peer.Spec.WrapperControllerPublishVolumeRes)), &published) != nil || labNoRequestSecrets(request.GetSecrets()) != nil {
 +		s.reportVolumeResult(peer, true, "GuestStageRequestRejected")
 +		return
-+	}
+ 	}
 +	request.PublishContext = published.PublishContext
 +	if request.PublishContext == nil {
 +		request.PublishContext = map[string]string{}
@@ -939,7 +1408,7 @@ index 019feb3..c0230fe 100644
 +	request.PublishContext = published.PublishContext
 +	if request.PublishContext == nil {
 +		request.PublishContext = map[string]string{}
- 	}
++	}
 +	request.PublishContext["device-path"] = peer.Spec.DevicePath
 +	s.performVolumeOperation(peer, false, &request, func(ctx context.Context, client csi.NodeClient) error {
 +		_, err := client.NodePublishVolume(ctx, &request)
@@ -948,7 +1417,7 @@ index 019feb3..c0230fe 100644
  }
  
  func (s *PodVMNodeService) ReproduceNodeUnpublishVolume(peerPodVolume *peerpodvolumeV1alpha1.PeerpodVolume) {
-@@ -291,16 +428,43 @@ func (s *PodVMNodeService) ReproduceNodeUnstageVolume(peerPodVolume *peerpodvolu
+@@ -291,16 +438,43 @@ func (s *PodVMNodeService) ReproduceNodeUnstageVolume(peerPodVolume *peerpodvolu
  	}
  }
  

@@ -4,11 +4,11 @@ wrapper:
   repository: https://github.com/openshift/cloud-api-adaptor
   revision: 1aec1b36f2fa5120376c78d4f53bb299152aa029
   builder: docker.io/library/golang@sha256:3965b9511a9bed199f0b4eb146f99c31971a5c0adb3240d9f25e233cbd9e01c8
-  patchSHA256: 7a14a8cd4e925b8fb7929fb0b4cd4ac74ba292cabb05d4f55e016683c78af700
-  testsSHA256: 9ebb7c786fd9da9eb11e86e477ba8e9951cc4255ab597fe9c47460ae45077bba
+  patchSHA256: e9640e5c8bf1b4a356b84e98f1f96f98497c946ae647b0512fdfbd94cd8e2b72
+  testsSHA256: 259c9e3d8c82a7c468c3216e87a140db5bbca4735fc214ea2121f51ab8cfe065
   monitorTestsSHA256: 5b9131bc54a82afe108146415996c361cbb4d7b438de7580126e85b4e8e5ceb5
   crdSHA256: 6bf6be73ea819d5c5c910537d2fe9dd3b289f43c0117051c62b961c2a9c7cfeb
-  containerfileSHA256: ce28684c43e97b31ace63bef8ac13eeaa7befa72c74f7d5027396a1b8e586809
+  containerfileSHA256: 6dde17bdd6017c36be34debe27c1240034593568f1832e105d603935c0a9763c
 qualified:
   wrapperImage: null
   guestVolumeTransport: false
@@ -24,7 +24,7 @@ helperMarker:
 guestPolicy:
   status: preview-only
   contractSource: scripts/peerpod_storage_contract.py
-  contractSHA256: 314aa656b00ec9f88f496cf0034ddc7833f29f5586871f29204e49762b9876e7
+  contractSHA256: 1a0052942cdfd35b95f99b410e508f76abb92436d9f01bc07eaeb84511557818
   canonicalRuntimeAdapter: kubernetes-runtime/saw_kubernetes/crio_policy.py
   canonicalRuntimeAdapterSHA256: 8bd80d261aad7a01557f91d1b8dd0fb14b50a4cd632b83e4156cd90e2261ff26
   requiresPrivilegedWithoutHostDevices: true
@@ -34,7 +34,7 @@ guestDiskLinks:
   status: experimental-unqualified
   controller: f8b3781b-1e82-4818-a1c3-63d806ec15bb
   discoveryTimeoutSeconds: 90
-  sourceSHA256: e7f2dc2bd776f8277478e47baf3a8e4fe23efdc9b97b37bc25becc2f2b181683
+  sourceSHA256: 0b03bdd2d65f44ebcb7cc66c738bc65b31009234656999220bc24d011c83b334
   testsSHA256: cbcbb557e89acb4ef4d943c31a66693a0314c83152221172d1819f71cee6b950
 guestOwnership:
   status: approved-isolated-lab-only
@@ -49,11 +49,11 @@ guestOwnership:
   operationTimeoutSeconds: 2
   sourcesSHA256:
     ownership.go: 6d848e1e5f5d1d52e57278d15e7cd4cb25b0db785401dd8a6b95060f338781b4
-    ownership_exercise.go: 571391ff219610bdcd5305735158d23a59dd06a2b883afc9fd110e412af7ed17
-    ownership_exercise_test.go: dcb7aa5f2ab9b171cf57e83ab2592068e02063dce16e0ace614013554709efc0
+    ownership_exercise.go: 264440a73204d128bea49d29beb4f8e32a055a7fb838c7ba7fd157015f85e35f
+    ownership_exercise_test.go: e116361aba6812159842da345fd804fb7b6fa44bdb37baad323ac2dca2499c5a
     ownership_linux.go: 3391bb45368ae350abd6e4069cf3b129f641cb5edda1ea6c46be249f573cc7fa
     ownership_linux_test.go: f4f63ffaadc93dc58922537a5eae95ef5c46dd078d8d4e31005e09102b7ae5fa
     ownership_other.go: af5c0920c4144ee63b4ab0c7b85b8ee633d90a6f2d89df8e6105863076be3573
     ownership_test.go: 9a9e9457174cf1d54304cc21f7194a98109ecba50faa0cd530984fecf5163eeb
-    ownership_volumes.go: eda2bc652ab3ddc1fb31d23cc5fcddcb5aa45ad8bee9a155c2136c3325f562b3
-    ownership_volumes_test.go: 04849f72d5d0bd801626a70a1033a892eba5807e97587dcac70308bb95aa95d3
+    ownership_volumes.go: e45287c1b8fc40defc1486a9c168f1b138d9ecfc40f788d570bf41ff9963db4e
+    ownership_volumes_test.go: 203863491141ee861a7164153b9681cbbdc69e3dea371d5f90962915f3551fcb

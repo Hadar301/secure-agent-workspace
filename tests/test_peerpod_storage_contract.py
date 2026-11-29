@@ -516,3 +516,83 @@ def test_persistence_probe_reads_before_any_write(site):
     site["testMode"] = "arbitrary-command"
     with pytest.raises(M.ContractError):
         M.build(site)
+
+@pytest.fixture
+def three_site(site):
+    result = {k: v for k, v in site.items() if k not in {"claimName", "pvName", "volumeID"}}
+    result.update(testMode="verify", volumes=[])
+    for i, role in enumerate(["work", "gate", "audit"]):
+        result["volumes"].append({"role": role, "claimName": "public-" + role, "pvName": "pvc-" + role,
+            "claimUID": f"10000000-0000-4000-8000-{i:012d}", "pvUID": f"20000000-0000-4000-8000-{i:012d}",
+            "recordUID": f"30000000-0000-4000-8000-{i:012d}",
+            "volumeID": "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/lab-rg/providers/Microsoft.Compute/disks/pvc-" + role})
+    return result
+
+
+@pytest.fixture
+def three_generated(three_site, generated):
+    prefix, source = generated
+    data = copy.deepcopy(source)
+    normalized = M.generator_input(M.build(three_site), three_site)
+    declared = {c["name"]: c for c in normalized["spec"]["containers"]}
+    for container in data["containers"]:
+        oci = container["OCI"]
+        name = oci["Annotations"].get("io.kubernetes.cri.container-name")
+        if name not in declared:
+            continue
+        oci["Process"]["Args"] = declared[name]["command"] + declared[name]["args"]
+        if name == "mount-check":
+            assert oci["Mounts"][-1]["destination"] == "/work"
+            oci["Mounts"][-1:] = [{"destination": "/" + v["role"], "source": "$(sfprefix)" + v["role"] + "$", "type_": "bind", "options": ["rbind", "rprivate", "ro" if v["readOnly"] else "rw"]} for v in M.volume_plan(three_site)]
+    return prefix, data
+
+
+def test_three_volume_contract_binds_roles_uids_and_modes(three_site, three_generated):
+    import json
+    pod = M.build(three_site)
+    assert M.validate(pod, three_site) == pod
+    assert [v["readOnly"] for v in M.volume_plan(three_site)] == [False, True, False]
+    assert [v["mountPath"] for v in pod["spec"]["containers"][2]["volumeMounts"]] == ["/work", "/gate", "/audit"]
+    assert pod["spec"]["volumes"][-1]["name"] == "api-identity"
+    assert all(v["recordUID"] in pod["spec"]["containers"][0]["args"][0] for v in three_site["volumes"])
+    template = compiled(three_site, three_generated)
+    data = json.loads(template.split("\n\npolicy_data := ", 1)[1].replace("__SAW_IDENTITY_JSON__", "null"))
+    mounts = data["saw_storage_lab"]["directMounts"]["mount-check"]
+    assert [m["options"] for m in mounts] == [["rbind", "rslave", mode, "bind"] for mode in ["rw", "ro", "rw"]]
+    assert [m["source"].split("/")[-2] for m in mounts] == [v["pvName"] for v in three_site["volumes"]]
+
+
+@pytest.mark.parametrize("change", ["missing", "extra", "role", "duplicate-uid", "duplicate-pv", "foreign-group", "foreign-id", "unknown-field"])
+def test_three_volume_inputs_reject_unknown_or_repeated_identities(three_site, change):
+    value = copy.deepcopy(three_site)
+    if change == "missing": value["volumes"].pop()
+    elif change == "extra": value["volumes"].append(copy.deepcopy(value["volumes"][0]))
+    elif change == "role": value["volumes"][1]["role"] = "work"
+    elif change == "duplicate-uid": value["volumes"][1]["pvUID"] = value["volumes"][0]["pvUID"]
+    elif change == "duplicate-pv": value["volumes"][1]["pvName"] = value["volumes"][0]["pvName"]
+    elif change == "foreign-group": value["volumes"][1]["volumeID"] = value["volumes"][1]["volumeID"].replace("lab-rg", "foreign-rg")
+    elif change == "foreign-id": value["volumes"][1]["volumeID"] = "private-input"
+    else: value["volumes"][1]["api_key"] = "private-input"
+    with pytest.raises(M.ContractError, match="^LabThreeVolumeContractRejected$"):
+        M.build(value)
+
+
+@pytest.mark.parametrize("change", ["valid", "gate-writable", "foreign-path", "missing-audit", "extra-mount"])
+def test_three_volume_policy_requires_each_exact_mount(tmp_path, three_site, three_generated, change):
+    import json
+    template = compiled(three_site, three_generated)
+    data = json.loads(template.split("\n\npolicy_data := ", 1)[1].replace("__SAW_IDENTITY_JSON__", "null"))
+    mounts = copy.deepcopy(data["saw_storage_lab"]["directMounts"]["mount-check"])
+    if change == "gate-writable": mounts[1]["options"][2] = "rw"
+    elif change == "foreign-path": mounts[1]["source"] = "/foreign"
+    elif change == "missing-audit": mounts.pop()
+    elif change == "extra-mount": mounts.append(copy.deepcopy(mounts[0]))
+    request = {"OCI": {"Annotations": {"io.kubernetes.cri-o.ContainerType": "container", "io.kubernetes.container.name": "mount-check"}, "Mounts": mounts}}
+    assert opa_query(tmp_path, three_site, three_generated, request, "data.agent_policy.saw_storage_lab_mounts") is (change == "valid")
+
+
+def test_three_volume_seed_requires_all_three_writable(three_site):
+    three_site["testMode"] = "seed"
+    pod = M.build(three_site)
+    assert not any(v["readOnly"] for v in M.volume_plan(three_site))
+    assert all(not v.get("readOnly", False) for v in pod["spec"]["containers"][2]["volumeMounts"])

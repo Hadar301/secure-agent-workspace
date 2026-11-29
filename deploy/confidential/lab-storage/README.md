@@ -362,6 +362,31 @@ requires kernel-reported peer UID 0. A private, fixed startup-failure file lets
 the wrapper report safe errors when the CSI backend never starts. Unknown,
 foreign-owned, symlinked or oversized diagnostics are ignored.
 
+
+## Three-volume lab development
+
+The approved lab can bind exactly three public disks: work, gate and audit.
+This path remains unqualified until both live canaries pass. It does not enable
+production enrollment. The single-disk path remains available for regression.
+
+The measured command pins the role, full disk ID, PV/PVC UIDs and storage-record
+UID for each entry. The launch gate verifies PV and PVC UIDs. The guest uses
+only its existing namespaced record permissions. It binds each protected CSI
+response to the approved record, Pod, disk, target and unique LUN. It does not
+request permission to read PVs, PVCs or Secrets.
+
+The root wrapper publishes complete public plan bytes through the existing
+private socket volume. It never replaces an existing plan path. The helper
+accepts only a root-owned mode-0600 regular file with the approved identities.
+It waits for the complete controller/LUN set before starting the unchanged
+vendor driver. No extra host mount, capability or network listener is added.
+
+The seed test uses three writable mounts and fixed public markers. A fresh VM
+must read every marker before it writes. It then checks writable work, a fixed
+audit append, and EROFS from a gate write attempt. EACCES is not sufficient.
+The gate must also be a read-only ext4 data-disk mount. This does not establish
+cryptographic disk integrity, signed audit receipts or production reliability.
+
 ## Approved lab filesystem ownership gate
 
 The existing privileged guest helper can run a local ownership service beside

@@ -167,3 +167,61 @@ func TestPlanReaderHasBoundedMissingFileFailure(t *testing.T) {
 	}
 	_ = os.Getuid() // UID-dependent file-mode tests run in the native Linux build.
 }
+
+func TestPrivatePlanFileRules(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("positive root-owned plan fixture runs in native Linux build")
+	}
+	for _, change := range []string{"valid", "mode", "symlink", "extra", "duplicate", "null-lun", "missing-mode", "foreign-record"} {
+		t.Run(change, func(t *testing.T) {
+			c, p := threeFixture()
+			raw, _ := json.Marshal(p)
+			path := filepath.Join(t.TempDir(), "volume-plan.json")
+			switch change {
+			case "extra":
+				raw = []byte(strings.TrimSuffix(string(raw), "}") + `,"api_key":"private-input"}`)
+			case "duplicate":
+				raw = []byte(strings.Replace(string(raw), `"version":1`, `"version":1,"version":2`, 1))
+			case "null-lun":
+				raw = []byte(strings.Replace(string(raw), `"lun":0`, `"lun":null`, 1))
+			case "missing-mode":
+				raw = []byte(strings.Replace(string(raw), `,"readOnly":false`, "", 1))
+			case "foreign-record":
+				p.Volumes[0].Volume.RecordUID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+				raw, _ = json.Marshal(p)
+			}
+			if e := os.WriteFile(path, raw, 0600); e != nil {
+				t.Fatal(e)
+			}
+			if change == "mode" {
+				if e := os.Chmod(path, 0644); e != nil {
+					t.Fatal(e)
+				}
+			}
+			if change == "symlink" {
+				target := path + "-target"
+				if e := os.Rename(path, target); e != nil {
+					t.Fatal(e)
+				}
+				if e := os.Symlink(target, path); e != nil {
+					t.Fatal(e)
+				}
+			}
+			volumes, e := waitPreparedVolumes(c, path, 1000000000)
+			if (e == nil) != (change == "valid") || (e == nil && len(volumes) != 3) {
+				t.Fatal("wrong private file decision", e)
+			}
+			if e != nil && strings.Contains(e.Error(), "private-input") {
+				t.Fatal("input exposed")
+			}
+		})
+	}
+}
+func TestOwnershipDoesNotTrustAChangedPreparedPlan(t *testing.T) {
+	c, p := threeFixture()
+	r := ownershipRequest{1, c.PodUID, p.Volumes[0].Volume.VolumeID, p.Volumes[0].StagingPath}
+	c.Prepared[0].Volume.RecordUID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	if c.accepts(r) {
+		t.Fatal("changed runtime plan accepted")
+	}
+}

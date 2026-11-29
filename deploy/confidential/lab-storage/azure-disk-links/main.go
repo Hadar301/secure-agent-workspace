@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -296,6 +297,20 @@ func main() {
 		err = run()
 	} else {
 		err = errors.New("LabAzureDiskArgumentsRejected")
+	}
+	if len(os.Args) == 3 && os.Args[1] == "--exercise-volumes" {
+		reason := exerciseReason(os.Args[2], err)
+		file, e := os.OpenFile("/dev/termination-log", os.O_WRONLY|os.O_TRUNC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		if e == nil {
+			_, e = file.WriteString(reason)
+			closeErr := file.Close()
+			if closeErr != nil {
+				e = closeErr
+			}
+		}
+		if e != nil {
+			err = errors.New("LabThreeVolumeResultUnavailable")
+		}
 	}
 	if err != nil {
 		if os.Geteuid() == 0 && (len(os.Args) == 1 || (len(os.Args) > 1 && os.Args[1] == "--serve-ownership")) {

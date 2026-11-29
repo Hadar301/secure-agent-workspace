@@ -182,9 +182,15 @@ func (c ownershipConfig) validatePrepared(p preparedVolumePlan) bool {
 	if !strings.HasPrefix(p.VMID, group+"/virtualMachines/") || !regexp.MustCompile(`^podvm-storage-mount-lab-[a-f0-9]{8}$`).MatchString(strings.TrimPrefix(p.VMID, group+"/virtualMachines/")) {
 		return false
 	}
+	return c.validPreparedVolumes(p.Volumes)
+}
+func (c ownershipConfig) validPreparedVolumes(volumes []preparedVolume) bool {
+	if !c.validThree() || len(volumes) != 3 {
+		return false
+	}
 	luns := map[int]bool{}
 	paths := map[string]bool{}
-	for i, v := range p.Volumes {
+	for i, v := range volumes {
 		if v.Volume != c.Volumes[i] || v.LUN < 0 || v.LUN > 63 || luns[v.LUN] || paths[v.StagingPath] {
 			return false
 		}
@@ -199,7 +205,7 @@ func (c ownershipConfig) validatePrepared(p preparedVolumePlan) bool {
 	return true
 }
 func (c ownershipConfig) acceptsThree(r ownershipRequest) bool {
-	if !c.validThree() || len(c.Prepared) != 3 || r.Version != 1 || r.PodUID != c.PodUID {
+	if !c.validPreparedVolumes(c.Prepared) || r.Version != 1 || r.PodUID != c.PodUID {
 		return false
 	}
 	for _, v := range c.Prepared {
@@ -234,6 +240,13 @@ func waitPreparedVolumes(c ownershipConfig, path string, timeout time.Duration) 
 			return nil, errors.New("GuestVolumePlanRejected")
 		}
 		st, ok := info.Sys().(*syscall.Stat_t)
+		// The writer publishes complete bytes with a no-replace hard link, then
+		// removes its private temporary name. Accept only the final single link.
+		if ok && info.Mode().IsRegular() && info.Mode().Perm() == 0600 && st.Uid == 0 && st.Nlink == 2 {
+			f.Close()
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
 		if !ok || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || st.Uid != 0 || st.Nlink != 1 || info.Size() > 16384 {
 			f.Close()
 			return nil, errors.New("GuestVolumePlanRejected")
