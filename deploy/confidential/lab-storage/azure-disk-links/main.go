@@ -191,6 +191,10 @@ func run() error {
 // verifyWorkMount reads kernel metadata only. It never opens a block device.
 // The single-volume lab requires data LUN 0 and an ext4 whole-volume mount.
 func verifyWorkMount(sys, mountInfo string) error {
+	return verifyDiskMount(sys, mountInfo, "/work")
+}
+
+func verifyDiskMount(sys, mountInfo, target string) error {
 	links, err := scan(sys, "/dev", func(string) bool { return true })
 	if err != nil || len(links) != 1 || links[0].lun != 0 {
 		return errors.New("LabGuestWorkMountRejected")
@@ -215,7 +219,7 @@ func verifyWorkMount(sys, mountInfo string) error {
 		}
 		fields := strings.Fields(halves[0])
 		fs := strings.Fields(halves[1])
-		if len(fields) < 6 || fields[4] != "/work" {
+		if len(fields) < 6 || fields[4] != target {
 			continue
 		}
 		if fields[2] != device || fields[3] != "/" || len(fs) < 1 || fs[0] != "ext4" {
@@ -240,7 +244,9 @@ func verifyWorkMount(sys, mountInfo string) error {
 
 func main() {
 	var err error
-	if len(os.Args) == 2 && os.Args[1] == "--verify-work-mount" {
+	if len(os.Args) > 1 && os.Args[1] == "--serve-ownership" {
+		err = serveOwnership(os.Args[2:])
+	} else if len(os.Args) == 2 && os.Args[1] == "--verify-work-mount" {
 		err = verifyWorkMount("/sys", "/proc/self/mountinfo")
 	} else if len(os.Args) == 1 {
 		err = run()

@@ -12,7 +12,7 @@ SPEC.loader.exec_module(M)
 
 @pytest.fixture
 def site():
-    return {"registration": "0123456789abcdef", "nodeName": "lab-worker", "runtimeClass": "lab-confidential", "image": "registry.example.test/lab/helper@sha256:" + "1" * 64, "claimName": "public-work", "podUID": "01234567-89ab-4cde-8fab-0123456789ab", "pvName": "pvc-public-work", "apiAudience": "https://kubernetes.default.svc", "apiHost": "192.0.2.10", "apiPort": 443, "applicationUID": 65534}
+    return {"registration": "0123456789abcdef", "nodeName": "lab-worker", "runtimeClass": "lab-confidential", "image": "registry.example.test/lab/helper@sha256:" + "1" * 64, "claimName": "public-work", "podUID": "01234567-89ab-4cde-8fab-0123456789ab", "pvName": "pvc-public-work", "apiAudience": "https://kubernetes.default.svc", "apiHost": "192.0.2.10", "apiPort": 443, "applicationUID": 65534, "volumeID": "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/lab-rg/providers/Microsoft.Compute/disks/pvc-public-work"}
 
 
 @pytest.mark.parametrize("path,value", [
@@ -484,3 +484,35 @@ def test_complete_application_rejects_changed_authority(tmp_path, site, generate
     else: request["OCI"]["Root"]["Readonly"] = False
     assert opa_query(tmp_path, site, generated, request,
                      "data.agent_policy.saw_containerd_CreateContainerRequest") is False
+
+
+def test_ownership_gate_is_required_without_extra_mounts(site):
+    pod = M.build(site)
+    root, wrapper, app = pod["spec"]["containers"]
+    assert "--serve-ownership" in root["args"][0]
+    assert site["volumeID"] in root["args"][0]
+    assert "--ownership-socket=/csi/ownership.sock" in wrapper["args"]
+    assert {x["mountPath"] for x in root["volumeMounts"]} == {"/var/lib/kubelet", "/csi", "/tmp"}
+    assert {x["mountPath"] for x in app["volumeMounts"]} == {"/work"}
+    wrapper["args"].remove("--ownership-socket=/csi/ownership.sock")
+    with pytest.raises(M.ContractError):
+        M.validate(pod, site)
+
+
+@pytest.mark.parametrize("value", ["pvc-public-work", "/foreign/path", "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/lab-rg/providers/Microsoft.Compute/disks/foreign"])
+def test_ownership_disk_input_rejects_foreign_or_partial_identity(site, value):
+    site["volumeID"] = value
+    with pytest.raises(M.ContractError):
+        M.build(site)
+
+
+def test_persistence_probe_reads_before_any_write(site):
+    site["testMode"] = "read-only"
+    pod = M.build(site)
+    command = pod["spec"]["containers"][2]["args"][0]
+    assert command == M.READ_COMMAND
+    assert "printf" not in command and ">" not in command
+    assert "cat /work/saw-storage-check" in command
+    site["testMode"] = "arbitrary-command"
+    with pytest.raises(M.ContractError):
+        M.build(site)

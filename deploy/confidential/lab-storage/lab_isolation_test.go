@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"io"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	"net"
@@ -225,9 +226,11 @@ func TestLabGuestVolumeStatusIsBoundedAndSafe(t *testing.T) {
 		failure                                              error
 		block, missingBackend, foreign, concurrent           bool
 		malformed, credentials, changedStaging, changedState bool
+		ownership                                            bool
 		failFor                                              int
 	}{
 		{name: "success"},
+		{name: "ownership-missing", ownership: true, reason: "GuestOwnershipUnavailable"},
 		{name: "delayed-device", failFor: 2, failure: status.Error(codes.Internal, "failed to find disk: do-not-expose")},
 		{name: "concurrent-stage", reason: "GuestStageTimeout", block: true, concurrent: true},
 		{name: "device", reason: "GuestDeviceUnavailable", failure: status.Error(codes.Internal, "failed to find disk: do-not-expose")},
@@ -244,6 +247,9 @@ func TestLabGuestVolumeStatusIsBoundedAndSafe(t *testing.T) {
 	}
 	for _, stage := range []bool{true, false} {
 		for _, tc := range cases {
+			if !stage && tc.ownership {
+				continue
+			}
 			operation := "stage"
 			if !stage {
 				operation = "publish"
@@ -330,6 +336,9 @@ func TestLabGuestVolumeStatusIsBoundedAndSafe(t *testing.T) {
 				service := NewPodVMNodeService(path, "lab", client)
 				service.operationTimeout = 200 * time.Millisecond
 				service.retryDelay = time.Millisecond
+				if tc.ownership {
+					service.OwnershipSocket = filepath.Join(t.TempDir(), "absent.sock")
+				}
 				reproduce := service.ReproduceNodeStageVolume
 				if !stage {
 					reproduce = service.ReproduceNodePublishVolume
@@ -552,5 +561,109 @@ func TestLabStagePublishHandoffWithoutWatchEvent(t *testing.T) {
 				t.Fatal("failed or changed registration reached publish")
 			}
 		})
+	}
+}
+
+// The Linux image build runs this real socket test as root.
+func TestLabOwnershipClientChecksIdentityAndSafeResponse(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-only socket test; runs in the Linux build")
+	}
+	for _, mode := range []string{"initialized", "verified", "denied", "unknown", "extra", "oversized", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "owner.sock")
+			listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			if os.Chmod(path, 0600) != nil {
+				t.Fatal("socket mode failed")
+			}
+			peer := &api.PeerpodVolume{}
+			peer.Spec.PodUID = "01234567-89ab-4cde-8fab-0123456789ab"
+			peer.Spec.VolumeID = "lab-volume"
+			peer.Spec.StagingTargetPath = "/lab/stage"
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				conn, e := listener.AcceptUnix()
+				if e != nil {
+					return
+				}
+				defer conn.Close()
+				raw, e := io.ReadAll(conn)
+				if e != nil {
+					return
+				}
+				var req map[string]interface{}
+				if json.Unmarshal(raw, &req) != nil || len(req) != 4 ||
+					req["podUID"] != peer.Spec.PodUID || req["volumeID"] != peer.Spec.VolumeID || req["stagingPath"] != peer.Spec.StagingTargetPath {
+					t.Error("ownership request identity changed")
+					return
+				}
+				response := map[string]interface{}{"version": 1, "reason": "GuestOwnershipInitialized"}
+				switch mode {
+				case "verified":
+					response["reason"] = "GuestOwnershipVerified"
+				case "denied":
+					response["reason"] = "GuestOwnershipMetadataRejected"
+				case "unknown":
+					response["reason"] = "do-not-expose"
+				case "extra":
+					response["input"] = "do-not-expose"
+				case "oversized":
+					response["reason"] = strings.Repeat("x", 2048)
+				case "timeout":
+					time.Sleep(100 * time.Millisecond)
+					return
+				}
+				_ = json.NewEncoder(conn).Encode(response)
+			}()
+			timeout := time.Second
+			if mode == "timeout" {
+				timeout = 50 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			result, e := requestLabOwnership(ctx, path, peer)
+			if mode == "initialized" || mode == "verified" {
+				if e != nil || !ownershipSuccess(result) {
+					t.Fatal("approved ownership response rejected")
+				}
+			} else if e == nil || strings.Contains(e.Error(), "do-not-expose") {
+				t.Fatal("unsafe ownership response accepted or exposed")
+			}
+			<-done
+		})
+	}
+}
+func TestLabOwnershipSuccessSurvivesPublishStatus(t *testing.T) {
+	for _, reason := range []string{"GuestOwnershipInitialized", "GuestOwnershipVerified"} {
+		original := api.PeerpodVolume{ObjectMeta: metav1.ObjectMeta{Name: "lab-volume", Namespace: "lab", ResourceVersion: "1"}}
+		original.Status.State = api.NodeStageVolumeApplied
+		original.Status.Reason = reason
+		var report api.PeerpodVolume
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.Method == http.MethodGet {
+				json.NewEncoder(w).Encode(original)
+				return
+			}
+			if json.NewDecoder(r.Body).Decode(&report) != nil {
+				t.Error("invalid report")
+			}
+			json.NewEncoder(w).Encode(report)
+		}))
+		client, e := peerclient.NewForConfig(&rest.Config{Host: server.URL})
+		if e != nil {
+			t.Fatal(e)
+		}
+		service := NewPodVMNodeService("unused", "lab", client)
+		service.reportVolumeResult(&original, false, "")
+		server.Close()
+		if report.Status.State != api.NodePublishVolumeApplied || report.Status.Reason != reason {
+			t.Fatal("ownership evidence lost on publish")
+		}
 	}
 }

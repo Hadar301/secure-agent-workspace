@@ -10,21 +10,27 @@ import json
 from pathlib import Path
 import re
 import uuid
+import shlex
 
 
 class ContractError(ValueError):
     pass
 
 
-DRIVER_COMMAND = "mount -t devtmpfs none /dev && /usr/local/bin/saw-azure-disk-links && exec /usr/bin/azurediskplugin --drivername={driver} --endpoint=unix:///csi/backend.sock --nodeid=$KUBE_NODE_NAME --allow-empty-cloud-config=true --cloud-config-secret-name= --cloud-config-secret-namespace= --remove-not-ready-taint=false --never-stop-taint-removal=false --enable-migration-monitor=false --v=2"
+DRIVER_COMMAND = "mount -t devtmpfs none /dev && /usr/local/bin/saw-azure-disk-links && exec /usr/local/bin/saw-azure-disk-links --serve-ownership --registration={registration} --pod-uid=$POD_UID --pv-name={pv_name} --volume-id={volume_id} --driver={driver}"
 TEST_COMMAND = 'set -eu; /usr/local/bin/saw-azure-disk-links --verify-work-mount || exit 40; printf saw-storage-lab > /work/saw-storage-check || exit 41; test "$(cat /work/saw-storage-check)" = saw-storage-lab || exit 42; exit 0'
-FIELDS = {"registration", "nodeName", "runtimeClass", "image", "claimName", "podUID", "pvName", "apiAudience", "apiHost", "apiPort", "applicationUID"}
+READ_COMMAND = 'set -eu; /usr/local/bin/saw-azure-disk-links --verify-work-mount || exit 40; test "$(cat /work/saw-storage-check)" = saw-storage-lab || exit 42; exit 0'
+
+FIELDS = {"registration", "nodeName", "runtimeClass", "image", "claimName", "podUID", "pvName", "apiAudience", "apiHost", "apiPort", "applicationUID", "volumeID"}
 
 
 def build(site):
     """Return a preview only. Its UID and claim inputs must later be reserved."""
     try:
-        if not isinstance(site, dict) or set(site) != FIELDS:
+        if not isinstance(site, dict) or set(site) not in [FIELDS, FIELDS | {"testMode"}]:
+            raise ValueError()
+        test_mode = site.get("testMode", "write-read")
+        if test_mode not in ["write-read", "read-only"]:
             raise ValueError()
         registration = site["registration"]
         if not re.fullmatch("[a-f0-9]{16}", registration):
@@ -36,7 +42,9 @@ def build(site):
             raise ValueError()
         if str(uuid.UUID(site["podUID"])) != site["podUID"]:
             raise ValueError()
-        if (type(site["applicationUID"]) is not int or site["applicationUID"] <= 0
+        if not re.fullmatch(r"/subscriptions/[a-f0-9-]{36}/resourceGroups/[A-Za-z0-9_.()-]{1,90}/providers/Microsoft\.Compute/disks/" + re.escape(site["pvName"]), site["volumeID"]):
+            raise ValueError()
+        if (type(site["applicationUID"]) is not int or site["applicationUID"] != 65534
                 or type(site["apiPort"]) is not int or site["apiPort"] != 443
                 or not isinstance(site["apiAudience"], str)
                 or not re.fullmatch(r"https://[a-z0-9.-]+(?::443)?", site["apiAudience"])):
@@ -64,16 +72,17 @@ def build(site):
         disk = container("azure-disk-helper", ["/bin/sh", "-ec"], 0,
             [{"name": "guest-kubelet", "mountPath": "/var/lib/kubelet", "mountPropagation": "Bidirectional"},
              {"name": "socket", "mountPath": "/csi"}, {"name": "tmp", "mountPath": "/tmp"}],
-            privileged=True, env=[field("KUBE_NODE_NAME", "spec.nodeName")], args=[DRIVER_COMMAND.format(driver=driver)])
+            privileged=True, env=[field("KUBE_NODE_NAME", "spec.nodeName"), field("POD_UID", "metadata.uid")],
+            args=[DRIVER_COMMAND.format(driver=driver, registration=registration, pv_name=site["pvName"], volume_id=shlex.quote(site["volumeID"]))])
         wrapper = container("volume-wrapper", ["/usr/local/bin/csi-podvm-wrapper"], 0,
             [{"name": "socket", "mountPath": "/csi"}, {"name": "api-identity", "mountPath": token_path, "readOnly": True}],
             env=[field("POD_NAME", "metadata.name"), field("POD_NAME_SPACE", "metadata.namespace"),
                  field("POD_UID", "metadata.uid"), field("POD_NODE_NAME", "spec.nodeName"),
                  {"name": "KUBERNETES_SERVICE_HOST", "value": site["apiHost"]},
                  {"name": "KUBERNETES_SERVICE_PORT", "value": str(site["apiPort"])}],
-            args=["--endpoint=/csi/guest.sock", "--target-endpoint=/csi/backend.sock", "--namespace=" + control, "--v=0"])
+            args=["--endpoint=/csi/guest.sock", "--target-endpoint=/csi/backend.sock", "--ownership-socket=/csi/ownership.sock", "--namespace=" + control, "--v=0"])
         app = container("mount-check", ["/bin/sh", "-ec"], site["applicationUID"],
-            [{"name": "work", "mountPath": "/work", "mountPropagation": "HostToContainer"}], args=[TEST_COMMAND])
+            [{"name": "work", "mountPath": "/work", "mountPropagation": "HostToContainer"}], args=[TEST_COMMAND if test_mode == "write-read" else READ_COMMAND])
         return {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "storage-mount-lab", "namespace": namespace,
             "labels": {"saw.redhat.com/peerpod-storage-lab": registration},
             "annotations": {"openshift.io/required-scc": control + "-guest", "io.confidentialcontainers.org.peerpodvolumes.target_path": target}},

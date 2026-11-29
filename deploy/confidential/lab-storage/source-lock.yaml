@@ -4,11 +4,11 @@ wrapper:
   repository: https://github.com/openshift/cloud-api-adaptor
   revision: 1aec1b36f2fa5120376c78d4f53bb299152aa029
   builder: docker.io/library/golang@sha256:3965b9511a9bed199f0b4eb146f99c31971a5c0adb3240d9f25e233cbd9e01c8
-  patchSHA256: a43e735eb6cbd0127601e405fc09f2c078c608e746a8dd1a5b2b59848c772ea4
-  testsSHA256: b4b6781446f8025a97454d2856bda51fedeab68645210f4b11c4566e0e04ed50
+  patchSHA256: ce731d38d65f29ccd2ffd3163a4c1fe70929df531f1034901c8f565b1c1cf9ce
+  testsSHA256: bab954bddd67353c36f1b87bfb18bd2aa4141af5d67f06523f048dcb1f562ce4
   monitorTestsSHA256: 5b9131bc54a82afe108146415996c361cbb4d7b438de7580126e85b4e8e5ceb5
   crdSHA256: 6bf6be73ea819d5c5c910537d2fe9dd3b289f43c0117051c62b961c2a9c7cfeb
-  containerfileSHA256: 42f222a130278b04601ffbdaade51ffd150b2e32a1222bdb6839a0ffdefe6dc3
+  containerfileSHA256: 727e994d36d74e677021a8cc744761febfcff6fc0364597959069fa26c03303c
 qualified:
   wrapperImage: null
   guestVolumeTransport: false
@@ -24,7 +24,7 @@ helperMarker:
 guestPolicy:
   status: preview-only
   contractSource: scripts/peerpod_storage_contract.py
-  contractSHA256: f795fec23935c52c99b3be2fb5c947c152d8c2bf24eb50807908b84af78bc5a4
+  contractSHA256: 314aa656b00ec9f88f496cf0034ddc7833f29f5586871f29204e49762b9876e7
   canonicalRuntimeAdapter: kubernetes-runtime/saw_kubernetes/crio_policy.py
   canonicalRuntimeAdapterSHA256: 8bd80d261aad7a01557f91d1b8dd0fb14b50a4cd632b83e4156cd90e2261ff26
   requiresPrivilegedWithoutHostDevices: true
@@ -34,5 +34,22 @@ guestDiskLinks:
   status: experimental-unqualified
   controller: f8b3781b-1e82-4818-a1c3-63d806ec15bb
   discoveryTimeoutSeconds: 90
-  sourceSHA256: b926db2f26e1471a24a247db78cfdd1c47ab9e61d2c848300cadab1806fe92aa
+  sourceSHA256: 71e6c9b34b8527c6f067bf605256f2e326f761048fe323a809c92b8a07220c0e
   testsSHA256: f5cd47e931a44c4b187fefe923dc7ac88e7aac289508f8c83c5f99e0cf48aef9
+guestOwnership:
+  status: approved-isolated-lab-only
+  productionEnabled: false
+  socket: /csi/ownership.sock
+  socketMode: '0600'
+  peerUID: 0
+  targetGID: 65534
+  targetMode: '2770'
+  maxRequestBytes: 4096
+  requestTimeoutSeconds: 3
+  operationTimeoutSeconds: 2
+  sourcesSHA256:
+    ownership.go: b54e14d718c9b560598138794b75ac9f160b38f1b8ebeaa8c67b53a1c099d38f
+    ownership_linux.go: 92c76fd3f4ceab71706c9e2581036d545aa6dbf238ed2611f8d23b5e149874bd
+    ownership_linux_test.go: c5ad769fde0c8355c19a09fcfd216739c9142f5574f9d8607e2395a803984527
+    ownership_other.go: af5c0920c4144ee63b4ab0c7b85b8ee633d90a6f2d89df8e6105863076be3573
+    ownership_test.go: 36cd55a767d511b9cf7fc01cf5cff98e352ecf35cfe3a9259fee93ffa8969160

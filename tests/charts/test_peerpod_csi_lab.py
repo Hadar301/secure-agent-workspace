@@ -232,5 +232,15 @@ def test_guest_disk_link_source_and_measured_command_are_pinned():
         assert lock["guestDiskLinks"][field] == hashlib.sha256((base / "azure-disk-links" / name).read_bytes()).hexdigest()
     assert lock["guestDiskLinks"]["status"] == "experimental-unqualified"
     assert lock["guestDiskLinks"]["discoveryTimeoutSeconds"] == 90
-    assert "/usr/local/bin/saw-azure-disk-links && exec /usr/bin/azurediskplugin" in (ROOT / "scripts/peerpod_storage_contract.py").read_text()
+    assert "/usr/local/bin/saw-azure-disk-links && exec /usr/local/bin/saw-azure-disk-links --serve-ownership" in (ROOT / "scripts/peerpod_storage_contract.py").read_text()
     assert "COPY --from=wrapper /saw-azure-disk-links /usr/local/bin/saw-azure-disk-links" in (base / "guest.Containerfile").read_text()
+
+
+def test_guest_ownership_service_is_pinned_and_lab_only():
+    base = ROOT / "deploy/confidential/lab-storage"
+    lock = yaml.safe_load((base / "source-lock.yaml").read_text())["guestOwnership"]
+    assert lock["productionEnabled"] is False
+    assert lock["targetGID"] == 65534 and lock["targetMode"] == "2770"
+    assert lock["peerUID"] == 0 and lock["socketMode"] == "0600"
+    for name, digest in lock["sourcesSHA256"].items():
+        assert hashlib.sha256((base / "azure-disk-links" / name).read_bytes()).hexdigest() == digest

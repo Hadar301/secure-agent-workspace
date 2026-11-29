@@ -353,3 +353,24 @@ in the same reconciliation. A second watch event is not required. Changed Pod,
 VM, disk, request, resource UID or target inputs stop the handoff. Each storage
 operation retains its own deadline. A passing unit test is not live proof of
 publication, application access or persistence.
+
+## Approved lab filesystem ownership gate
+
+The existing privileged guest helper can run a local ownership service beside
+the unchanged vendor CSI binary. Its mode-0600 Unix socket accepts only UID 0
+and one bounded request at a time. It has no API token or provider key and no
+network listener. The measured command fixes the Pod, registration, full public
+disk resource ID, PV and driver alias. The application has no socket mount.
+
+After vendor staging, the wrapper requires this service before it reports
+stage success. The service verifies the exact ext4 data-disk root through an
+opened descriptor. It rejects symlinks, foreign devices, subdirectories, ACLs
+and changed metadata. Only UID/GID 0 with mode 0755 can change to GID 65534 and
+mode 2770. An exact initialized root is verified without mutation. No recursive
+operation, formatting, application root privilege or permission fallback is
+allowed. A partial or unknown state requires review.
+
+The service reports finite ownership errors. A timeout stops the helper and its
+backend. No new host mount, capability or Kubernetes permission is required.
+This approval covers the isolated public-data lab only. It does not enable the
+normal SAW enrollment schema or qualify three-volume or two-owner operation.
