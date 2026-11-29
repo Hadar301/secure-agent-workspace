@@ -12,11 +12,11 @@ import sys
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kubernetes-runtime"))
-from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority, storage_contract, bootstrap_binding
+from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority, storage_contract, bootstrap_binding, storage_policy
 
 
 OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
-              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "bind-bootstrap-policy"]
+              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "compile-storage-policy", "bind-bootstrap-policy"]
 
 
 def unique(pairs):
@@ -198,6 +198,18 @@ def execute(args, client):
             stream.write(result["annotation"]+"\n")
         return {"reason":"ConfidentialBootstrapPolicyBound", "initdataSHA256":result["sha256"],
                 "bootstrapSHA256":result["bootstrapSHA256"], "request":request}
+    if args.operation == "compile-storage-policy":
+        if (not isinstance(storage, dict) or storage.get("schemaVersion") != 3
+                or not args.output or not args.runtime_profile
+                or args.pod_uid != pod["metadata"]["uid"] or args.pod_sha256 != launch.pod_digest(pod)):
+            raise launch.LaunchError("ConfidentialLaunchReservationRequired")
+        prepared = storage_policy.prepare(pod, storage, read, load(args.runtime_profile))
+        namespace_checked()
+        fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            stream.write(attestation.canonical(prepared)+"\n")
+        return {"reason":"ConfidentialStoragePolicyPreparedUnqualified",
+                "policySHA256":prepared["policySHA256"],"request":prepared["request"]}
     if args.operation == "policy-input":
         if (not isinstance(storage, dict) or storage.get("schemaVersion") != 3
                 or not args.output or args.pod_uid != pod["metadata"]["uid"]
@@ -302,7 +314,7 @@ def parser():
     for field in ("context", "namespace", "boundary-sha256"):
         result.add_argument("--" + field, required=True)
     for field in ("pod", "storage-approval", "manifest", "approval", "approved-sha256", "authority",
-                  "initdata-annotation", "pod-uid", "pod-sha256", "measurement-review-sha256", "entry-sha256", "output"):
+                  "initdata-annotation", "pod-uid", "pod-sha256", "measurement-review-sha256", "entry-sha256", "output", "runtime-profile"):
         result.add_argument("--" + field)
     return result
 
@@ -313,7 +325,7 @@ def main(argv=None):
         result = execute(args, OcClient(args.context))
         print(json.dumps(result, sort_keys=True))
         return 0
-    except (launch.LaunchError, authority.AuthorityError, storage_contract.StorageContractError, bootstrap_binding.BootstrapError) as exc:
+    except (launch.LaunchError, authority.AuthorityError, storage_contract.StorageContractError, bootstrap_binding.BootstrapError, storage_policy.PolicyError) as exc:
         print(str(exc), file=sys.stderr)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired, yaml.YAMLError):
         print("ConfidentialLaunchInputOrApiRejected", file=sys.stderr)

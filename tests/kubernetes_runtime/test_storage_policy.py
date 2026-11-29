@@ -1,0 +1,255 @@
+"""Pinned tool preparation: no cluster, credentials or live qualification."""
+import base64
+import copy
+import gzip
+import json
+from pathlib import Path
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from saw_kubernetes import attestation as a, storage_policy as m
+
+
+def annotation(policy):
+    raw='version = "0.1.0"\nalgorithm = "sha256"\n[data]\n"policy.rego" = '+json.dumps(policy)+'\n'
+    return base64.b64encode(gzip.compress(raw.encode(),mtime=0)).decode()
+
+
+@pytest.fixture
+def document():
+    return {'apiVersion':'v1','kind':'Pod','metadata':{'name':'public-proof','namespace':'test-owner'},
+            'spec':{'containers':[{'name':'app','image':'registry.example.test/app@sha256:'+'a'*64}]}}
+
+
+def tool(monkeypatch, mutate=lambda folder,after:None, *, output='public policy\n', code=0):
+    calls=[]
+    def run(command,**kwargs):
+        calls.append((command,kwargs))
+        mount=command[command.index('--volume')+1]
+        folder=Path(mount.removesuffix(':/work:rw'))
+        after=yaml.safe_load((folder/'pod.yaml').read_text())
+        after['metadata'].setdefault('annotations',{})[a.ANNOTATION]=annotation(output)
+        mutate(folder,after)
+        (folder/'pod.yaml').write_text(yaml.safe_dump(after))
+        return SimpleNamespace(returncode=code,stdout=output,stderr='PRIVATE_TOOL_INPUT')
+    monkeypatch.setattr(m.subprocess,'run',run)
+    return calls
+
+
+def test_vendor_assets_are_single_pinned_copy():
+    rules,settings=m.assets()
+    cfg=json.loads(settings)
+    original=json.loads((Path(m.__file__).parent/'policy_assets/vendor-settings.json').read_text())
+    assert original['request_defaults']['CloseStdinRequest'] is False
+    original['request_defaults']['CloseStdinRequest']=True
+    assert cfg==original
+    fixture=Path(__file__).resolve().parents[2]/'tests/fixtures/confidential/osc-1.13-rules.rego'
+    assert fixture.is_symlink() and fixture.read_bytes()==rules
+
+
+@pytest.mark.parametrize('annotations',[None,{}, {'public.example.test/review':'approved'}])
+def test_pinned_runner_accepts_only_expected_annotation(monkeypatch,document,annotations):
+    if annotations is not None: document['metadata']['annotations']=annotations
+    before=copy.deepcopy(document)
+    calls=tool(monkeypatch)
+    assert m.run_generator(document)=='public policy\n'
+    assert document==before
+    command,kwargs=calls[0]
+    assert command[:4]==['podman','run','--rm','--pull=never']
+    assert command.count('--volume')==1
+    assert command[command.index('--entrypoint')+1]=='genpolicy'
+    assert m.GENERATOR_IMAGE in command and '--use-cached-files' in command
+    assert '--read-only' in command and '--cap-drop=ALL' in command
+    assert kwargs=={'capture_output':True,'text':True,'timeout':240}
+    assert not Path(command[command.index('--volume')+1].removesuffix(':/work:rw')).exists()
+    assert not any(x in ' '.join(command) for x in ('kubeconfig','auth.json','.env'))
+
+
+@pytest.mark.parametrize('change', ['pod','annotation','extra-component','rules','settings','symlink'])
+def test_runner_rejects_unexpected_tool_changes(monkeypatch,document,change):
+    def mutate(folder,after):
+        if change=='pod': after['spec']['containers'][0]['image']='foreign:latest'
+        elif change=='annotation': after['metadata']['annotations'][a.ANNOTATION]=annotation('changed policy')
+        elif change=='extra-component':
+            raw='version="0.1.0"\nalgorithm="sha256"\n[data]\n"policy.rego"="public policy\\n"\n"cdh.toml"="unapproved"\n'
+            after['metadata']['annotations'][a.ANNOTATION]=base64.b64encode(gzip.compress(raw.encode())).decode()
+        elif change in ('rules','settings'): (folder/('rules.rego' if change=='rules' else 'settings.json')).write_text('changed')
+        elif change=='symlink':
+            path=folder/'rules.rego'; path.rename(folder/'other.rego'); path.symlink_to(folder/'other.rego')
+    tool(monkeypatch,mutate)
+    with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicyInputChanged$'):
+        m.run_generator(document)
+
+
+@pytest.mark.parametrize('failure,reason',[
+    ('exit','GeneratorFailed'),('empty','OutputRejected'),('large','OutputRejected'),
+    ('timeout','GeneratorTimedOut'),('missing','GeneratorUnavailable')])
+def test_tool_errors_are_safe(monkeypatch,document,failure,reason):
+    if failure in {'timeout','missing'}:
+        def fail(*args,**kwargs):
+            if failure=='timeout': raise subprocess.TimeoutExpired(['PRIVATE_TOOL_INPUT'],240,stderr='PRIVATE_TOOL_INPUT')
+            raise OSError('PRIVATE_TOOL_INPUT')
+        monkeypatch.setattr(m.subprocess,'run',fail)
+    else: tool(monkeypatch,output='' if failure=='empty' else 'x'*(512*1024+1) if failure=='large' else 'policy',code=1 if failure=='exit' else 0)
+    with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicy'+reason+'$') as error: m.run_generator(document)
+    assert 'PRIVATE' not in str(error.value)
+
+
+def test_runner_rejects_preexisting_initdata(monkeypatch,document):
+    document['metadata']['annotations']={a.ANNOTATION:annotation('already-bound')}
+    def unexpected(*args,**kwargs): raise AssertionError('must not execute')
+    monkeypatch.setattr(m.subprocess,'run',unexpected)
+    with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicyInputRejected$'): m.run_generator(document)
+
+# These fixtures contain only pinned-generator output from public UBI image
+# inspections. They create no objects and do not represent accepted guests.
+from .test_storage_contract import enrolled, observed, setup, bound_setup
+from saw_kubernetes import storage_contract, storage_admission, launch_approval
+
+ROOT=Path(__file__).resolve().parents[2]
+PROFILE={'name':'crio-1.35-oci-1.3.0-v1','pauseImage':'registry.example.test/infra@sha256:'+'b'*64}
+
+
+def fixture_generated(document,role):
+    data=json.loads((ROOT/('tests/fixtures/confidential/storage-'+role+'-generator-data.json')).read_text())
+    specs={c['name']:c for c in document['spec']['containers']+document['spec']['initContainers']}
+    for container in data['containers']:
+        annotations=container['OCI']['Annotations']
+        name=annotations.get('io.kubernetes.cri.container-name')
+        if name in specs: annotations['io.kubernetes.cri.image-name']=specs[name]['image']
+    return data
+
+
+def reserved(enrolled,role):
+    config,objects=enrolled
+    pod=observed(enrolled,role)
+    del pod['metadata']['annotations'][a.ANNOTATION]
+    objects['/api/v1/namespaces/saw-alice']={'kind':'Namespace','metadata':config['namespace']}
+    objects['/api/v1/namespaces/saw-alice/pods/notebook']=pod
+    return pod,config,objects
+
+
+def fake_generated(monkeypatch,role,mutate=lambda data:None):
+    def generated(document):
+        data=fixture_generated(document,role); mutate(data)
+        return m.assets()[0].decode().rstrip()+'\n\npolicy_data := '+json.dumps(data)
+    monkeypatch.setattr(m,'run_generator',generated)
+
+
+@pytest.mark.parametrize('role',storage_contract.ROLES)
+def test_prepare_checks_both_complete_reserved_shapes(monkeypatch,enrolled,role):
+    pod,config,objects=reserved(enrolled,role)
+    original=copy.deepcopy((pod,config,objects))
+    fake_generated(monkeypatch,role)
+    calls=[]
+    def read(path): calls.append(path); return copy.deepcopy(objects[path])
+    result=m.prepare(pod,config,read,PROFILE)
+    assert (pod,config,objects)==original
+    assert result['status']=='prepared-unqualified'
+    assert result['request']['initdataPending'] is True
+    assert result['request']['storageBoundarySHA256']==a.digest(config)
+    assert calls.count('/api/v1/namespaces/saw-alice/pods/notebook')==1
+    assert all('/secrets/' not in path for path in calls)
+    data=json.loads(result['policy'].split('\n\npolicy_data := ',1)[1].replace(a.IDENTITY_MARKER,'null'))
+    assert data['saw_storage']['podUID']==pod['metadata']['uid']
+    assert data['saw_storage']['storageBoundarySHA256']==a.digest(config)
+    actual={c['OCI']['Annotations'].get('io.kubernetes.cri.container-name'):c for c in data['containers'][1:]}
+    for name,container in actual.items():
+        tokens=[x for x in container['OCI']['Mounts'] if x['destination']==storage_contract.TOKEN_PATH]
+        assert bool(tokens)==(name=='volume-wrapper')
+        for mount in data['saw_storage']['directMounts'].get(name,[]):
+            if name=='azure-disk-helper': assert mount['source']=='/var/lib/kubelet'; continue
+            assert '/pods/'+pod['metadata']['uid']+'/' in mount['source']
+            assert 'rslave' in mount['options']
+            assert ('ro' in mount['options'])==(role=='workload' and ('gate' in mount['destination']))
+    if role=='workload':
+        app=actual['agent']
+        assert any(s['driver']=='ephemeral' and s['source']=='tmpfs' for s in app['storages'])
+        assert actual['saw-volume-readiness']['OCI']['Process']['User']['UID']==65534
+
+
+@pytest.mark.parametrize('change',['command','uid','groups','capabilities','image','extra-mount','foreign-role','exec','defaults','pvc'])
+def test_compiler_rejects_generated_authority_changes(monkeypatch,enrolled,change):
+    pod,config,objects=reserved(enrolled,'workload')
+    def mutate(data):
+        app=next(c for c in data['containers'] if c['OCI']['Annotations'].get('io.kubernetes.cri.container-name')=='agent')
+        oci=app['OCI'];process=oci['Process']
+        if change=='command': process['Args']=['/bin/sh','PRIVATE_INPUT']
+        elif change=='uid': process['User']['UID']=0
+        elif change=='groups': process['User']['AdditionalGids']=[1234]
+        elif change=='capabilities': process['Capabilities']['Bounding']=['CAP_SYS_ADMIN']
+        elif change=='image': oci['Annotations']['io.kubernetes.cri.image-name']='PRIVATE_INPUT'
+        elif change=='extra-mount': oci['Mounts'].append({'destination':'/foreign','source':'/','type_':'bind','options':['rw']})
+        elif change=='foreign-role': oci['Annotations']['io.kubernetes.cri.container-name']='foreign'
+        elif change=='exec': app['exec_commands']=[['/bin/sh']]
+        elif change=='defaults': data['request_defaults']['SetPolicyRequest']=True
+        elif change=='pvc': next(x for x in oci['Mounts'] if x['destination']=='/sandbox/workspace')['source']='/foreign'
+    fake_generated(monkeypatch,'workload',mutate)
+    with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicyOutputRejected$'):
+        m.prepare(pod,config,objects.__getitem__,PROFILE)
+
+
+def test_prepare_rechecks_dependencies_after_generator(monkeypatch,enrolled):
+    pod,config,objects=reserved(enrolled,'workload')
+    def changed(document):
+        # Mutate a public dependency during the tool's execution window.
+        objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote']['metadata']['uid']='00000000-0000-4000-8000-000000009999'
+        pytest_data=fixture_generated(document,'workload')
+        return m.assets()[0].decode().rstrip()+'\n\npolicy_data := '+json.dumps(pytest_data)
+    monkeypatch.setattr(m,'run_generator',changed)
+    with pytest.raises((m.PolicyError,storage_contract.StorageContractError,launch_approval.LaunchError)):
+        m.prepare(pod,config,objects.__getitem__,PROFILE)
+
+
+@pytest.mark.parametrize('change',['none','stale-uid','existing-output'])
+def test_compile_cli_writes_only_new_local_artifact(monkeypatch,enrolled,tmp_path,change):
+    import importlib.util
+    pod,config,objects=reserved(enrolled,'workload')
+    spec=importlib.util.spec_from_file_location('storage_compile_cli',ROOT/'scripts/saw-confidential-launch.py')
+    cli=importlib.util.module_from_spec(spec); spec.loader.exec_module(cli)
+    fake_generated(monkeypatch,'workload')
+    boundary,profile,output=tmp_path/'boundary.json',tmp_path/'profile.json',tmp_path/'review.json'
+    boundary.write_text(json.dumps(config));profile.write_text(json.dumps(PROFILE))
+    if change=='existing-output': output.write_text('retained')
+    args=cli.parser().parse_args(['compile-storage-policy','--context','test-context','--namespace','saw-alice',
+        '--pod','notebook','--boundary-sha256',a.digest(config),'--storage-approval',str(boundary),
+        '--runtime-profile',str(profile),'--pod-uid',pod['metadata']['uid'] if change!='stale-uid' else 'foreign',
+        '--pod-sha256',launch_approval.pod_digest(pod),'--output',str(output)])
+    class Client:
+        def read(self,path):
+            assert '/secrets/' not in path
+            return copy.deepcopy(objects[path])
+        def command(self,*args): pytest.fail('compiler must not write to cluster')
+    if change=='none':
+        result=cli.execute(args,Client())
+        assert result['reason']=='ConfidentialStoragePolicyPreparedUnqualified'
+        assert output.stat().st_mode & 0o777==0o600
+        assert json.loads(output.read_text())['request']['initdataPending'] is True
+    elif change=='stale-uid':
+        with pytest.raises(launch_approval.LaunchError): cli.execute(args,Client())
+        assert not output.exists()
+    else:
+        with pytest.raises(FileExistsError): cli.execute(args,Client())
+        assert output.read_text()=='retained'
+
+
+@pytest.mark.parametrize('role',storage_contract.ROLES)
+def test_prepared_policy_passes_opa_and_keeps_debug_requests_denied(monkeypatch,enrolled,tmp_path,role):
+    import shutil
+    opa=shutil.which('opa')
+    if not opa: pytest.skip('OPA is required for executable policy checks')
+    pod,config,objects=reserved(enrolled,role)
+    fake_generated(monkeypatch,role)
+    result=m.prepare(pod,config,objects.__getitem__,PROFILE)
+    path=tmp_path/'policy.rego'
+    path.write_text(result['policy'].replace(a.IDENTITY_MARKER,a.canonical({'owner':'alice','role':role})))
+    checked=subprocess.run([opa,'check',str(path)],capture_output=True,text=True,timeout=20)
+    assert checked.returncode==0,'prepared storage policy must pass OPA check'
+    for operation in ('SetPolicyRequest','ExecProcessRequest'):
+        evaluated=subprocess.run([opa,'eval','--format=json','-d',str(path),'data.agent_policy.'+operation],
+            capture_output=True,text=True,timeout=20)
+        assert evaluated.returncode==0
+        assert json.loads(evaluated.stdout)['result'][0]['expressions'][0]['value'] is False

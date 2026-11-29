@@ -344,13 +344,16 @@ def launch_input(pod, site, context, expected_sha256):
         raise ContractError("LabInitdataAnnotationRejected") from None
 
 
-FIXED_DATA = {
-    "common": "fe72866b3840675364daa789dff7f93602b5bde4ddea5b66ad1f898ad944c4bc",
-    "sandbox": "ed9bcaa593756ab3759f4401a35a52bcd9499f8251fb788bbec7825b18c1606d",
-    "request_defaults": "a9e85a01e5f24a3c1b6ed4e7696513de03392727956aa16d023fea6464e38621",
-    "devices": "e9eade0bccab570371b3107e11f3de1f78b50bde0ea1c63a8d2a27df3f576081",
-    "cluster_config": "175638aa2e84113b47c6a177e56b0ee113e892ab1402bd52fab4f5f5bbac734e",
-}
+def _storage_runtime_module():
+    """Load the canonical storage adapter. Keep no lab copy of its rules."""
+    spec = importlib.util.spec_from_file_location("saw_storage_runtime_policy",
+        Path(__file__).resolve().parents[1] / "kubernetes-runtime/saw_kubernetes/storage_runtime_policy.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+FIXED_DATA = _storage_runtime_module().FIXED_DATA
 
 
 FIXED_LAYOUT = {'azure-disk-helper': {'Linux': '553515bed708b2e2b6b2b98919c6f10397ef02881888447fca6ef2ca6c5873df',
@@ -362,55 +365,6 @@ FIXED_LAYOUT = {'azure-disk-helper': {'Linux': '553515bed708b2e2b6b2b98919c6f103
 BASE_ENV_SHA256 = 'e13a8b9ce2da83fe5d731877149240cc230b63d448299a856196e4bc59ee9c0f'
 
 
-def _crio_guest_layout(data, gid):
-    """Bind the reviewed CRI-O local volumes and privileged guest fields."""
-    local_volumes = {"azure-disk-helper": {"/csi": "socket", "/tmp": "tmp"},
-                     "volume-wrapper": {"/csi": "socket"}}
-    for container in data["containers"]:
-        oci = container["OCI"]
-        name = oci["Annotations"].get("io.kubernetes.cri.container-name")
-        volumes = local_volumes.get(name)
-        if not volumes:
-            continue
-        original = {"driver": "", "driver_options": ["encryption_key=ephemeral"],
-                    "fs_group": {"group_change_policy": 0, "group_id": gid},
-                    "fstype": "ext4", "mount_point": "$(spath)/$(b64_device_id)",
-                    "options": [], "shared": True, "source": ""}
-        if container["storages"] != [original] * len(volumes):
-            raise ValueError()
-        container["storages"] = []
-        for mount in oci["Mounts"]:
-            volume = volumes.get(mount["destination"])
-            if volume is None:
-                continue
-            source = "^/run/kata-containers/shared/containers/$(sandbox-id)/rootfs/local/" + volume + "$"
-            mount.update(type_="local", source=source)
-            container["storages"].append({"driver": "local", "driver_options": [],
-                "fs_group": None, "fstype": "local", "mount_point": source,
-                "options": ["mode=0777", "fsgid=" + str(gid)],
-                "shared": False, "source": "local"})
-        if len(container["storages"]) != len(volumes):
-            raise ValueError()
-        if name != "azure-disk-helper":
-            continue
-        # CRI-O applies all capabilities to this explicitly privileged role.
-        # The host runtime must keep privileged_without_host_devices enabled.
-        oci["Process"]["Capabilities"] = {key: ["$(privileged_caps)"]
-                                            for key in oci["Process"]["Capabilities"]}
-        options = {
-            "/proc": ["nosuid", "noexec", "nodev", "rw"],
-            "/dev": ["nosuid", "strictatime", "mode=755", "size=65536k", "rw"],
-            "/dev/pts": ["nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620", "gid=5", "rw"],
-            "/dev/mqueue": ["nosuid", "noexec", "nodev", "rw"],
-            "/sys": ["nosuid", "noexec", "nodev", "rw", "rslave"],
-            "/sys/fs/cgroup": ["nosuid", "noexec", "nodev", "rw", "relatime", "rslave"],
-            "/etc/resolv.conf": ["bind", "nodev", "nosuid", "noexec", "rw"],
-            "/etc/hostname": ["bind", "rw"],
-            "/run/.containerenv": ["bind", "rw"],
-        }
-        for mount in oci["Mounts"]:
-            if mount["destination"] in options:
-                mount["options"] = options[mount["destination"]]
 
 
 def compile_policy(pod, site, generated, runtime_profile, *, admission_context=None):
@@ -503,50 +457,7 @@ def compile_policy(pod, site, generated, runtime_profile, *, admission_context=N
         crio = a._crio_module()
         converted = crio.compile_policy(pod, raw, runtime_profile)
         rules, encoded = converted.split("\n\npolicy_data := ", 1)
-        needle = "    input.OCI.Process.User.UID > 0\n    input.OCI.Process.NoNewPrivileges == true"
-        if rules.count(needle) != 1 or rules.count("    saw_crio_identity\n") != 1:
-            raise ValueError()
-        rules = rules.replace(needle, "    input.OCI.Process.User.UID == policy_data.saw_storage_lab.roles[name].uid\n    input.OCI.Process.NoNewPrivileges == policy_data.saw_storage_lab.roles[name].noNewPrivileges")
-        rules = rules.replace("    saw_crio_identity\n", "    saw_crio_identity\n    saw_storage_lab_identity\n    saw_storage_lab_mounts\n")
-        # CRI-O marks the infra container privileged when this reviewed Pod
-        # contains the privileged disk helper. Child OCI annotations omit it.
-        identity_privilege = '    object.get(a, "io.kubernetes.cri-o.PrivilegedRuntime", "false") == "false"'
-        sandbox_privilege = '    a["io.kubernetes.cri-o.PrivilegedRuntime"] == "false"'
-        if rules.count(identity_privilege) != 1 or rules.count(sandbox_privilege) != 1:
-            raise ValueError()
-        rules = rules.replace(identity_privilege, "    saw_storage_lab_privilege_context(a)")
-        rules = rules.replace(sandbox_privilege, '    a["io.kubernetes.cri-o.PrivilegedRuntime"] == "true"')
-        rules += '\n\nsaw_storage_lab_privilege_context(a) if {\n    a["io.kubernetes.cri-o.ContainerType"] == "sandbox"\n    a["io.kubernetes.cri-o.PrivilegedRuntime"] == "true"\n}\n\nsaw_storage_lab_privilege_context(a) if {\n    a["io.kubernetes.cri-o.ContainerType"] == "container"\n    object.get(a, "io.kubernetes.cri-o.PrivilegedRuntime", "false") == "false"\n}\n'
-        rules += '\n\nsaw_storage_lab_identity if {\n    input.OCI.Annotations["io.kubernetes.pod.uid"] == policy_data.saw_storage_lab.podUID\n}\n'
-        propagation_check = "    count(i_linux.RootfsPropagation) == 0"
-        if rules.count(propagation_check) != 1:
-            raise ValueError()
-        rules = rules.replace(propagation_check, "    saw_storage_lab_propagation(i_oci)")
-        rules += '\n\nsaw_storage_lab_propagation(oci) if {\n    oci.Annotations["io.kubernetes.cri.container-type"] == "sandbox"\n    count(oci.Linux.RootfsPropagation) == 0\n}\n\nsaw_storage_lab_propagation(oci) if {\n    oci.Annotations["io.kubernetes.cri.container-type"] == "container"\n    name := oci.Annotations["io.kubernetes.cri.container-name"]\n    oci.Linux.RootfsPropagation == policy_data.saw_storage_lab.roles[name].rootfsPropagation\n}\n'
-        label_check = "    count(i_linux.MountLabel) == 0"
-        if rules.count(label_check) != 1:
-            raise ValueError()
-        rules = rules.replace(label_check, "    saw_storage_lab_mount_label(i_oci)")
-        # The host-generated MCS label is not a workspace identity claim.
-        # Permit its bounded format only on the approved privileged role.
-        rules += r'''
-
-saw_storage_lab_mount_label(oci) if {
-    oci.Linux.MountLabel == ""
-}
-
-saw_storage_lab_mount_label(oci) if {
-    oci.Annotations["io.kubernetes.cri.container-type"] == "container"
-    oci.Annotations["io.kubernetes.cri.container-name"] == "azure-disk-helper"
-    label := oci.Linux.MountLabel
-    regex.match("^system_u:object_r:container_file_t:s0:c[0-9]{1,4},c[0-9]{1,4}$", label)
-    categories := split(trim_prefix(label, "system_u:object_r:container_file_t:s0:c"), ",c")
-    low := to_number(categories[0])
-    high := to_number(categories[1])
-    low < high
-    high <= 1023
-}
-'''
+        rules = _storage_runtime_module().extend_rules(rules, 'saw_storage_lab')
         converted_data = json.loads(encoded.replace(a.IDENTITY_MARKER, "null"))
         converted_data["saw_storage_lab"] = {"podUID": site["podUID"], "roles": roles, "originalPodSHA256": a.digest(pod), "previewOnly": admission_context is None, "admissionContextSHA256": a.digest(admission_context)}
         # Generated HostToContainer uses rprivate. CRI-O uses rslave for it.
@@ -567,8 +478,9 @@ saw_storage_lab_mount_label(oci) if {
             raise ValueError()
         root_mount["source"] = "/var/lib/kubelet"
         converted_data["saw_storage_lab"]["directMounts"] = {"azure-disk-helper": [copy.deepcopy(root_mount)], "mount-check": direct_mounts}
-        rules += '\n\nsaw_storage_lab_mounts if {\n    input.OCI.Annotations["io.kubernetes.cri-o.ContainerType"] == "sandbox"\n}\n\nsaw_storage_lab_mounts if {\n    input.OCI.Annotations["io.kubernetes.cri-o.ContainerType"] == "container"\n    name := input.OCI.Annotations["io.kubernetes.container.name"]\n    every expected in object.get(policy_data.saw_storage_lab.directMounts, name, []) {\n        actual := [m | m := input.OCI.Mounts[_]; m.destination == expected.destination]\n        count(actual) == 1\n        actual[0] == expected\n    }\n}\n'
-        _crio_guest_layout(converted_data, site["applicationUID"])
+        _storage_runtime_module().adapt_local_volumes(converted_data, site["applicationUID"], {
+            "azure-disk-helper": {"/csi":"socket", "/tmp":"tmp"},
+            "volume-wrapper": {"/csi":"socket"}})
         converted_data["saw_identity"] = a.IDENTITY_MARKER
         return rules + "\n\npolicy_data := " + a.canonical(converted_data).replace(json.dumps(a.IDENTITY_MARKER), a.IDENTITY_MARKER) + "\n"
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):

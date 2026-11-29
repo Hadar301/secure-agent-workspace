@@ -1,0 +1,1914 @@
+{
+  "cluster_config": {
+    "cgroup_mount_extras_allowed": [
+      "nsdelegate",
+      "memory_recursiveprot"
+    ],
+    "encrypted_emptydir": true,
+    "guest_pull": true,
+    "pause_container_id_policy": "v1",
+    "pause_container_image": "mcr.microsoft.com/oss/kubernetes/pause:3.6"
+  },
+  "common": {
+    "cpath": "/run/kata-containers/shared/containers(?:/passthrough)?",
+    "default_caps": [
+      "CAP_CHOWN",
+      "CAP_DAC_OVERRIDE",
+      "CAP_FSETID",
+      "CAP_FOWNER",
+      "CAP_MKNOD",
+      "CAP_NET_RAW",
+      "CAP_SETGID",
+      "CAP_SETUID",
+      "CAP_SETFCAP",
+      "CAP_SETPCAP",
+      "CAP_NET_BIND_SERVICE",
+      "CAP_SYS_CHROOT",
+      "CAP_KILL",
+      "CAP_AUDIT_WRITE"
+    ],
+    "dns_label": "[a-zA-Z0-9_\\.\\-]+",
+    "ip_p": "[0-9]{1,5}",
+    "ipv4_a": "(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])",
+    "privileged_caps": [
+      "CAP_CHOWN",
+      "CAP_DAC_OVERRIDE",
+      "CAP_DAC_READ_SEARCH",
+      "CAP_FOWNER",
+      "CAP_FSETID",
+      "CAP_KILL",
+      "CAP_SETGID",
+      "CAP_SETUID",
+      "CAP_SETPCAP",
+      "CAP_LINUX_IMMUTABLE",
+      "CAP_NET_BIND_SERVICE",
+      "CAP_NET_BROADCAST",
+      "CAP_NET_ADMIN",
+      "CAP_NET_RAW",
+      "CAP_IPC_LOCK",
+      "CAP_IPC_OWNER",
+      "CAP_SYS_MODULE",
+      "CAP_SYS_RAWIO",
+      "CAP_SYS_CHROOT",
+      "CAP_SYS_PTRACE",
+      "CAP_SYS_PACCT",
+      "CAP_SYS_ADMIN",
+      "CAP_SYS_BOOT",
+      "CAP_SYS_NICE",
+      "CAP_SYS_RESOURCE",
+      "CAP_SYS_TIME",
+      "CAP_SYS_TTY_CONFIG",
+      "CAP_MKNOD",
+      "CAP_LEASE",
+      "CAP_AUDIT_WRITE",
+      "CAP_AUDIT_CONTROL",
+      "CAP_SETFCAP",
+      "CAP_MAC_OVERRIDE",
+      "CAP_MAC_ADMIN",
+      "CAP_SYSLOG",
+      "CAP_WAKE_ALARM",
+      "CAP_BLOCK_SUSPEND",
+      "CAP_AUDIT_READ",
+      "CAP_PERFMON",
+      "CAP_BPF",
+      "CAP_CHECKPOINT_RESTORE"
+    ],
+    "root_path": "/run/kata-containers/$(bundle-id)/rootfs",
+    "sfprefix": "^$(cpath)/(watchable/)?$(bundle-id)-[a-z0-9]{16}-",
+    "spath": "/run/kata-containers/sandbox/storage",
+    "svc_name_downward_env": "[A-Z](?:[A-Z0-9_]{0,61}[A-Z0-9])?"
+  },
+  "containers": [
+    {
+      "OCI": {
+        "Annotations": {
+          "io.confidentialcontainers.org.peerpodvolumes.target_path": "/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-work/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-gate/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-audit/mount",
+          "io.katacontainers.pkg.oci.bundle_path": "/run/containerd/io.containerd.runtime.v2.task/k8s.io/$(bundle-id)",
+          "io.katacontainers.pkg.oci.container_type": "pod_sandbox",
+          "io.kubernetes.cri.container-type": "sandbox",
+          "io.kubernetes.cri.sandbox-id": "^[a-z0-9]{64}$",
+          "io.kubernetes.cri.sandbox-log-directory": "^/var/log/pods/$(sandbox-namespace)_$(sandbox-name)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "io.kubernetes.cri.sandbox-name": "^notebook$",
+          "io.kubernetes.cri.sandbox-namespace": "saw-alice",
+          "nerdctl/network-namespace": "^/var/run/netns/cni-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "openshift.io/required-scc": "saw-ppvc-0123456789abcdef-guest"
+        },
+        "Linux": {
+          "Devices": [],
+          "MaskedPaths": [
+            "/proc/acpi",
+            "/proc/asound",
+            "/proc/kcore",
+            "/proc/keys",
+            "/proc/latency_stats",
+            "/proc/timer_list",
+            "/proc/timer_stats",
+            "/proc/sched_debug",
+            "/sys/firmware",
+            "/proc/scsi"
+          ],
+          "Namespaces": [
+            {
+              "Path": "",
+              "Type": "ipc"
+            },
+            {
+              "Path": "",
+              "Type": "uts"
+            },
+            {
+              "Path": "",
+              "Type": "mount"
+            }
+          ],
+          "ReadonlyPaths": [
+            "/proc/bus",
+            "/proc/fs",
+            "/proc/irq",
+            "/proc/sys",
+            "/proc/sysrq-trigger"
+          ],
+          "Sysctl": {
+            "net.ipv4.ip_unprivileged_port_start": "0",
+            "net.ipv4.ping_group_range": "0 2147483647"
+          }
+        },
+        "Mounts": [
+          {
+            "destination": "/proc",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "proc",
+            "type_": "proc"
+          },
+          {
+            "destination": "/dev",
+            "options": [
+              "nosuid",
+              "strictatime",
+              "mode=755",
+              "size=65536k"
+            ],
+            "source": "tmpfs",
+            "type_": "tmpfs"
+          },
+          {
+            "destination": "/dev/pts",
+            "options": [
+              "nosuid",
+              "noexec",
+              "newinstance",
+              "ptmxmode=0666",
+              "mode=0620",
+              "gid=5"
+            ],
+            "source": "devpts",
+            "type_": "devpts"
+          },
+          {
+            "destination": "/dev/shm",
+            "options": [
+              "rbind"
+            ],
+            "source": "/run/kata-containers/sandbox/shm",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/mqueue",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "mqueue",
+            "type_": "mqueue"
+          },
+          {
+            "destination": "/sys",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "rw"
+            ],
+            "source": "sysfs",
+            "type_": "sysfs"
+          },
+          {
+            "destination": "/etc/resolv.conf",
+            "options": [
+              "rbind",
+              "ro",
+              "nosuid",
+              "nodev",
+              "noexec"
+            ],
+            "source": "$(sfprefix)resolv.conf$",
+            "type_": "bind"
+          }
+        ],
+        "Process": {
+          "Args": [
+            "/pause"
+          ],
+          "Capabilities": {
+            "Ambient": [],
+            "Bounding": [
+              "$(default_caps)"
+            ],
+            "Effective": [
+              "$(default_caps)"
+            ],
+            "Inheritable": [],
+            "Permitted": [
+              "$(default_caps)"
+            ]
+          },
+          "Cwd": "/",
+          "Env": [
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          ],
+          "NoNewPrivileges": true,
+          "Terminal": false,
+          "User": {
+            "AdditionalGids": [
+              65535
+            ],
+            "GID": 65535,
+            "UID": 65535,
+            "Username": ""
+          }
+        },
+        "Root": {
+          "Path": "$(root_path)",
+          "Readonly": true
+        },
+        "Version": "1.1.0"
+      },
+      "devices": [],
+      "exec_commands": [],
+      "runtime_anno_patterns": {},
+      "sandbox_pidns": false,
+      "storages": []
+    },
+    {
+      "OCI": {
+        "Annotations": {
+          "io.confidentialcontainers.org.peerpodvolumes.target_path": "/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-work/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-gate/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-audit/mount",
+          "io.katacontainers.pkg.oci.bundle_path": "/run/containerd/io.containerd.runtime.v2.task/k8s.io/$(bundle-id)",
+          "io.katacontainers.pkg.oci.container_type": "pod_container",
+          "io.kubernetes.cri.container-name": "openshell-sandbox-bootstrap",
+          "io.kubernetes.cri.container-type": "container",
+          "io.kubernetes.cri.image-name": "registry.access.redhat.com/ubi9/python-311@sha256:a0bdb55576fc5b8d6704279307817828ef027e1065533ceba133fe9516003a6c",
+          "io.kubernetes.cri.sandbox-id": "^[a-z0-9]{64}$",
+          "io.kubernetes.cri.sandbox-name": "^notebook$",
+          "io.kubernetes.cri.sandbox-namespace": "saw-alice",
+          "openshift.io/required-scc": "saw-ppvc-0123456789abcdef-guest"
+        },
+        "Linux": {
+          "Devices": [],
+          "MaskedPaths": [
+            "/proc/acpi",
+            "/proc/kcore",
+            "/proc/keys",
+            "/proc/latency_stats",
+            "/proc/timer_list",
+            "/proc/timer_stats",
+            "/proc/sched_debug",
+            "/proc/scsi",
+            "/sys/firmware"
+          ],
+          "Namespaces": [
+            {
+              "Path": "",
+              "Type": "ipc"
+            },
+            {
+              "Path": "",
+              "Type": "uts"
+            },
+            {
+              "Path": "",
+              "Type": "mount"
+            }
+          ],
+          "ReadonlyPaths": [
+            "/proc/asound",
+            "/proc/bus",
+            "/proc/fs",
+            "/proc/irq",
+            "/proc/sys",
+            "/proc/sysrq-trigger"
+          ],
+          "Sysctl": {
+            "net.ipv4.ip_unprivileged_port_start": "0",
+            "net.ipv4.ping_group_range": "0 2147483647"
+          }
+        },
+        "Mounts": [
+          {
+            "destination": "/proc",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "proc",
+            "type_": "proc"
+          },
+          {
+            "destination": "/dev",
+            "options": [
+              "nosuid",
+              "strictatime",
+              "mode=755",
+              "size=65536k"
+            ],
+            "source": "tmpfs",
+            "type_": "tmpfs"
+          },
+          {
+            "destination": "/dev/pts",
+            "options": [
+              "nosuid",
+              "noexec",
+              "newinstance",
+              "ptmxmode=0666",
+              "mode=0620",
+              "gid=5"
+            ],
+            "source": "devpts",
+            "type_": "devpts"
+          },
+          {
+            "destination": "/dev/shm",
+            "options": [
+              "rbind"
+            ],
+            "source": "/run/kata-containers/sandbox/shm",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/mqueue",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "mqueue",
+            "type_": "mqueue"
+          },
+          {
+            "destination": "/sys",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "ro"
+            ],
+            "source": "sysfs",
+            "type_": "sysfs"
+          },
+          {
+            "destination": "/sys/fs/cgroup",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "relatime",
+              "ro"
+            ],
+            "source": "cgroup",
+            "type_": "cgroup"
+          },
+          {
+            "destination": "/etc/hosts",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)hosts$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/termination-log",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)termination-log$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/hostname",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)hostname$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/resolv.conf",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)resolv.conf$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)serviceaccount$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/azure/tokens",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)tokens$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/.openshell/runtime",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "^/run/kata-containers/sandbox/ephemeral/openshell-runtime$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/.openshell/state",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "^/run/kata-containers/sandbox/ephemeral/openshell-runtime-state$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/.openshell/bootstrap-input",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)bootstrap-input$",
+            "type_": "bind"
+          }
+        ],
+        "Process": {
+          "Args": [
+            "/openshell-sandbox",
+            "bootstrap"
+          ],
+          "Capabilities": {
+            "Ambient": [],
+            "Bounding": [],
+            "Effective": [],
+            "Inheritable": [],
+            "Permitted": []
+          },
+          "Cwd": "/opt/app-root/src",
+          "Env": [
+            "container=oci",
+            "STI_SCRIPTS_URL=image:///usr/libexec/s2i",
+            "STI_SCRIPTS_PATH=/usr/libexec/s2i",
+            "APP_ROOT=/opt/app-root",
+            "HOME=/opt/app-root/src",
+            "PLATFORM=el9",
+            "NODEJS_VER=22",
+            "PYTHON_VERSION=3.11",
+            "PATH=/opt/app-root/src/.local/bin/:/opt/app-root/src/bin:/opt/app-root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PYTHONUNBUFFERED=1",
+            "PYTHONIOENCODING=UTF-8",
+            "LC_ALL=en_US.UTF-8",
+            "LANG=en_US.UTF-8",
+            "CNB_STACK_ID=com.redhat.stacks.ubi9-python-311",
+            "CNB_USER_ID=1001",
+            "CNB_GROUP_ID=0",
+            "PIP_NO_CACHE_DIR=off",
+            "SUMMARY=Platform for building and running Python 3.11 applications",
+            "DESCRIPTION=Python 3.11 available as container is a base platform for building and running various Python 3.11 applications and frameworks. Python is an easy to learn, powerful programming language. It has efficient high-level data structures and a simple but effective approach to object-oriented programming. Python's elegant syntax and dynamic typing, together with its interpreted nature, make it an ideal language for scripting and rapid application development in many areas on most platforms.",
+            "BASH_ENV=/opt/app-root/bin/activate",
+            "ENV=/opt/app-root/bin/activate",
+            "PROMPT_COMMAND=. /opt/app-root/bin/activate",
+            "HOSTNAME=$(host-name)"
+          ],
+          "NoNewPrivileges": true,
+          "Terminal": false,
+          "User": {
+            "AdditionalGids": [
+              0,
+              65534
+            ],
+            "GID": 65534,
+            "UID": 65534,
+            "Username": ""
+          }
+        },
+        "Root": {
+          "Path": "$(root_path)",
+          "Readonly": true
+        },
+        "Version": "1.1.0"
+      },
+      "devices": [],
+      "exec_commands": [],
+      "runtime_anno_patterns": {
+        "^io\\.kubernetes\\.container\\.terminationMessagePath$": "^/.*$",
+        "^io\\.kubernetes\\.container\\.terminationMessagePolicy$": "^(File|FallbackToLogsOnError)$"
+      },
+      "sandbox_pidns": false,
+      "storages": [
+        {
+          "driver": "ephemeral",
+          "driver_options": [],
+          "fs_group": null,
+          "fstype": "tmpfs",
+          "mount_point": "^/run/kata-containers/sandbox/ephemeral/openshell-runtime$",
+          "options": [
+            "fsgid=65534"
+          ],
+          "shared": false,
+          "source": "tmpfs"
+        },
+        {
+          "driver": "ephemeral",
+          "driver_options": [],
+          "fs_group": null,
+          "fstype": "tmpfs",
+          "mount_point": "^/run/kata-containers/sandbox/ephemeral/openshell-runtime-state$",
+          "options": [
+            "fsgid=65534"
+          ],
+          "shared": false,
+          "source": "tmpfs"
+        }
+      ]
+    },
+    {
+      "OCI": {
+        "Annotations": {
+          "io.confidentialcontainers.org.peerpodvolumes.target_path": "/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-work/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-gate/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-audit/mount",
+          "io.katacontainers.pkg.oci.bundle_path": "/run/containerd/io.containerd.runtime.v2.task/k8s.io/$(bundle-id)",
+          "io.katacontainers.pkg.oci.container_type": "pod_container",
+          "io.kubernetes.cri.container-name": "saw-volume-readiness",
+          "io.kubernetes.cri.container-type": "container",
+          "io.kubernetes.cri.image-name": "registry.access.redhat.com/ubi9/python-311@sha256:a0bdb55576fc5b8d6704279307817828ef027e1065533ceba133fe9516003a6c",
+          "io.kubernetes.cri.sandbox-id": "^[a-z0-9]{64}$",
+          "io.kubernetes.cri.sandbox-name": "^notebook$",
+          "io.kubernetes.cri.sandbox-namespace": "saw-alice",
+          "openshift.io/required-scc": "saw-ppvc-0123456789abcdef-guest"
+        },
+        "Linux": {
+          "Devices": [],
+          "MaskedPaths": [
+            "/proc/acpi",
+            "/proc/kcore",
+            "/proc/keys",
+            "/proc/latency_stats",
+            "/proc/timer_list",
+            "/proc/timer_stats",
+            "/proc/sched_debug",
+            "/proc/scsi",
+            "/sys/firmware"
+          ],
+          "Namespaces": [
+            {
+              "Path": "",
+              "Type": "ipc"
+            },
+            {
+              "Path": "",
+              "Type": "uts"
+            },
+            {
+              "Path": "",
+              "Type": "mount"
+            }
+          ],
+          "ReadonlyPaths": [
+            "/proc/asound",
+            "/proc/bus",
+            "/proc/fs",
+            "/proc/irq",
+            "/proc/sys",
+            "/proc/sysrq-trigger"
+          ],
+          "Sysctl": {
+            "net.ipv4.ip_unprivileged_port_start": "0",
+            "net.ipv4.ping_group_range": "0 2147483647"
+          }
+        },
+        "Mounts": [
+          {
+            "destination": "/proc",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "proc",
+            "type_": "proc"
+          },
+          {
+            "destination": "/dev",
+            "options": [
+              "nosuid",
+              "strictatime",
+              "mode=755",
+              "size=65536k"
+            ],
+            "source": "tmpfs",
+            "type_": "tmpfs"
+          },
+          {
+            "destination": "/dev/pts",
+            "options": [
+              "nosuid",
+              "noexec",
+              "newinstance",
+              "ptmxmode=0666",
+              "mode=0620",
+              "gid=5"
+            ],
+            "source": "devpts",
+            "type_": "devpts"
+          },
+          {
+            "destination": "/dev/shm",
+            "options": [
+              "rbind"
+            ],
+            "source": "/run/kata-containers/sandbox/shm",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/mqueue",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "mqueue",
+            "type_": "mqueue"
+          },
+          {
+            "destination": "/sys",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "ro"
+            ],
+            "source": "sysfs",
+            "type_": "sysfs"
+          },
+          {
+            "destination": "/sys/fs/cgroup",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "relatime",
+              "ro"
+            ],
+            "source": "cgroup",
+            "type_": "cgroup"
+          },
+          {
+            "destination": "/etc/hosts",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)hosts$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/termination-log",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)termination-log$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/hostname",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)hostname$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/resolv.conf",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)resolv.conf$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)serviceaccount$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/azure/tokens",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)tokens$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/work",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)work$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/gate",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)gate$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/audit",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)audit$",
+            "type_": "bind"
+          }
+        ],
+        "Process": {
+          "Args": [
+            "python3",
+            "-m",
+            "saw_kubernetes.guest_initialize",
+            "--verify-only"
+          ],
+          "Capabilities": {
+            "Ambient": [],
+            "Bounding": [],
+            "Effective": [],
+            "Inheritable": [],
+            "Permitted": []
+          },
+          "Cwd": "/opt/app-root/src",
+          "Env": [
+            "container=oci",
+            "STI_SCRIPTS_URL=image:///usr/libexec/s2i",
+            "STI_SCRIPTS_PATH=/usr/libexec/s2i",
+            "APP_ROOT=/opt/app-root",
+            "HOME=/opt/app-root/src",
+            "PLATFORM=el9",
+            "NODEJS_VER=22",
+            "PYTHON_VERSION=3.11",
+            "PATH=/opt/app-root/src/.local/bin/:/opt/app-root/src/bin:/opt/app-root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PYTHONUNBUFFERED=1",
+            "PYTHONIOENCODING=UTF-8",
+            "LC_ALL=en_US.UTF-8",
+            "LANG=en_US.UTF-8",
+            "CNB_STACK_ID=com.redhat.stacks.ubi9-python-311",
+            "CNB_USER_ID=1001",
+            "CNB_GROUP_ID=0",
+            "PIP_NO_CACHE_DIR=off",
+            "SUMMARY=Platform for building and running Python 3.11 applications",
+            "DESCRIPTION=Python 3.11 available as container is a base platform for building and running various Python 3.11 applications and frameworks. Python is an easy to learn, powerful programming language. It has efficient high-level data structures and a simple but effective approach to object-oriented programming. Python's elegant syntax and dynamic typing, together with its interpreted nature, make it an ideal language for scripting and rapid application development in many areas on most platforms.",
+            "BASH_ENV=/opt/app-root/bin/activate",
+            "ENV=/opt/app-root/bin/activate",
+            "PROMPT_COMMAND=. /opt/app-root/bin/activate",
+            "HOSTNAME=$(host-name)",
+            "SAW_CONFIDENTIAL_INITIALIZER_JSON={\"gateDigest\":\"sha256:2e2c57e4fb84a21fb279b407a8f1d9af4877a733a534cc8cde1b05e1a47980ca\",\"owner\":\"alice\",\"sandbox\":\"notebook\",\"schemaVersion\":1,\"subject\":\"00000000-0000-4000-8000-000000000300\",\"workspace\":\"default\"}"
+          ],
+          "NoNewPrivileges": true,
+          "Terminal": false,
+          "User": {
+            "AdditionalGids": [
+              0,
+              65534
+            ],
+            "GID": 65534,
+            "UID": 65534,
+            "Username": ""
+          }
+        },
+        "Root": {
+          "Path": "$(root_path)",
+          "Readonly": true
+        },
+        "Version": "1.1.0"
+      },
+      "devices": [],
+      "exec_commands": [],
+      "runtime_anno_patterns": {
+        "^io\\.kubernetes\\.container\\.terminationMessagePath$": "^/.*$",
+        "^io\\.kubernetes\\.container\\.terminationMessagePolicy$": "^(File|FallbackToLogsOnError)$"
+      },
+      "sandbox_pidns": false,
+      "storages": []
+    },
+    {
+      "OCI": {
+        "Annotations": {
+          "io.confidentialcontainers.org.peerpodvolumes.target_path": "/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-work/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-gate/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-audit/mount",
+          "io.katacontainers.pkg.oci.bundle_path": "/run/containerd/io.containerd.runtime.v2.task/k8s.io/$(bundle-id)",
+          "io.katacontainers.pkg.oci.container_type": "pod_container",
+          "io.kubernetes.cri.container-name": "volume-wrapper",
+          "io.kubernetes.cri.container-type": "container",
+          "io.kubernetes.cri.image-name": "registry.access.redhat.com/ubi9/python-311@sha256:a0bdb55576fc5b8d6704279307817828ef027e1065533ceba133fe9516003a6c",
+          "io.kubernetes.cri.sandbox-id": "^[a-z0-9]{64}$",
+          "io.kubernetes.cri.sandbox-name": "^notebook$",
+          "io.kubernetes.cri.sandbox-namespace": "saw-alice",
+          "openshift.io/required-scc": "saw-ppvc-0123456789abcdef-guest"
+        },
+        "Linux": {
+          "Devices": [],
+          "MaskedPaths": [
+            "/proc/acpi",
+            "/proc/kcore",
+            "/proc/keys",
+            "/proc/latency_stats",
+            "/proc/timer_list",
+            "/proc/timer_stats",
+            "/proc/sched_debug",
+            "/proc/scsi",
+            "/sys/firmware"
+          ],
+          "Namespaces": [
+            {
+              "Path": "",
+              "Type": "ipc"
+            },
+            {
+              "Path": "",
+              "Type": "uts"
+            },
+            {
+              "Path": "",
+              "Type": "mount"
+            }
+          ],
+          "ReadonlyPaths": [
+            "/proc/asound",
+            "/proc/bus",
+            "/proc/fs",
+            "/proc/irq",
+            "/proc/sys",
+            "/proc/sysrq-trigger"
+          ],
+          "Sysctl": {
+            "net.ipv4.ip_unprivileged_port_start": "0",
+            "net.ipv4.ping_group_range": "0 2147483647"
+          }
+        },
+        "Mounts": [
+          {
+            "destination": "/proc",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "proc",
+            "type_": "proc"
+          },
+          {
+            "destination": "/dev",
+            "options": [
+              "nosuid",
+              "strictatime",
+              "mode=755",
+              "size=65536k"
+            ],
+            "source": "tmpfs",
+            "type_": "tmpfs"
+          },
+          {
+            "destination": "/dev/pts",
+            "options": [
+              "nosuid",
+              "noexec",
+              "newinstance",
+              "ptmxmode=0666",
+              "mode=0620",
+              "gid=5"
+            ],
+            "source": "devpts",
+            "type_": "devpts"
+          },
+          {
+            "destination": "/dev/shm",
+            "options": [
+              "rbind"
+            ],
+            "source": "/run/kata-containers/sandbox/shm",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/mqueue",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "mqueue",
+            "type_": "mqueue"
+          },
+          {
+            "destination": "/sys",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "ro"
+            ],
+            "source": "sysfs",
+            "type_": "sysfs"
+          },
+          {
+            "destination": "/sys/fs/cgroup",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "relatime",
+              "ro"
+            ],
+            "source": "cgroup",
+            "type_": "cgroup"
+          },
+          {
+            "destination": "/etc/hosts",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)hosts$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/termination-log",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)termination-log$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/hostname",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)hostname$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/resolv.conf",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)resolv.conf$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)serviceaccount$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/azure/tokens",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)tokens$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/csi",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "",
+            "type_": "bind"
+          }
+        ],
+        "Process": {
+          "Args": [
+            "/usr/local/bin/csi-podvm-wrapper",
+            "--endpoint=/csi/guest.sock",
+            "--target-endpoint=/csi/backend.sock",
+            "--ownership-socket=/csi/ownership.sock",
+            "--namespace=saw-ppvc-0123456789abcdef",
+            "--v=0",
+            "--volume-plan-json=[{\"claimName\":\"work-claim\",\"claimUID\":\"00000000-0000-4000-8000-000000000010\",\"pvName\":\"pvc-work\",\"pvUID\":\"00000000-0000-4000-8000-000000000011\",\"readOnly\":false,\"recordUID\":\"00000000-0000-4000-8000-000000000012\",\"role\":\"work\",\"volumeID\":\"/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Compute/disks/pvc-work\"},{\"claimName\":\"gate-claim\",\"claimUID\":\"00000000-0000-4000-8000-000000000013\",\"pvName\":\"pvc-gate\",\"pvUID\":\"00000000-0000-4000-8000-000000000014\",\"readOnly\":true,\"recordUID\":\"00000000-0000-4000-8000-000000000015\",\"role\":\"gate\",\"volumeID\":\"/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Compute/disks/pvc-gate\"},{\"claimName\":\"audit-claim\",\"claimUID\":\"00000000-0000-4000-8000-000000000016\",\"pvName\":\"pvc-audit\",\"pvUID\":\"00000000-0000-4000-8000-000000000017\",\"readOnly\":false,\"recordUID\":\"00000000-0000-4000-8000-000000000018\",\"role\":\"audit\",\"volumeID\":\"/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Compute/disks/pvc-audit\"}]",
+            "--workspace-binding-json={\"apiCASHA256\":\"b2ac10c26bd002da7117c41ed0db462ee6bad3678b31adeee55376ebb7c2ab74\",\"apiServer\":\"https://api.example.test:443\",\"claims\":[\"work-claim\",\"gate-claim\",\"audit-claim\"],\"namespace\":\"saw-alice\",\"namespaceUID\":\"00000000-0000-4000-8000-000000000001\",\"registration\":\"fedcba9876543210\",\"schemaVersion\":1,\"serviceAccount\":\"storage-guest\",\"serviceAccountUID\":\"00000000-0000-4000-8000-000000000200\",\"transportNamespace\":\"saw-ppvc-0123456789abcdef\",\"transportNamespaceUID\":\"00000000-0000-4000-8000-000000000002\"}"
+          ],
+          "Capabilities": {
+            "Ambient": [],
+            "Bounding": [],
+            "Effective": [],
+            "Inheritable": [],
+            "Permitted": []
+          },
+          "Cwd": "/opt/app-root/src",
+          "Env": [
+            "container=oci",
+            "STI_SCRIPTS_URL=image:///usr/libexec/s2i",
+            "STI_SCRIPTS_PATH=/usr/libexec/s2i",
+            "APP_ROOT=/opt/app-root",
+            "HOME=/opt/app-root/src",
+            "PLATFORM=el9",
+            "NODEJS_VER=22",
+            "PYTHON_VERSION=3.11",
+            "PATH=/opt/app-root/src/.local/bin/:/opt/app-root/src/bin:/opt/app-root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PYTHONUNBUFFERED=1",
+            "PYTHONIOENCODING=UTF-8",
+            "LC_ALL=en_US.UTF-8",
+            "LANG=en_US.UTF-8",
+            "CNB_STACK_ID=com.redhat.stacks.ubi9-python-311",
+            "CNB_USER_ID=1001",
+            "CNB_GROUP_ID=0",
+            "PIP_NO_CACHE_DIR=off",
+            "SUMMARY=Platform for building and running Python 3.11 applications",
+            "DESCRIPTION=Python 3.11 available as container is a base platform for building and running various Python 3.11 applications and frameworks. Python is an easy to learn, powerful programming language. It has efficient high-level data structures and a simple but effective approach to object-oriented programming. Python's elegant syntax and dynamic typing, together with its interpreted nature, make it an ideal language for scripting and rapid application development in many areas on most platforms.",
+            "BASH_ENV=/opt/app-root/bin/activate",
+            "ENV=/opt/app-root/bin/activate",
+            "PROMPT_COMMAND=. /opt/app-root/bin/activate",
+            "HOSTNAME=$(host-name)",
+            "POD_NAME=notebook",
+            "POD_NAME_SPACE=saw-alice",
+            "POD_UID=00000000-0000-4000-8000-000000000100",
+            "POD_NODE_NAME=worker-canary",
+            "KUBERNETES_SERVICE_HOST=api.example.test",
+            "KUBERNETES_SERVICE_PORT=443"
+          ],
+          "NoNewPrivileges": true,
+          "Terminal": false,
+          "User": {
+            "AdditionalGids": [
+              0,
+              65534
+            ],
+            "GID": 0,
+            "UID": 0,
+            "Username": ""
+          }
+        },
+        "Root": {
+          "Path": "$(root_path)",
+          "Readonly": true
+        },
+        "Version": "1.1.0"
+      },
+      "devices": [],
+      "exec_commands": [],
+      "runtime_anno_patterns": {
+        "^io\\.kubernetes\\.container\\.terminationMessagePath$": "^/.*$",
+        "^io\\.kubernetes\\.container\\.terminationMessagePolicy$": "^(File|FallbackToLogsOnError)$"
+      },
+      "sandbox_pidns": false,
+      "storages": [
+        {
+          "driver": "",
+          "driver_options": [
+            "encryption_key=ephemeral"
+          ],
+          "fs_group": {
+            "group_change_policy": 0,
+            "group_id": 65534
+          },
+          "fstype": "ext4",
+          "mount_point": "$(spath)/$(b64_device_id)",
+          "options": [],
+          "shared": true,
+          "source": ""
+        }
+      ]
+    },
+    {
+      "OCI": {
+        "Annotations": {
+          "io.confidentialcontainers.org.peerpodvolumes.target_path": "/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-work/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-gate/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-audit/mount",
+          "io.katacontainers.pkg.oci.bundle_path": "/run/containerd/io.containerd.runtime.v2.task/k8s.io/$(bundle-id)",
+          "io.katacontainers.pkg.oci.container_type": "pod_container",
+          "io.kubernetes.cri.container-name": "azure-disk-helper",
+          "io.kubernetes.cri.container-type": "container",
+          "io.kubernetes.cri.image-name": "registry.access.redhat.com/ubi9/python-311@sha256:a0bdb55576fc5b8d6704279307817828ef027e1065533ceba133fe9516003a6c",
+          "io.kubernetes.cri.sandbox-id": "^[a-z0-9]{64}$",
+          "io.kubernetes.cri.sandbox-name": "^notebook$",
+          "io.kubernetes.cri.sandbox-namespace": "saw-alice",
+          "openshift.io/required-scc": "saw-ppvc-0123456789abcdef-guest"
+        },
+        "Linux": {
+          "Devices": [],
+          "MaskedPaths": [],
+          "Namespaces": [
+            {
+              "Path": "",
+              "Type": "ipc"
+            },
+            {
+              "Path": "",
+              "Type": "uts"
+            },
+            {
+              "Path": "",
+              "Type": "mount"
+            }
+          ],
+          "ReadonlyPaths": [],
+          "Sysctl": {
+            "net.ipv4.ip_unprivileged_port_start": "0",
+            "net.ipv4.ping_group_range": "0 2147483647"
+          }
+        },
+        "Mounts": [
+          {
+            "destination": "/proc",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "proc",
+            "type_": "proc"
+          },
+          {
+            "destination": "/dev",
+            "options": [
+              "nosuid",
+              "strictatime",
+              "mode=755",
+              "size=65536k"
+            ],
+            "source": "tmpfs",
+            "type_": "tmpfs"
+          },
+          {
+            "destination": "/dev/pts",
+            "options": [
+              "nosuid",
+              "noexec",
+              "newinstance",
+              "ptmxmode=0666",
+              "mode=0620",
+              "gid=5"
+            ],
+            "source": "devpts",
+            "type_": "devpts"
+          },
+          {
+            "destination": "/dev/shm",
+            "options": [
+              "rbind"
+            ],
+            "source": "/run/kata-containers/sandbox/shm",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/mqueue",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "mqueue",
+            "type_": "mqueue"
+          },
+          {
+            "destination": "/sys",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "rw"
+            ],
+            "source": "sysfs",
+            "type_": "sysfs"
+          },
+          {
+            "destination": "/sys/fs/cgroup",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "relatime",
+              "rw"
+            ],
+            "source": "cgroup",
+            "type_": "cgroup"
+          },
+          {
+            "destination": "/etc/hosts",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)hosts$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/termination-log",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)termination-log$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/hostname",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)hostname$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/resolv.conf",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)resolv.conf$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)serviceaccount$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/azure/tokens",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)tokens$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/lib/kubelet",
+            "options": [
+              "rbind",
+              "rshared",
+              "rw"
+            ],
+            "source": "$(sfprefix)kubelet$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/csi",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "",
+            "type_": "bind"
+          },
+          {
+            "destination": "/tmp",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "",
+            "type_": "bind"
+          }
+        ],
+        "Process": {
+          "Args": [
+            "/bin/sh",
+            "-ec",
+            "mount -t devtmpfs none /dev && exec /usr/local/bin/saw-azure-disk-links --serve-ownership --registration=0123456789abcdef --pod-uid=$POD_UID --driver=saw-ppvc-0123456789abcdef.disk.csi.saw.redhat.com --volume-plan-json='[{\"claimName\":\"work-claim\",\"claimUID\":\"00000000-0000-4000-8000-000000000010\",\"pvName\":\"pvc-work\",\"pvUID\":\"00000000-0000-4000-8000-000000000011\",\"readOnly\":false,\"recordUID\":\"00000000-0000-4000-8000-000000000012\",\"role\":\"work\",\"volumeID\":\"/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Compute/disks/pvc-work\"},{\"claimName\":\"gate-claim\",\"claimUID\":\"00000000-0000-4000-8000-000000000013\",\"pvName\":\"pvc-gate\",\"pvUID\":\"00000000-0000-4000-8000-000000000014\",\"readOnly\":true,\"recordUID\":\"00000000-0000-4000-8000-000000000015\",\"role\":\"gate\",\"volumeID\":\"/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Compute/disks/pvc-gate\"},{\"claimName\":\"audit-claim\",\"claimUID\":\"00000000-0000-4000-8000-000000000016\",\"pvName\":\"pvc-audit\",\"pvUID\":\"00000000-0000-4000-8000-000000000017\",\"readOnly\":false,\"recordUID\":\"00000000-0000-4000-8000-000000000018\",\"role\":\"audit\",\"volumeID\":\"/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Compute/disks/pvc-audit\"}]'"
+          ],
+          "Capabilities": {
+            "Ambient": [],
+            "Bounding": [
+              "$(privileged_caps)"
+            ],
+            "Effective": [
+              "$(privileged_caps)"
+            ],
+            "Inheritable": [],
+            "Permitted": [
+              "$(privileged_caps)"
+            ]
+          },
+          "Cwd": "/opt/app-root/src",
+          "Env": [
+            "container=oci",
+            "STI_SCRIPTS_URL=image:///usr/libexec/s2i",
+            "STI_SCRIPTS_PATH=/usr/libexec/s2i",
+            "APP_ROOT=/opt/app-root",
+            "HOME=/opt/app-root/src",
+            "PLATFORM=el9",
+            "NODEJS_VER=22",
+            "PYTHON_VERSION=3.11",
+            "PATH=/opt/app-root/src/.local/bin/:/opt/app-root/src/bin:/opt/app-root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PYTHONUNBUFFERED=1",
+            "PYTHONIOENCODING=UTF-8",
+            "LC_ALL=en_US.UTF-8",
+            "LANG=en_US.UTF-8",
+            "CNB_STACK_ID=com.redhat.stacks.ubi9-python-311",
+            "CNB_USER_ID=1001",
+            "CNB_GROUP_ID=0",
+            "PIP_NO_CACHE_DIR=off",
+            "SUMMARY=Platform for building and running Python 3.11 applications",
+            "DESCRIPTION=Python 3.11 available as container is a base platform for building and running various Python 3.11 applications and frameworks. Python is an easy to learn, powerful programming language. It has efficient high-level data structures and a simple but effective approach to object-oriented programming. Python's elegant syntax and dynamic typing, together with its interpreted nature, make it an ideal language for scripting and rapid application development in many areas on most platforms.",
+            "BASH_ENV=/opt/app-root/bin/activate",
+            "ENV=/opt/app-root/bin/activate",
+            "PROMPT_COMMAND=. /opt/app-root/bin/activate",
+            "HOSTNAME=$(host-name)",
+            "KUBE_NODE_NAME=worker-canary",
+            "POD_UID=00000000-0000-4000-8000-000000000100"
+          ],
+          "NoNewPrivileges": false,
+          "Terminal": false,
+          "User": {
+            "AdditionalGids": [
+              0,
+              65534
+            ],
+            "GID": 0,
+            "UID": 0,
+            "Username": ""
+          }
+        },
+        "Root": {
+          "Path": "$(root_path)",
+          "Readonly": true
+        },
+        "Version": "1.1.0"
+      },
+      "devices": [],
+      "exec_commands": [],
+      "runtime_anno_patterns": {
+        "^io\\.kubernetes\\.container\\.terminationMessagePath$": "^/.*$",
+        "^io\\.kubernetes\\.container\\.terminationMessagePolicy$": "^(File|FallbackToLogsOnError)$"
+      },
+      "sandbox_pidns": false,
+      "storages": [
+        {
+          "driver": "",
+          "driver_options": [
+            "encryption_key=ephemeral"
+          ],
+          "fs_group": {
+            "group_change_policy": 0,
+            "group_id": 65534
+          },
+          "fstype": "ext4",
+          "mount_point": "$(spath)/$(b64_device_id)",
+          "options": [],
+          "shared": true,
+          "source": ""
+        },
+        {
+          "driver": "",
+          "driver_options": [
+            "encryption_key=ephemeral"
+          ],
+          "fs_group": {
+            "group_change_policy": 0,
+            "group_id": 65534
+          },
+          "fstype": "ext4",
+          "mount_point": "$(spath)/$(b64_device_id)",
+          "options": [],
+          "shared": true,
+          "source": ""
+        }
+      ]
+    },
+    {
+      "OCI": {
+        "Annotations": {
+          "io.confidentialcontainers.org.peerpodvolumes.target_path": "/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-work/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-gate/mount,/var/lib/kubelet/pods/00000000-0000-4000-8000-000000000100/volumes/kubernetes.io~csi/pvc-audit/mount",
+          "io.katacontainers.pkg.oci.bundle_path": "/run/containerd/io.containerd.runtime.v2.task/k8s.io/$(bundle-id)",
+          "io.katacontainers.pkg.oci.container_type": "pod_container",
+          "io.kubernetes.cri.container-name": "agent",
+          "io.kubernetes.cri.container-type": "container",
+          "io.kubernetes.cri.image-name": "registry.access.redhat.com/ubi9/python-311@sha256:a0bdb55576fc5b8d6704279307817828ef027e1065533ceba133fe9516003a6c",
+          "io.kubernetes.cri.sandbox-id": "^[a-z0-9]{64}$",
+          "io.kubernetes.cri.sandbox-name": "^notebook$",
+          "io.kubernetes.cri.sandbox-namespace": "saw-alice",
+          "openshift.io/required-scc": "saw-ppvc-0123456789abcdef-guest"
+        },
+        "Linux": {
+          "Devices": [],
+          "MaskedPaths": [
+            "/proc/acpi",
+            "/proc/kcore",
+            "/proc/keys",
+            "/proc/latency_stats",
+            "/proc/timer_list",
+            "/proc/timer_stats",
+            "/proc/sched_debug",
+            "/proc/scsi",
+            "/sys/firmware"
+          ],
+          "Namespaces": [
+            {
+              "Path": "",
+              "Type": "ipc"
+            },
+            {
+              "Path": "",
+              "Type": "uts"
+            },
+            {
+              "Path": "",
+              "Type": "mount"
+            }
+          ],
+          "ReadonlyPaths": [
+            "/proc/asound",
+            "/proc/bus",
+            "/proc/fs",
+            "/proc/irq",
+            "/proc/sys",
+            "/proc/sysrq-trigger"
+          ],
+          "Sysctl": {
+            "net.ipv4.ip_unprivileged_port_start": "0",
+            "net.ipv4.ping_group_range": "0 2147483647"
+          }
+        },
+        "Mounts": [
+          {
+            "destination": "/proc",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "proc",
+            "type_": "proc"
+          },
+          {
+            "destination": "/dev",
+            "options": [
+              "nosuid",
+              "strictatime",
+              "mode=755",
+              "size=65536k"
+            ],
+            "source": "tmpfs",
+            "type_": "tmpfs"
+          },
+          {
+            "destination": "/dev/pts",
+            "options": [
+              "nosuid",
+              "noexec",
+              "newinstance",
+              "ptmxmode=0666",
+              "mode=0620",
+              "gid=5"
+            ],
+            "source": "devpts",
+            "type_": "devpts"
+          },
+          {
+            "destination": "/dev/shm",
+            "options": [
+              "rbind"
+            ],
+            "source": "/run/kata-containers/sandbox/shm",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/mqueue",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev"
+            ],
+            "source": "mqueue",
+            "type_": "mqueue"
+          },
+          {
+            "destination": "/sys",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "ro"
+            ],
+            "source": "sysfs",
+            "type_": "sysfs"
+          },
+          {
+            "destination": "/sys/fs/cgroup",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "relatime",
+              "ro"
+            ],
+            "source": "cgroup",
+            "type_": "cgroup"
+          },
+          {
+            "destination": "/etc/hosts",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)hosts$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/dev/termination-log",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)termination-log$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/hostname",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)hostname$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/etc/resolv.conf",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)resolv.conf$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/kubernetes.io/serviceaccount",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)serviceaccount$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/var/run/secrets/azure/tokens",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)tokens$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/sandbox/workspace",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)workspace$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/sandbox/.saw/gate-volume",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)gate-volume$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/sandbox/.saw/audit-volume",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "$(sfprefix)audit-volume$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/.openshell/runtime",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "^/run/kata-containers/sandbox/ephemeral/openshell-runtime$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/.openshell/state",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "^/run/kata-containers/sandbox/ephemeral/openshell-runtime-state$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/run",
+            "options": [
+              "rbind",
+              "rprivate",
+              "rw"
+            ],
+            "source": "^/run/kata-containers/sandbox/ephemeral/openshell-run$",
+            "type_": "bind"
+          },
+          {
+            "destination": "/.openshell/pod-identity",
+            "options": [
+              "rbind",
+              "rprivate",
+              "ro"
+            ],
+            "source": "$(sfprefix)pod-identity$",
+            "type_": "bind"
+          }
+        ],
+        "Process": {
+          "Args": [
+            "/.openshell/runtime/openshell-sandbox",
+            "--bootstrap",
+            "/.openshell/state/bootstrap/boundary.json"
+          ],
+          "Capabilities": {
+            "Ambient": [],
+            "Bounding": [],
+            "Effective": [],
+            "Inheritable": [],
+            "Permitted": []
+          },
+          "Cwd": "/opt/app-root/src",
+          "Env": [
+            "container=oci",
+            "STI_SCRIPTS_URL=image:///usr/libexec/s2i",
+            "STI_SCRIPTS_PATH=/usr/libexec/s2i",
+            "APP_ROOT=/opt/app-root",
+            "HOME=/opt/app-root/src",
+            "PLATFORM=el9",
+            "NODEJS_VER=22",
+            "PYTHON_VERSION=3.11",
+            "PATH=/opt/app-root/src/.local/bin/:/opt/app-root/src/bin:/opt/app-root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PYTHONUNBUFFERED=1",
+            "PYTHONIOENCODING=UTF-8",
+            "LC_ALL=en_US.UTF-8",
+            "LANG=en_US.UTF-8",
+            "CNB_STACK_ID=com.redhat.stacks.ubi9-python-311",
+            "CNB_USER_ID=1001",
+            "CNB_GROUP_ID=0",
+            "PIP_NO_CACHE_DIR=off",
+            "SUMMARY=Platform for building and running Python 3.11 applications",
+            "DESCRIPTION=Python 3.11 available as container is a base platform for building and running various Python 3.11 applications and frameworks. Python is an easy to learn, powerful programming language. It has efficient high-level data structures and a simple but effective approach to object-oriented programming. Python's elegant syntax and dynamic typing, together with its interpreted nature, make it an ideal language for scripting and rapid application development in many areas on most platforms.",
+            "BASH_ENV=/opt/app-root/bin/activate",
+            "ENV=/opt/app-root/bin/activate",
+            "PROMPT_COMMAND=. /opt/app-root/bin/activate",
+            "HOSTNAME=$(host-name)"
+          ],
+          "NoNewPrivileges": true,
+          "Terminal": false,
+          "User": {
+            "AdditionalGids": [
+              0,
+              65534
+            ],
+            "GID": 65534,
+            "UID": 65534,
+            "Username": ""
+          }
+        },
+        "Root": {
+          "Path": "$(root_path)",
+          "Readonly": true
+        },
+        "Version": "1.1.0"
+      },
+      "devices": [],
+      "exec_commands": [],
+      "runtime_anno_patterns": {
+        "^io\\.kubernetes\\.container\\.terminationMessagePath$": "^/.*$",
+        "^io\\.kubernetes\\.container\\.terminationMessagePolicy$": "^(File|FallbackToLogsOnError)$"
+      },
+      "sandbox_pidns": false,
+      "storages": [
+        {
+          "driver": "ephemeral",
+          "driver_options": [],
+          "fs_group": null,
+          "fstype": "tmpfs",
+          "mount_point": "^/run/kata-containers/sandbox/ephemeral/openshell-runtime$",
+          "options": [
+            "fsgid=65534"
+          ],
+          "shared": false,
+          "source": "tmpfs"
+        },
+        {
+          "driver": "ephemeral",
+          "driver_options": [],
+          "fs_group": null,
+          "fstype": "tmpfs",
+          "mount_point": "^/run/kata-containers/sandbox/ephemeral/openshell-runtime-state$",
+          "options": [
+            "fsgid=65534"
+          ],
+          "shared": false,
+          "source": "tmpfs"
+        },
+        {
+          "driver": "ephemeral",
+          "driver_options": [],
+          "fs_group": null,
+          "fstype": "tmpfs",
+          "mount_point": "^/run/kata-containers/sandbox/ephemeral/openshell-run$",
+          "options": [
+            "fsgid=65534"
+          ],
+          "shared": false,
+          "source": "tmpfs"
+        }
+      ]
+    }
+  ],
+  "devices": {
+    "vfio": {
+      "device_path": "/dev/vfio/devices/vfio",
+      "nvidia": {}
+    }
+  },
+  "request_defaults": {
+    "AddARPNeighborsRequest": {
+      "allowed_states": [
+        2,
+        128
+      ],
+      "forbidden_cidrs_regex": [
+        "^127\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}$"
+      ],
+      "forbidden_device_names": [
+        "lo"
+      ]
+    },
+    "CloseStdinRequest": true,
+    "CopyFileRequest": [
+      "$(sfprefix)"
+    ],
+    "CreateContainerRequest": {
+      "allow_env_regex": [
+        "^HOSTNAME=$(dns_label)$",
+        "^$(svc_name_downward_env)_PORT_$(ip_p)_(TCP|UDP)=(tcp|udp)://$(ipv4_a):$(ip_p)$",
+        "^$(svc_name_downward_env)_PORT_$(ip_p)_(TCP|UDP)_PROTO=(tcp|udp)$",
+        "^$(svc_name_downward_env)_PORT_$(ip_p)_(TCP|UDP)_PORT=$(ip_p)$",
+        "^$(svc_name_downward_env)_PORT_$(ip_p)_(TCP|UDP)_ADDR=$(ipv4_a)$",
+        "^$(svc_name_downward_env)_SERVICE_HOST=$(ipv4_a)$",
+        "^$(svc_name_downward_env)_SERVICE_PORT=$(ip_p)$",
+        "^$(svc_name_downward_env)_SERVICE_PORT_$(dns_label)=$(ip_p)$",
+        "^$(svc_name_downward_env)_PORT=(tcp|udp)://$(ipv4_a):$(ip_p)$",
+        "^JOB_COMPLETION_INDEX=[0-9]+$",
+        "^AZURE_CLIENT_ID=[A-Fa-f0-9-]*$",
+        "^AZURE_TENANT_ID=[A-Fa-f0-9-]*$",
+        "^AZURE_FEDERATED_TOKEN_FILE=/var/run/secrets/azure/tokens/azure-identity-token$",
+        "^AZURE_AUTHORITY_HOST=https://login\\.microsoftonline\\.com/$",
+        "^TERM=xterm$"
+      ]
+    },
+    "ExecProcessRequest": {
+      "allowed_commands": [],
+      "regex": []
+    },
+    "GetDiagnosticDataRequest": false,
+    "ReadStreamRequest": false,
+    "UpdateEphemeralMountsRequest": false,
+    "UpdateInterfaceRequest": {
+      "allow_raw_flags": 128,
+      "forbidden_hw_addrs": [
+        "00:00:00:00:00:00"
+      ],
+      "forbidden_names": [
+        "lo"
+      ]
+    },
+    "UpdateRoutesRequest": {
+      "forbidden_device_names": [
+        "lo"
+      ],
+      "forbidden_source_regex": [
+        "^(?:0{0,4}:){0,7}0{0,3}1$",
+        "^127\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}$"
+      ]
+    },
+    "WriteStreamRequest": false
+  },
+  "sandbox": {
+    "storages": [
+      {
+        "driver": "ephemeral",
+        "driver_options": [],
+        "fs_group": null,
+        "fstype": "tmpfs",
+        "mount_point": "/run/kata-containers/sandbox/shm",
+        "options": [
+          "noexec",
+          "nosuid",
+          "nodev",
+          "mode=1777",
+          "size=67108864"
+        ],
+        "shared": false,
+        "source": "shm"
+      }
+    ]
+  }
+}

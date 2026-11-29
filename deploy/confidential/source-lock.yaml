@@ -77,15 +77,23 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/launch_authority.py
     sha256: e0c9f23565e315d52e118aa9eedd46987907bdad042fed7a028396382f3ace6b
   - path: scripts/saw-confidential-launch.py
-    sha256: 69a9626ef1fa6a5add0ec1fe23ed6a0b33536596c4ce75f68a9c261ab24476f5
+    sha256: 09c088325dfddfd96706f0d21e23ab2ded6420dd93543256664c0cf7d709d95b
   - path: kubernetes-runtime/saw_kubernetes/bootstrap_binding.py
-    sha256: 72fd1c5e598846dac2508686ff909b160852fc3f08c6376e51ad13ba7a0a4e2c
+    sha256: 6308c5d56fb681487b2c93077930f15141f2f6074da9fe044399f641b98ceb3e
   - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
     sha256: 7469bb011cea7fbb6a810f973997717b08c678522d4debbea31ca18639c45d43
   - path: scripts/confidential-artifacts.py
     sha256: 18479018fef776e29bbc75953635e56a317bde58892e7a15b518a5f2d46a3e29
   - path: deploy/confidential/admission-test/secret_template_test.go
     sha256: a2b7de9846692bb57583780b83cd7104a1e750b1f2cf8582dbef6e0bc4e2df5d
+  - path: kubernetes-runtime/saw_kubernetes/storage_policy.py
+    sha256: db7571204be431cd0f3526d97407f5f23accd964017c8f26551aa40633c6edd6
+  - path: kubernetes-runtime/saw_kubernetes/storage_runtime_policy.py
+    sha256: 229ce25e9bd7f5f941f9f98068c098bc9c903f6b056a03f25d3e05c509b1d665
+  - path: kubernetes-runtime/saw_kubernetes/policy_assets/rules.rego
+    sha256: 1a755a5cf6cc6433ee79093a9cb48aff74a03dcf6e907da0157ea2860e32754d
+  - path: kubernetes-runtime/saw_kubernetes/policy_assets/vendor-settings.json
+    sha256: c542084030cab02298e56dff6f2e070827b519361cdfff1cdc0e5e0e52bdd887
   nativeSidecarParser:
     repository: https://github.com/openshift/kata-containers
     revision: b17f640901e87e620ab74db428e8e0883cb91b81
@@ -98,6 +106,14 @@ experimentalStorageLaunch:
     secretProjection: fixed-oc-go-template
     initdataBinding: public-policy-constant
     liveActivation: false
-    enrollmentSourceBinding: sha256-of-six-runtime-modules
+    enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: 22632c6b7916efb1d10640ac8852034ff15892ce17b1ef335bd1e05351368b8f
+    sourceSHA256: 351a9d0b4008ac942f724e9d3a6592eb61fbb45cef930a1a8d927f7b6d80a9ff
+  policyPreparation:
+    status: prepared-unqualified
+    clusterWrites: false
+    privateImageAuthentication: false
+    measuredInitdataAssembly: false
+    driverIntegration: false
+    liveQualification: false
+    generatorImage: quay.io/openshift_sandboxed_containers/coco-tools@sha256:ad6e652427ca263faf7e1ab089871c35bf62f8822b817db6ffc5a19d2acfbefb

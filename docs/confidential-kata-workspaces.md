@@ -1799,8 +1799,9 @@ OpenShell chooses a new immutable bootstrap Secret name per runtime generation.
 The current exact storage boundary rejects a different name. The optional per-generation binding below now covers the exact public
 bootstrap reference. Full controlled replacement still needs lifecycle
 integration and live qualification.
-No name pattern grants release authority. Full storage guest-policy compilation,
-driver integration and live lifecycle qualification remain incomplete.
+No name pattern grants release authority. The experimental storage compiler below prepares policy for review.
+Measured init-data integration, driver integration and live lifecycle
+qualification remain incomplete.
 
 
 ### Per-Pod bootstrap reference binding
@@ -1810,7 +1811,8 @@ per-Pod review design. It stays off when the field is absent. It has these
 closed administrator inputs: `mode: per-pod`, `gatewayServiceAccount`,
 `gatewayServiceAccountUID`, `policyUID`, `bindingUID`, `writerPolicyUID`,
 `writerBindingUID` and `sourceSHA256`. The source digest covers the bootstrap,
-storage, admission, launch, authority and attestation checker modules. A changed
+storage, admission, launch, authority and attestation checker modules, the
+storage compiler, both runtime adapters and the pinned vendor policy assets. A changed
 source digest requires a new enrollment. It cannot silently change an approved
 policy's meaning.
 
@@ -1874,3 +1876,58 @@ Native policy readiness requires `status.typeChecking` to be present and
 Warnings, absent status or stale status block launch. Apply this check to the
 storage policy, parent policy, bootstrap Secret guard and authority writer
 guard. A successful server dry-run does not supply this completion proof.
+
+
+### Read-only storage policy compilation
+
+`compile-storage-policy` runs the pinned vendor generator for one actual gated
+schema-3 reservation. It uses one runtime copy of the vendor rules and settings.
+The test fixture links to that same rules file. The lab and storage compilers
+use one shared CRI-O storage adapter. Ordinary schema-2 compilation still
+rejects the privileged storage helpers.
+
+Run the command on the administrator host with Podman available. Cache the
+exact `GENERATOR_IMAGE` digest from `storage_policy.py` first. The command uses
+`--pull=never`, a fresh temporary directory and the pinned assets. It mounts no
+kubeconfig, registry login or provider credential into the generator container.
+The checked Pod contains public configuration only. The tool can inspect the
+approved public images over the network. Private-image authentication is not
+implemented in this runner.
+
+```sh
+uv run --locked python scripts/saw-confidential-launch.py compile-storage-policy \
+  --context "$CONTEXT" --namespace "$NAMESPACE" --pod "$POD" \
+  --boundary-sha256 "$BOUNDARY_SHA256" \
+  --storage-approval reviewed-storage-boundary.json \
+  --runtime-profile reviewed-crio-profile.json \
+  --pod-uid "$POD_UID" --pod-sha256 "$POD_SHA256" \
+  --output prepared-storage-policy.json
+```
+
+The profile has the existing CRI-O profile name and a digest-pinned pause image.
+The compiler validates generator provenance, fixed request defaults, exact
+container roles, startup commands, numeric users, capabilities, declared
+environment and volume destinations. It narrows the known generator group and
+read-write PVC artifacts. Each disk mount binds the actual Pod UID and approved
+PV name. It retains guest memory volumes and gives only the wrapper its
+explicit projected API mount. The compiler re-reads the actual Pod and its
+public dependencies after the tool finishes. Changed inputs block preparation.
+Tool stderr and manifests do not enter failure messages.
+
+The vendor tool rewrites only its scratch Pod YAML. The runner accepts that
+rewrite only when the sole change is a generated policy annotation whose
+content equals the returned policy. Rules and settings must stay unchanged.
+The rewritten YAML is never applied or returned as a deployment manifest.
+
+The output is a new mode-0600 local file. Its status is
+`prepared-unqualified`. It contains a policy template, its hash and the exact
+pending request. It does not contain a completed init-data measurement or a
+launch receipt. It cannot qualify a guest, update RVPS, approve a measurement,
+write cluster resources or release a scheduling gate.
+
+Public-image component tests passed for both complete Pod shapes: initializer
+and workload. These are local generator tests. They do not prove image
+signature verification, hardware attestation, guest startup or disk access.
+The next source steps are measured init-data assembly, driver integration and
+controlled lifecycle ordering. A separately reviewed live canary is still
+required before real provider keys or qualification changes.

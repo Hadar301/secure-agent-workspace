@@ -218,6 +218,7 @@ def test_contract_source_lock_and_fixture_are_portable():
     import hashlib, yaml
     lock = yaml.safe_load((ROOT / "deploy/confidential/lab-storage/source-lock.yaml").read_text())["guestPolicy"]
     assert lock["contractSHA256"] == hashlib.sha256((ROOT / lock["contractSource"]).read_bytes()).hexdigest()
+    assert lock["sharedStorageAdapterSHA256"] == hashlib.sha256((ROOT / lock["sharedStorageAdapter"]).read_bytes()).hexdigest()
     assert lock["canonicalRuntimeAdapterSHA256"] == hashlib.sha256((ROOT / lock["canonicalRuntimeAdapter"]).read_bytes()).hexdigest()
     assert lock["productionEnrollmentEnabled"] is False
     assert lock["liveGuestAccepted"] is False

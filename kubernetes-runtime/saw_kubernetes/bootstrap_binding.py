@@ -36,7 +36,9 @@ def source_digest():
     root=Path(__file__).parent
     return a.digest({name:hashlib.sha256((root/name).read_bytes()).hexdigest() for name in (
         'bootstrap_binding.py','storage_contract.py','storage_admission.py',
-        'launch_approval.py','launch_authority.py','attestation.py')})
+        'launch_approval.py','launch_authority.py','attestation.py','storage_policy.py',
+        'storage_runtime_policy.py','crio_policy.py','policy_assets/rules.rego',
+        'policy_assets/vendor-settings.json')})
 
 
 def configuration(value):

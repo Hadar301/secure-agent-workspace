@@ -24,12 +24,14 @@ helperMarker:
 guestPolicy:
   status: preview-only
   contractSource: scripts/peerpod_storage_contract.py
-  contractSHA256: 977dd2dd93b8d6956f6b8ca31a818320f59c8f1ccb3ea193f1c5399da07d2b46
+  contractSHA256: a34da8f44dd9a20b7932b6a7b51ee6ac839a5bcaead761c080fa72a90e895da2
   canonicalRuntimeAdapter: kubernetes-runtime/saw_kubernetes/crio_policy.py
   canonicalRuntimeAdapterSHA256: 8bd80d261aad7a01557f91d1b8dd0fb14b50a4cd632b83e4156cd90e2261ff26
   requiresPrivilegedWithoutHostDevices: true
   productionEnrollmentEnabled: false
   liveGuestAccepted: false
+  sharedStorageAdapter: kubernetes-runtime/saw_kubernetes/storage_runtime_policy.py
+  sharedStorageAdapterSHA256: 229ce25e9bd7f5f941f9f98068c098bc9c903f6b056a03f25d3e05c509b1d665
 guestDiskLinks:
   status: experimental-unqualified
   controller: f8b3781b-1e82-4818-a1c3-63d806ec15bb

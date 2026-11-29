@@ -24,3 +24,7 @@
 !charts/saw-users/files/workspace.py
 
 !kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
+
+!kubernetes-runtime/saw_kubernetes/policy_assets/
+!kubernetes-runtime/saw_kubernetes/policy_assets/*.rego
+!kubernetes-runtime/saw_kubernetes/policy_assets/*.json
