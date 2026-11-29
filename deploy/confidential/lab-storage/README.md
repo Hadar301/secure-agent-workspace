@@ -456,3 +456,19 @@ CA and namespace files on the wrapper. It rejects extra identity environment
 variables, alternate kubeconfig input, duplicate flags and foreign token mounts.
 A workspace guest loads only its projected in-cluster identity. It does not load
 an external kubeconfig. These checks still do not approve the full helper shape.
+
+
+## Detach error handling in the workspace patch
+
+The supplementary workspace patch fixes the inherited ControllerUnpublishVolume
+error path. A failed backend call must not erase the Pod/VM/mount identities or
+cached requests. It returns `ConfidentialStorageDetachUnavailable` and leaves the
+record for retry. API failures also return fixed errors. Cleanup calls use the
+caller context with a 30-second upper bound and keep the original request intact.
+A conflict after spec cleanup can retry the status reset without an empty VM
+detach. Unknown or missing active VM identity fails closed.
+
+Native tests exercise real local gRPC and API handlers for success, backend error,
+API denial, spec conflict, status conflict/retry, wrong VM identity, cancellation
+and a cached state with a known VM. The deployment remains unchanged. Rebuild
+and qualify normal cloud detach before updating any qualification marker.

@@ -1669,3 +1669,26 @@ header is bound public data; it is not a live namespace UID query from CEL.
 release or stop a VM. Revoke the old Trustee release and complete normal runtime
 and disk cleanup before approving a replacement. Keep the same retained claims.
 No command supplies an API-key fallback or grants itself measurement approval.
+
+
+### Storage cleanup before a reviewed replacement
+
+The read-only launch check rejects any of the three protected storage records
+that still contains a Pod or VM identity, a mount/device path, a cached CSI
+request/response, an active state or a failure reason. It also rejects unknown
+record authority fields. Such records return `ConfidentialStorageStillInUse`;
+the checker never clears them to make a launch pass.
+
+The pinned wrapper source had a cleanup defect: it discarded backend detach
+errors and then cleared the storage record. The supplementary source patch now
+returns a fixed failure and retains recovery data on a failed detach. It bounds
+the backend call, preserves the caller request and stops on API read/write errors.
+If the spec clear succeeded but the status write conflicted, retry completes the
+status update without sending an empty VM identity to the backend.
+
+These source tests do not update the running transport. Existing images still
+need rebuild and lifecycle qualification. Empty metadata or an absent Kubernetes
+VolumeAttachment does not prove cloud detach. The administrator must separately
+verify normal Pod/VM cleanup and all three cloud disk attachments before approving
+a replacement. Initializer ordering and complete storage enrollment remain
+required. No force deletion or metadata reset is a permitted substitute.

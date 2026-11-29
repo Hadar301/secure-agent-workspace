@@ -8,7 +8,7 @@ wrapper:
   testsSHA256: 259c9e3d8c82a7c468c3216e87a140db5bbca4735fc214ea2121f51ab8cfe065
   monitorTestsSHA256: 5b9131bc54a82afe108146415996c361cbb4d7b438de7580126e85b4e8e5ceb5
   crdSHA256: 6bf6be73ea819d5c5c910537d2fe9dd3b289f43c0117051c62b961c2a9c7cfeb
-  containerfileSHA256: 72dc5d9a3d1879fc8f6c56964eb1cb63ebe768272dad6ba506d5ca24db4709b0
+  containerfileSHA256: 109e6e2f302e309c1f9f0bde69f694688c4881fd8281a4dcf0629ecafe3377e3
 qualified:
   wrapperImage: null
   guestVolumeTransport: false
@@ -60,8 +60,8 @@ guestOwnership:
 workspaceBinding:
   status: experimental-unqualified
   sourceSHA256:
-    workspace-binding.patch: d07912eec1cead67fa188b0bac792aa5f7404080dc783198bd555f33ef41cd72
+    workspace-binding.patch: 9839a30b8ff1648d2978f6e344327a4467e351cde4e40fee96b6fa7b6eabff67
     workspace_binding.go: 25fd5d313c047a94d8a1b06519aed2a54a8e457e7671692249919c96997259d3
-    workspace_binding_test.go: 6df1cb6f5204a10b5f8b9c55ca261c2f426b7addf649a9958e79e64de0ca3d96
+    workspace_binding_test.go: e2b4d18767a1fe6496dd8edba864713807237bac5fe7f16855b0356017cfe22b
   liveWorkspaceAccepted: false
   realCredentialUseAllowed: false

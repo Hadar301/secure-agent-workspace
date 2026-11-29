@@ -11,6 +11,18 @@ from .core import shared
 TARGET_PATH_ANNOTATION = "io.confidentialcontainers.org.peerpodvolumes.target_path"
 
 
+# The pinned wrapper clears these fields during ControllerUnpublishVolume.
+# Older wrapper builds can clear them after a failed backend detach. Empty
+# metadata is necessary, not proof of cloud detach; verify provider cleanup
+# separately until the corrected wrapper and live lifecycle pass qualification.
+ACTIVE_RECORD_FIELDS = frozenset({
+    "podName", "podNamespace", "podUid", "nodeID", "nodeName", "vmID", "vmName",
+    "devicePath", "stagingTargetPath", "targetPath", "wrapperControllerPublishVolumeReq",
+    "wrapperControllerPublishVolumeRes", "wrapperNodeStageVolumeReq", "wrapperNodePublishVolumeReq",
+    "wrapperNodeUnpublishVolumeReq", "wrapperNodeUnstageVolumeReq",
+})
+
+
 class StorageError(ValueError):
     """A safe reason. Never include a CSI request or API response."""
 
@@ -138,9 +150,15 @@ def verify(pod, approval, read):
                     or any("secret" in key.lower() for key in csi)):
                 raise ValueError()
             record = _identity(read, f"/apis/confidentialcontainers.org/v1alpha1/namespaces/{control}/peerpodvolumes/" + value["recordName"], value["recordUID"])
-            if (record["spec"].get("volumeName") != value["pvName"]
-                    or record["spec"].get("volumeID") != value["pvName"]):
+            record_spec = record["spec"]
+            if (record_spec.get("volumeName") != value["pvName"]
+                    or record_spec.get("volumeID") != value["pvName"]
+                    or set(record_spec) - ({"volumeName", "volumeID"} | ACTIVE_RECORD_FIELDS)):
                 raise ValueError()
+            if (any(record_spec.get(field, "") != "" for field in ACTIVE_RECORD_FIELDS)
+                    or record.get("status", {}).get("state", "") != ""
+                    or record.get("status", {}).get("reason", "") != ""):
+                raise StorageError("ConfidentialStorageStillInUse")
             by_role[role] = value
         attachments = read("/apis/storage.k8s.io/v1/volumeattachments")
         if (attachments.get("metadata", {}).get("continue") or not isinstance(attachments.get("items"), list)

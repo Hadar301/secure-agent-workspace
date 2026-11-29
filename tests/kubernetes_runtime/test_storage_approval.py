@@ -367,3 +367,41 @@ def test_binding_rejects_a_stale_pod_snapshot(reserved_storage):
     with pytest.raises(launch.LaunchError, match='^ConfidentialStorageBindingRejected$'):
         launch.storage_binding_patch(pod, namespace, runtime, 'a' * 64, uid(100), expected,
             storage=approval, read=objects.__getitem__, authority=config)
+
+
+@pytest.mark.parametrize('field', sorted(m.ACTIVE_RECORD_FIELDS))
+def test_old_storage_requests_block_a_new_launch(setup, field):
+    pod, approval, objects = setup
+    record = objects['/apis/confidentialcontainers.org/v1alpha1/namespaces/storage-control/peerpodvolumes/work-record']
+    record['spec'][field] = 'private-input'
+    with pytest.raises(m.StorageError, match='^ConfidentialStorageStillInUse$') as error:
+        m.verify(pod, approval, objects.__getitem__)
+    assert 'private-input' not in str(error.value)
+
+
+@pytest.mark.parametrize('status', [{'state': 'nodePublishVolumeApplied'}, {'state': 'nodeUnpublishVolumeCached'},
+    {'state': 'nodePublishVolumeFailed'}, {'reason': 'GuestMountFailed'}])
+def test_incomplete_record_cleanup_blocks_a_new_launch(setup, status):
+    pod, approval, objects = setup
+    record = objects['/apis/confidentialcontainers.org/v1alpha1/namespaces/storage-control/peerpodvolumes/gate-record']
+    record['status'] = status
+    with pytest.raises(m.StorageError, match='^ConfidentialStorageStillInUse$'):
+        m.verify(pod, approval, objects.__getitem__)
+
+
+def test_exact_empty_record_fields_match_the_pinned_cleanup(setup):
+    pod, approval, objects = setup
+    for value in approval['volumes']:
+        path = '/apis/confidentialcontainers.org/v1alpha1/namespaces/storage-control/peerpodvolumes/' + value['recordName']
+        record = objects[path]
+        record['spec'].update({field: '' for field in m.ACTIVE_RECORD_FIELDS})
+        record['status'] = {'state': ''}
+    assert m.verify(pod, approval, objects.__getitem__) == a.digest(approval)
+
+
+def test_unknown_record_authority_is_not_ignored(setup):
+    pod, approval, objects = setup
+    record = objects['/apis/confidentialcontainers.org/v1alpha1/namespaces/storage-control/peerpodvolumes/audit-record']
+    record['spec']['unknownBinding'] = 'private-input'
+    with pytest.raises(m.StorageError, match='^ConfidentialStorageApprovalRejected$'):
+        m.verify(pod, approval, objects.__getitem__)

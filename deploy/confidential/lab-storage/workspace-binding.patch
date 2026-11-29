@@ -105,10 +105,25 @@ index ae7a7e1..fe7b506 100644
  		if ownershipSocket == "" {
  			glog.Fatal("GuestVolumePlanRejected")
 diff --git a/src/csi-wrapper/pkg/wrapper/controllerservice.go b/src/csi-wrapper/pkg/wrapper/controllerservice.go
-index 8e21843..5af398c 100644
+index 8e21843..ab1a2cc 100644
 --- a/src/csi-wrapper/pkg/wrapper/controllerservice.go
 +++ b/src/csi-wrapper/pkg/wrapper/controllerservice.go
-@@ -24,6 +24,7 @@ import (
+@@ -10,6 +10,7 @@ import (
+ 	"path/filepath"
+ 	"regexp"
+ 	"strings"
++	"time"
+ 
+ 	peerpodvolumeV1alpha1 "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/apis/peerpodvolume/v1alpha1"
+ 	peerpodvolume "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/generated/peerpodvolume/clientset/versioned"
+@@ -18,12 +19,14 @@ import (
+ 	uid "github.com/gofrs/uuid"
+ 	"github.com/golang/glog"
+ 	"github.com/golang/protobuf/jsonpb"
++	"github.com/golang/protobuf/proto"
+ 	"google.golang.org/grpc"
+ 	"google.golang.org/grpc/codes"
+ 	"google.golang.org/grpc/credentials/insecure"
  	"google.golang.org/grpc/status"
  	apierrors "k8s.io/apimachinery/pkg/api/errors"
  	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -116,7 +131,7 @@ index 8e21843..5af398c 100644
  )
  
  const (
-@@ -55,6 +56,8 @@ const (
+@@ -55,6 +58,8 @@ const (
  var azureVMRegexp = regexp.MustCompile(`(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.Compute/(virtualMachines|virtualMachineScaleSets/[^/]+/virtualMachines)/[^/]+$`)
  
  type ControllerService struct {
@@ -125,7 +140,16 @@ index 8e21843..5af398c 100644
  	TargetEndpoint      string
  	Namespace           string
  	PeerpodvolumeClient *peerpodvolume.Clientset
-@@ -86,7 +89,18 @@ func (s *ControllerService) redirect(ctx context.Context, req interface{}, fn fu
+@@ -71,7 +76,7 @@ func NewControllerService(targetEndpoint, namespace string, peerpodvolumeClientS
+ func (s *ControllerService) redirect(ctx context.Context, req interface{}, fn func(context.Context, csi.ControllerClient)) error {
+ 	// grpc.Dial is deprecated and supported only with grpc 1.x
+ 	//nolint:staticcheck
+-	conn, err := grpc.Dial(s.TargetEndpoint, grpc.WithBlock(), grpc.WithTransportCredentials(insecure.NewCredentials()))
++	conn, err := grpc.DialContext(ctx, s.TargetEndpoint, grpc.WithBlock(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -86,7 +91,18 @@ func (s *ControllerService) redirect(ctx context.Context, req interface{}, fn fu
  
  func (s *ControllerService) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequest) (res *csi.CreateVolumeResponse, err error) {
  	if err := labCreateScope(s.Namespace, req); err != nil {
@@ -145,6 +169,99 @@ index 8e21843..5af398c 100644
  	}
  	if e := s.redirect(ctx, req, func(ctx context.Context, client csi.ControllerClient) {
  		peerpod := req.Parameters[PeerpodParamKey]
+@@ -207,34 +223,50 @@ func (s *ControllerService) ControllerPublishVolume(ctx context.Context, req *cs
+ }
+ 
+ func (s *ControllerService) ControllerUnpublishVolume(ctx context.Context, req *csi.ControllerUnpublishVolumeRequest) (res *csi.ControllerUnpublishVolumeResponse, err error) {
++	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
++	defer cancel()
+ 	if err := labNoRequestSecrets(req.GetSecrets()); err != nil {
+ 		return nil, err
+ 	}
+ 	volumeID := utils.NormalizeVolumeID(req.GetVolumeId())
+-	savedPeerpodvolume, err := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).Get(context.Background(), volumeID, metav1.GetOptions{})
++	savedPeerpodvolume, err := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).Get(ctx, volumeID, metav1.GetOptions{})
+ 	if err != nil {
+-		glog.Infof("Not found PeerpodVolume with volumeID: %v, err: %v", volumeID, err.Error())
+-		if e := s.redirect(ctx, req, func(ctx context.Context, client csi.ControllerClient) {
+-			res, err = client.ControllerUnpublishVolume(ctx, req)
+-		}); e != nil {
+-			return nil, e
++		if !apierrors.IsNotFound(err) {
++			return nil, status.Error(codes.Unavailable, "ConfidentialStorageCleanupReadUnavailable")
++		}
++		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
++		defer cancel()
++		var backendErr error
++		e := s.redirect(callCtx, req, func(ctx context.Context, client csi.ControllerClient) {
++			res, backendErr = client.ControllerUnpublishVolume(ctx, req)
++		})
++		if e != nil || backendErr != nil || res == nil {
++			return nil, status.Error(codes.Unavailable, "ConfidentialStorageDetachUnavailable")
+ 		}
+ 	} else {
+-		statusString := string(savedPeerpodvolume.Status.State)
+-		if strings.Contains(statusString, "Applied") {
+-			// volume is attached to peer pod vm if the status.state end with `Applied`
+-			req.NodeId = savedPeerpodvolume.Spec.VMID
+-			glog.Infof("The modified ControllerUnpublishVolumeRequest is :%v", req)
+-			ctx := context.Background()
+-			// TODO: error check
+-			_ = s.redirect(ctx, req, func(ctx context.Context, client csi.ControllerClient) {
+-				response, err := client.ControllerUnpublishVolume(ctx, req)
+-				if err != nil {
+-					glog.Errorf("Failed to run ControllerUnpublishVolume with modified ControllerUnpublishVolume, err: %v", err.Error())
+-				} else {
+-					glog.Infof("The ControllerUnpublishVolumeResponse for peer pod is :%v", response)
+-				}
++		if savedPeerpodvolume.Spec.VMID != "" {
++			if !azureVMRegexp.MatchString(savedPeerpodvolume.Spec.VMID) {
++				return nil, status.Error(codes.FailedPrecondition, "ConfidentialStorageCleanupIdentityRejected")
++			}
++			// The backend call must succeed before any identity or request is
++			// cleared. Keep the caller's request unchanged for a safe retry.
++			detach := proto.Clone(req).(*csi.ControllerUnpublishVolumeRequest)
++			detach.NodeId = savedPeerpodvolume.Spec.VMID
++			callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
++			defer cancel()
++			var response *csi.ControllerUnpublishVolumeResponse
++			var backendErr error
++			e := s.redirect(callCtx, detach, func(ctx context.Context, client csi.ControllerClient) {
++				response, backendErr = client.ControllerUnpublishVolume(ctx, detach)
+ 			})
++			if e != nil || backendErr != nil || response == nil {
++				return nil, status.Error(codes.Unavailable, "ConfidentialStorageDetachUnavailable")
++			}
++		} else if strings.Contains(string(savedPeerpodvolume.Status.State), "Applied") &&
++			savedPeerpodvolume.Spec != (peerpodvolumeV1alpha1.PeerpodVolumeSpec{
++				VolumeName: savedPeerpodvolume.Spec.VolumeName, VolumeID: savedPeerpodvolume.Spec.VolumeID,
++			}) {
++			return nil, status.Error(codes.FailedPrecondition, "ConfidentialStorageCleanupIdentityRejected")
+ 		}
+ 
+ 		labels := map[string]string{
+@@ -257,17 +289,17 @@ func (s *ControllerService) ControllerUnpublishVolume(ctx context.Context, req *
+ 		savedPeerpodvolume.Spec.WrapperNodeStageVolumeReq = ""
+ 		savedPeerpodvolume.Spec.WrapperNodeUnpublishVolumeReq = ""
+ 		savedPeerpodvolume.Spec.WrapperNodeUnstageVolumeReq = ""
+-		updatedSavedPeerpodvolume, err := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).Update(context.Background(), savedPeerpodvolume, metav1.UpdateOptions{})
++		updatedSavedPeerpodvolume, err := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).Update(ctx, savedPeerpodvolume, metav1.UpdateOptions{})
+ 		if err != nil {
+-			glog.Errorf("Error happens while clean PeerpodVolume specs, err: %v", err.Error())
++			return nil, status.Error(codes.Unavailable, "ConfidentialStorageCleanupWriteUnavailable")
+ 		}
+ 
+ 		updatedSavedPeerpodvolume.Status = peerpodvolumeV1alpha1.PeerpodVolumeStatus{
+ 			State: "",
+ 		}
+-		_, err = s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).UpdateStatus(context.Background(), updatedSavedPeerpodvolume, metav1.UpdateOptions{})
++		_, err = s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).UpdateStatus(ctx, updatedSavedPeerpodvolume, metav1.UpdateOptions{})
+ 		if err != nil {
+-			glog.Errorf("Error happens while Update PeerpodVolume status to ControllerUnpublishVolumeApplied, err: %v", err.Error())
++			return nil, status.Error(codes.Unavailable, "ConfidentialStorageCleanupWriteUnavailable")
+ 		}
+ 
+ 		res = &csi.ControllerUnpublishVolumeResponse{}
 diff --git a/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go b/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go
 index 15906fa..9559b91 100644
 --- a/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go
@@ -217,20 +334,3 @@ index 15906fa..9559b91 100644
  		if e != nil {
  			return e
  		}
-diff --git a/src/csi-wrapper/pkg/wrapper/podvmservice.go b/src/csi-wrapper/pkg/wrapper/podvmservice.go
-index 10db2f4..fc55e83 100644
---- a/src/csi-wrapper/pkg/wrapper/podvmservice.go
-+++ b/src/csi-wrapper/pkg/wrapper/podvmservice.go
-@@ -25,9 +25,12 @@ import (
- 	"google.golang.org/grpc/credentials/insecure"
- 	"google.golang.org/grpc/status"
- 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-+	"k8s.io/client-go/rest"
- )
- 
- type PodVMNodeService struct {
-+	Workspace           *WorkspaceBinding
-+	WorkspaceAPI        *rest.Config
- 	OwnershipSocket     string
- 	LabVolumes          []LabVolume
- 	labPlan             *labVolumePlan

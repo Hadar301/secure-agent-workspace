@@ -8,13 +8,24 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	api "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/apis/peerpodvolume/v1alpha1"
+	peerclient "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/generated/peerpodvolume/clientset/versioned"
 	"github.com/container-storage-interface/spec/lib/go/csi"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	authentication "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 )
 
@@ -287,5 +298,166 @@ func TestWorkspaceCreateBindsCurrentClaimUID(t *testing.T) {
 		} else if e == nil || strings.Contains(e.Error(), "private-input") {
 			t.Fatal("changed claim accepted or exposed")
 		}
+	}
+}
+
+type workspaceDetachBackend struct {
+	csi.UnimplementedControllerServer
+	calls atomic.Int32
+	fail  bool
+	wait  bool
+}
+
+func (b *workspaceDetachBackend) ControllerUnpublishVolume(ctx context.Context, req *csi.ControllerUnpublishVolumeRequest) (*csi.ControllerUnpublishVolumeResponse, error) {
+	b.calls.Add(1)
+	if req.NodeId != "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Compute/virtualMachines/podvm-test" {
+		return nil, status.Error(codes.InvalidArgument, "private-input")
+	}
+	if b.wait {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if b.fail {
+		return nil, status.Error(codes.Internal, "private-input")
+	}
+	return &csi.ControllerUnpublishVolumeResponse{}, nil
+}
+
+func TestWorkspaceDetachRetainsFailedCleanup(t *testing.T) {
+	for _, kind := range []string{"success", "backend-error", "get-error", "spec-conflict", "status-conflict", "missing-vm", "invalid-vm", "bounded-backend", "bounded-read", "cached-with-vm"} {
+		t.Run(kind, func(t *testing.T) {
+			backend := &workspaceDetachBackend{fail: kind == "backend-error", wait: kind == "bounded-backend"}
+			socket := filepath.Join(t.TempDir(), "csi.sock")
+			listener, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := grpc.NewServer()
+			csi.RegisterControllerServer(server, backend)
+			go server.Serve(listener)
+			defer server.Stop()
+			record := api.PeerpodVolume{TypeMeta: metav1.TypeMeta{APIVersion: "confidentialcontainers.org/v1alpha1", Kind: "PeerpodVolume"}, ObjectMeta: metav1.ObjectMeta{Name: "pvc-test", Namespace: "storage-control", ResourceVersion: "1"}, Spec: api.PeerpodVolumeSpec{
+				VolumeName: "pvc-test", VolumeID: "pvc-test", PodUID: "11111111-1111-4111-8111-111111111111", PodNamespace: "saw-alice", PodName: "notebook",
+				VMID:       "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/test-rg/providers/Microsoft.Compute/virtualMachines/podvm-test",
+				TargetPath: "/reviewed/mount", WrapperNodeUnstageVolumeReq: "public-cached-request",
+			}, Status: api.PeerpodVolumeStatus{State: api.NodePublishVolumeApplied}}
+			if kind == "missing-vm" {
+				record.Spec.VMID = ""
+			}
+			if kind == "invalid-vm" {
+				record.Spec.VMID = "private-input"
+			}
+			if kind == "cached-with-vm" {
+				record.Status.State = api.ControllerPublishVolumeCached
+			}
+			original := record.Spec
+			writes := 0
+			failedStatus := false
+			var mu sync.Mutex
+			apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					if kind == "bounded-read" {
+						<-r.Context().Done()
+						return
+					}
+					if kind == "get-error" {
+						http.Error(w, "private-input", http.StatusForbidden)
+						return
+					}
+					json.NewEncoder(w).Encode(record)
+					return
+				}
+				if r.Method != http.MethodPut {
+					t.Error("unexpected API operation")
+					w.WriteHeader(500)
+					return
+				}
+				writes++
+				var value api.PeerpodVolume
+				if json.NewDecoder(r.Body).Decode(&value) != nil {
+					t.Error("invalid API document")
+					w.WriteHeader(500)
+					return
+				}
+				if kind == "spec-conflict" || (kind == "status-conflict" && strings.HasSuffix(r.URL.Path, "/status") && !failedStatus) {
+					failedStatus = true
+					http.Error(w, "private-input", http.StatusConflict)
+					return
+				}
+				if value.ResourceVersion != record.ResourceVersion {
+					t.Error("stale record update")
+					w.WriteHeader(409)
+					return
+				}
+				if strings.HasSuffix(r.URL.Path, "/status") {
+					record.Status = value.Status
+				} else {
+					record.Spec = value.Spec
+				}
+				record.ResourceVersion = fmt.Sprint(writes + 1)
+				json.NewEncoder(w).Encode(record)
+			}))
+			defer apiServer.Close()
+			client := peerclient.NewForConfigOrDie(&rest.Config{Host: apiServer.URL})
+			service := NewControllerService(socket, "storage-control", client)
+			request := &csi.ControllerUnpublishVolumeRequest{VolumeId: "pvc-test", NodeId: "original-worker"}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if kind == "bounded-backend" || kind == "bounded-read" {
+				cancel()
+				ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+			}
+			defer cancel()
+			_, err = service.ControllerUnpublishVolume(ctx, request)
+			if request.NodeId != "original-worker" {
+				t.Fatal("cleanup changed its caller request")
+			}
+			expected := ""
+			switch kind {
+			case "backend-error", "bounded-backend":
+				expected = "ConfidentialStorageDetachUnavailable"
+			case "get-error", "bounded-read":
+				expected = "ConfidentialStorageCleanupReadUnavailable"
+			case "spec-conflict", "status-conflict":
+				expected = "ConfidentialStorageCleanupWriteUnavailable"
+			case "missing-vm", "invalid-vm":
+				expected = "ConfidentialStorageCleanupIdentityRejected"
+			}
+			if expected == "" {
+				if err != nil {
+					t.Fatal("successful detach rejected")
+				}
+			} else if status.Convert(err).Message() != expected {
+				t.Fatal("cleanup failure was hidden or unsafe")
+			}
+			if kind == "status-conflict" {
+				if _, err = service.ControllerUnpublishVolume(ctx, request); err != nil {
+					t.Fatal("status cleanup retry rejected")
+				}
+				if backend.calls.Load() != 1 {
+					t.Fatal("status retry detached with an empty or stale VM identity")
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			switch kind {
+			case "success", "status-conflict", "cached-with-vm":
+				if record.Spec != (api.PeerpodVolumeSpec{VolumeName: "pvc-test", VolumeID: "pvc-test"}) || record.Status.State != "" {
+					t.Fatal("successful cleanup left active metadata")
+				}
+			default:
+				if record.Spec != original {
+					t.Fatal("failed detach discarded recovery information")
+				}
+			}
+			if (kind == "backend-error" || kind == "bounded-backend" || kind == "get-error" || kind == "bounded-read" || kind == "missing-vm" || kind == "invalid-vm") && writes != 0 {
+				t.Fatal("failed cleanup wrote API state")
+			}
+			if (kind == "get-error" || kind == "bounded-read") && backend.calls.Load() != 0 {
+				t.Fatal("API denial triggered a backend operation")
+			}
+		})
 	}
 }
