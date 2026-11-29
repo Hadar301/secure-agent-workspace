@@ -7,7 +7,7 @@
 {{- if not (regexMatch "^[a-zA-Z0-9._()-]{1,90}$" .Values.resourceGroup) }}{{ fail "LabResourceGroupRejected" }}{{ end -}}
 {{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$" .Values.cloudConfigSecret) }}{{ fail "LabCloudConfigReferenceRejected" }}{{ end -}}
 {{- range $image := .Values.images }}{{ if not (regexMatch "^[a-z0-9][^ @]*@sha256:[a-f0-9]{64}$" $image) }}{{ fail "LabImagePinRequired" }}{{ end }}{{ end -}}
-{{- if ne .Values.wrapperPatchSHA256 "a27c3990f54e464bced2e78440955573898f9f5f9c5bc21af4d8bf2e467e100b" }}{{ fail "LabWrapperPatchRejected" }}{{ end -}}
+{{- if ne .Values.wrapperPatchSHA256 "a43e735eb6cbd0127601e405fc09f2c078c608e746a8dd1a5b2b59848c772ea4" }}{{ fail "LabWrapperPatchRejected" }}{{ end -}}
 {{- if not .Values.apiServerCIDRs }}{{ fail "LabApiTargetsRequired" }}{{ end -}}
 {{- range $cidr := .Values.apiServerCIDRs }}{{ if not (regexMatch "^[0-9a-fA-F:.]+/[0-9]+$" $cidr) }}{{ fail "LabApiTargetsRejected" }}{{ end }}{{ end -}}
 {{- if and .Values.wrapperBuildNamespace (not (regexMatch "^saw-[a-z0-9-]+$" .Values.wrapperBuildNamespace)) }}{{ fail "LabBuildNamespaceRejected" }}{{ end -}}

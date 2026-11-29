@@ -388,7 +388,7 @@ index 40f2496..04a1666 100644
  			glog.Errorf("Error happens while Update PeerpodVolume status to NodeUnstageVolumeCached, err: %v", err.Error())
  			return
 diff --git a/src/csi-wrapper/pkg/wrapper/podvmservice.go b/src/csi-wrapper/pkg/wrapper/podvmservice.go
-index 019feb3..8fb3674 100644
+index 019feb3..f6c1b26 100644
 --- a/src/csi-wrapper/pkg/wrapper/podvmservice.go
 +++ b/src/csi-wrapper/pkg/wrapper/podvmservice.go
 @@ -6,8 +6,14 @@ package wrapper
@@ -564,7 +564,7 @@ index 019feb3..8fb3674 100644
 +	}
 +	if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
 +		return prefix + "Timeout"
-+	}
+ 	}
 +	switch status.Code(err) {
 +	case codes.Unavailable:
 +		return "GuestBackendUnavailable"
@@ -576,7 +576,7 @@ index 019feb3..8fb3674 100644
 +	message := strings.ToLower(err.Error())
 +	if strings.Contains(message, "failed to find disk") || strings.Contains(message, "finddiskbylun") {
 +		return "GuestDeviceUnavailable"
- 	}
++	}
 +	if strings.Contains(message, "could not format") || strings.Contains(message, "could not mount") {
 +		return "GuestMountFailed"
 +	}
@@ -755,3 +755,48 @@ index 019feb3..8fb3674 100644
  }
  
  func (s *PodVMNodeService) ReproduceNodeUnpublishVolume(peerPodVolume *peerpodvolumeV1alpha1.PeerpodVolume) {
+@@ -291,16 +401,43 @@ func (s *PodVMNodeService) ReproduceNodeUnstageVolume(peerPodVolume *peerpodvolu
+ 	}
+ }
+ 
++// liveGuestVolume rejects stale events and changed registration inputs.
++// It reads only the named volume. It never changes the resource specification.
++func (s *PodVMNodeService) liveGuestVolume(original *peerpodvolumeV1alpha1.PeerpodVolume) *peerpodvolumeV1alpha1.PeerpodVolume {
++	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
++	defer cancel()
++	latest, err := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).Get(ctx, original.Name, metav1.GetOptions{})
++	if err != nil {
++		glog.Error("LabGuestHandoffReadFailed")
++		return nil
++	}
++	if latest.UID != original.UID || latest.Namespace != original.Namespace || latest.Name != original.Name || latest.Spec != original.Spec || latest.DeletionTimestamp != nil {
++		glog.Error("LabGuestHandoffIdentityChanged")
++		return nil
++	}
++	return latest
++}
++
+ func (s *PodVMNodeService) SyncHandler(peerPodVolume *peerpodvolumeV1alpha1.PeerpodVolume) {
+ 	if peerPodVolume.Spec.PodName != os.Getenv("POD_NAME") || peerPodVolume.Spec.PodNamespace != os.Getenv("POD_NAME_SPACE") {
+ 		// Only handle the podvm related PeerpodVolume CRD
+ 		glog.Infof("Only handle the PeerpodVolume crd object for POD_NAME:%v, POD_NAME_SPACE:%v", os.Getenv("POD_NAME"), os.Getenv("POD_NAME_SPACE"))
+ 		return
+ 	}
+-	glog.Infof("syncHandler from podvm nodeService: %v ", peerPodVolume)
++	// Use the API state rather than a cached event before storage operations.
++	peerPodVolume = s.liveGuestVolume(peerPodVolume)
++	if peerPodVolume == nil {
++		return
++	}
+ 	switch peerPodVolume.Status.State {
+ 	case peerpodvolumeV1alpha1.ControllerPublishVolumeApplied:
+ 		s.ReproduceNodeStageVolume(peerPodVolume)
++		// Do not depend on another informer event for the second operation.
++		// Each operation keeps its own bounded deadline and identity check.
++		next := s.liveGuestVolume(peerPodVolume)
++		if next != nil && next.Status.State == peerpodvolumeV1alpha1.NodeStageVolumeApplied {
++			s.ReproduceNodePublishVolume(next)
++		}
+ 	case peerpodvolumeV1alpha1.NodeStageVolumeApplied:
+ 		s.ReproduceNodePublishVolume(peerPodVolume)
+ 	case peerpodvolumeV1alpha1.NodeUnpublishVolumeCached:

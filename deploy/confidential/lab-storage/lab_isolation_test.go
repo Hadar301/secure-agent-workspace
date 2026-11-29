@@ -437,3 +437,120 @@ func TestLabGuestDeviceCountsExposeNoDeviceIdentifiers(t *testing.T) {
 		t.Fatal("missing device probe falsely passed")
 	}
 }
+
+// One reconciliation must complete both operations without another watch event.
+func TestLabStagePublishHandoffWithoutWatchEvent(t *testing.T) {
+	for _, change := range []string{"none", "pod", "volume", "vm", "target", "staging", "object", "namespace", "state", "read-error", "stage-failed"} {
+		t.Run(change, func(t *testing.T) {
+			t.Setenv("POD_NAME", "lab-pod")
+			t.Setenv("POD_NAME_SPACE", "lab-guest")
+			original := api.PeerpodVolume{ObjectMeta: metav1.ObjectMeta{Name: "lab-volume", Namespace: "lab", UID: "01234567-89ab-4cde-8f01-23456789abcd", ResourceVersion: "1"}}
+			original.Spec.PodName = "lab-pod"
+			original.Spec.PodNamespace = "lab-guest"
+			original.Spec.PodUID = "11111111-1111-4111-8111-111111111111"
+			original.Spec.NodeName = "lab-worker"
+			original.Spec.VolumeID = "lab-volume"
+			original.Spec.VMID = "lab-vm"
+			original.Spec.TargetPath = "/var/lib/kubelet/pods/" + original.Spec.PodUID + "/volumes/kubernetes.io~csi/lab-volume/mount"
+			original.Spec.StagingTargetPath = "/var/lib/kubelet/plugins/lab/globalmount"
+			original.Spec.WrapperNodeStageVolumeReq = `{"volumeId":"lab-volume"}`
+			original.Spec.WrapperNodePublishVolumeReq = `{"volumeId":"lab-volume"}`
+			original.Spec.WrapperControllerPublishVolumeRes = `{"publishContext":{"LUN":"0"}}`
+			original.Status.State = api.ControllerPublishVolumeApplied
+			var mu sync.Mutex
+			latest := original.DeepCopy()
+			writes := 0
+			apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					reply := latest.DeepCopy()
+					if reply.Status.State == api.NodeStageVolumeApplied {
+						switch change {
+						case "pod":
+							reply.Spec.PodUID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+						case "volume":
+							reply.Spec.VolumeID = "foreign-volume"
+						case "vm":
+							reply.Spec.VMID = "foreign-vm"
+						case "target":
+							reply.Spec.TargetPath = "/foreign/mount"
+						case "staging":
+							reply.Spec.StagingTargetPath = "/foreign/staging"
+						case "object":
+							reply.UID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+						case "namespace":
+							reply.Spec.PodNamespace = "foreign-guest"
+						case "state":
+							reply.Status.State = api.NodeUnpublishVolumeCached
+						case "read-error":
+							w.WriteHeader(http.StatusForbidden)
+							return
+						}
+					}
+					json.NewEncoder(w).Encode(reply)
+					return
+				}
+				if r.Method != http.MethodPut || !strings.HasSuffix(r.URL.Path, "/status") {
+					t.Error("unexpected API mutation")
+					w.WriteHeader(500)
+					return
+				}
+				var update api.PeerpodVolume
+				if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+					t.Error(err)
+					w.WriteHeader(500)
+					return
+				}
+				latest = update.DeepCopy()
+				writes++
+				json.NewEncoder(w).Encode(latest)
+			}))
+			defer apiServer.Close()
+			client, err := peerclient.NewForConfig(&rest.Config{Host: apiServer.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "backend.sock")
+			listener, err := net.Listen("unix", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			backend := &labStageBackend{}
+			if change == "stage-failed" {
+				backend.failure = status.Error(codes.PermissionDenied, "do-not-expose")
+			}
+			server := grpc.NewServer()
+			csi.RegisterNodeServer(server, backend)
+			go server.Serve(listener)
+			defer server.Stop()
+			service := NewPodVMNodeService(path, "lab", client)
+			service.operationTimeout = 200 * time.Millisecond
+			// Deliberately send no informer event after this call.
+			service.SyncHandler(original.DeepCopy())
+			mu.Lock()
+			state := latest.Status.State
+			count := writes
+			mu.Unlock()
+			backend.mu.Lock()
+			attempts := backend.attempts
+			backend.mu.Unlock()
+			if change == "none" {
+				if state != api.NodePublishVolumeApplied || attempts != 2 || count != 2 {
+					t.Fatal("stage did not hand off to publish without another watch event")
+				}
+				// A stale stage event must not publish the disk again.
+				service.SyncHandler(original.DeepCopy())
+				backend.mu.Lock()
+				after := backend.attempts
+				backend.mu.Unlock()
+				if after != attempts {
+					t.Fatal("stale stage event reached the backend")
+				}
+			} else if attempts != 1 || count != 1 {
+				t.Fatal("failed or changed registration reached publish")
+			}
+		})
+	}
+}

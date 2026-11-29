@@ -8,7 +8,7 @@ nodeName: ''
 region: ''
 resourceGroup: ''
 cloudConfigSecret: azure-cloud-config
-wrapperPatchSHA256: a27c3990f54e464bced2e78440955573898f9f5f9c5bc21af4d8bf2e467e100b
+wrapperPatchSHA256: a43e735eb6cbd0127601e405fc09f2c078c608e746a8dd1a5b2b59848c772ea4
 images:
   azureDisk: ''
   wrapper: ''

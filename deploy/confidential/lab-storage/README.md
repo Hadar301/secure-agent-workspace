@@ -346,3 +346,10 @@ write failed, and 42 means the read check failed. The observer must also see
 CSI publish completion. It does not depend on stdout, and the guest policy
 continues to deny log streaming. This first-write test does not qualify
 persistence across a replacement VM.
+
+The guest wrapper reads the current volume identity and state before it acts.
+After disk staging succeeds, it reads the record again and publishes the disk
+in the same reconciliation. A second watch event is not required. Changed Pod,
+VM, disk, request, resource UID or target inputs stop the handoff. Each storage
+operation retains its own deadline. A passing unit test is not live proof of
+publication, application access or persistence.
