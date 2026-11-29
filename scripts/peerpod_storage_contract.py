@@ -287,6 +287,17 @@ def generator_input(pod, site, *, admission_context=None):
     for container in result["spec"]["containers"]:
         # Kubernetes validates this flag; the guest policy pins the numeric UID.
         del container["securityContext"]["runAsNonRoot"]
+    # The pinned parser cannot model PVC-source readOnly. The closed Pod keeps
+    # that API control. Preserve its matching OCI mount flag and measured CSI
+    # requirement; never remove a read-only mount or relax actual admission.
+    if "volumes" in site:
+        for value in volume_plan(site):
+            volume = next(v for v in result["spec"]["volumes"] if v["name"] == value["role"])
+            mount = next(m for m in result["spec"]["containers"][2]["volumeMounts"] if m["name"] == value["role"])
+            if volume["persistentVolumeClaim"].get("readOnly", False) != value["readOnly"] or mount.get("readOnly", False) != value["readOnly"]:
+                raise ContractError("LabThreeVolumeContractRejected")
+            if value["readOnly"]:
+                del volume["persistentVolumeClaim"]["readOnly"]
     # The pinned parser supports the projected volume type, not its sources.
     # validate() above checks every source against the original closed contract.
     del result["spec"]["volumes"][-1]["projected"]["sources"]

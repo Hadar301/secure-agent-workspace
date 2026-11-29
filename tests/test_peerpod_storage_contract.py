@@ -596,3 +596,15 @@ def test_three_volume_seed_requires_all_three_writable(three_site):
     pod = M.build(three_site)
     assert not any(v["readOnly"] for v in M.volume_plan(three_site))
     assert all(not v.get("readOnly", False) for v in pod["spec"]["containers"][2]["volumeMounts"])
+
+
+def test_three_volume_parser_adapter_preserves_readonly_authority(three_site):
+    pod = M.build(three_site)
+    normalized = M.generator_input(pod, three_site)
+    gate = next(v for v in pod["spec"]["volumes"] if v["name"] == "gate")
+    parsed_gate = next(v for v in normalized["spec"]["volumes"] if v["name"] == "gate")
+    assert gate["persistentVolumeClaim"]["readOnly"] is True
+    assert "readOnly" not in parsed_gate["persistentVolumeClaim"]
+    assert normalized["spec"]["containers"][2]["volumeMounts"][1]["readOnly"] is True
+    assert '"readOnly":true' in normalized["spec"]["containers"][1]["args"][-1]
+    assert M.validate(pod, three_site) == pod
