@@ -279,3 +279,27 @@ A missing-device result can include bounded counts of visible SCSI devices,
 devices on low-numbered SCSI hosts, and Azure virtual disks. It includes no
 serial numbers, paths, device descriptions or other device identifiers. These
 counts are diagnostics. They do not establish attested workspace identity.
+
+## Azure guest data-disk links
+
+The lab guest helper includes `saw-azure-disk-links`. It runs after the guest
+`devtmpfs` mount and before the unchanged vendor Azure Disk driver. The startup
+command is part of the measured launch policy. A previous guest policy cannot
+admit the changed command.
+
+The initializer uses the data-controller ID defined in Microsoft's
+[Azure storage rules](https://github.com/Azure/WALinuxAgent/blob/master/config/66-azure-storage.rules).
+It creates only `/dev/disk/azure/scsi1/lun<N>` links inside the disk helper's
+existing guest device mount. SCSI host numbers alone cannot identify data disks.
+Boot and unknown controllers are excluded. The initializer checks the vendor,
+model, whole block device, sysfs containment, unique LUN and existing link target.
+It refuses partitions, ambiguous devices, directory symlinks and foreign links.
+This remedy accepts only SCSI host IDs 0–3. A different host layout is rejected
+because the vendor scan runs before its Azure-link fallback.
+It never formats, mounts or removes a disk. The vendor driver keeps those tasks.
+Discovery ends after 90 seconds. Errors use finite codes without device names.
+
+This addition changes the signed helper payload and measured startup command.
+It does not add guest mounts, capabilities, API permissions or host changes.
+A fresh image signature, measured policy, reference values and public-data
+canary are required. This does not qualify real credential use.

@@ -243,7 +243,7 @@
         "Args": [
           "/bin/sh",
           "-ec",
-          "mount -t devtmpfs none /dev && exec /usr/bin/azurediskplugin --drivername=saw-ppvc-0123456789abcdef.disk.csi.saw.redhat.com --endpoint=unix:///csi/backend.sock --nodeid=$KUBE_NODE_NAME --allow-empty-cloud-config=true --cloud-config-secret-name= --cloud-config-secret-namespace= --remove-not-ready-taint=false --never-stop-taint-removal=false --enable-migration-monitor=false --v=2"
+          "mount -t devtmpfs none /dev && /usr/local/bin/saw-azure-disk-links && exec /usr/bin/azurediskplugin --drivername=saw-ppvc-0123456789abcdef.disk.csi.saw.redhat.com --endpoint=unix:///csi/backend.sock --nodeid=$KUBE_NODE_NAME --allow-empty-cloud-config=true --cloud-config-secret-name= --cloud-config-secret-namespace= --remove-not-ready-taint=false --never-stop-taint-removal=false --enable-migration-monitor=false --v=2"
         ],
         "Capabilities": {
           "Ambient": [

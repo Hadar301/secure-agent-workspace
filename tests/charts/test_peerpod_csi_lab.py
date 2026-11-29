@@ -223,3 +223,14 @@ def test_node_socket_clients_can_connect_without_credential_mount(tmp_path):
     assert probe["securityContext"]["capabilities"]["drop"] == ["ALL"]
     assert probe["securityContext"]["allowPrivilegeEscalation"] is False
     assert {x["name"] for x in probe["volumeMounts"]} == {"socket"}
+
+
+def test_guest_disk_link_source_and_measured_command_are_pinned():
+    base = ROOT / "deploy/confidential/lab-storage"
+    lock = yaml.safe_load((base / "source-lock.yaml").read_text())
+    for field, name in [("sourceSHA256", "main.go"), ("testsSHA256", "main_test.go")]:
+        assert lock["guestDiskLinks"][field] == hashlib.sha256((base / "azure-disk-links" / name).read_bytes()).hexdigest()
+    assert lock["guestDiskLinks"]["status"] == "experimental-unqualified"
+    assert lock["guestDiskLinks"]["discoveryTimeoutSeconds"] == 90
+    assert "/usr/local/bin/saw-azure-disk-links && exec /usr/bin/azurediskplugin" in (ROOT / "scripts/peerpod_storage_contract.py").read_text()
+    assert "COPY --from=wrapper /saw-azure-disk-links /usr/local/bin/saw-azure-disk-links" in (base / "guest.Containerfile").read_text()

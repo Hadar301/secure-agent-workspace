@@ -8,7 +8,7 @@ wrapper:
   testsSHA256: 73a77086b0f80812f60151ebc734ce7098c3b3c2c2865feee0e3c56192da688e
   monitorTestsSHA256: 5b9131bc54a82afe108146415996c361cbb4d7b438de7580126e85b4e8e5ceb5
   crdSHA256: 6bf6be73ea819d5c5c910537d2fe9dd3b289f43c0117051c62b961c2a9c7cfeb
-  containerfileSHA256: bc2a99f83cfeb4d9842a99dea6e12f49aa434f777994b2c2179f6874d669d242
+  containerfileSHA256: 1374e97991744f0fa87173190ca9d5b7badba30227eef234e0e2a40e6856be77
 qualified:
   wrapperImage: null
   guestVolumeTransport: false
@@ -24,9 +24,15 @@ helperMarker:
 guestPolicy:
   status: preview-only
   contractSource: scripts/peerpod_storage_contract.py
-  contractSHA256: c8de2abc0ecb2d02ff108074c5ec124ff77ddf150734216b3279e325e481919d
+  contractSHA256: ab6248cea1bcf361da3f026a6595919083d2e1ef25015d9f8cde537e6e0b99b9
   canonicalRuntimeAdapter: kubernetes-runtime/saw_kubernetes/crio_policy.py
   canonicalRuntimeAdapterSHA256: 8bd80d261aad7a01557f91d1b8dd0fb14b50a4cd632b83e4156cd90e2261ff26
   requiresPrivilegedWithoutHostDevices: true
   productionEnrollmentEnabled: false
   liveGuestAccepted: false
+guestDiskLinks:
+  status: experimental-unqualified
+  controller: f8b3781b-1e82-4818-a1c3-63d806ec15bb
+  discoveryTimeoutSeconds: 90
+  sourceSHA256: b9be2704816249941cb5036471f099f4248915825a1dec36f14e54c459bc7f0d
+  testsSHA256: e0872b70f81919f29ef65c230ab18c6fe74af979ee40aca02523aed2ddb4201c

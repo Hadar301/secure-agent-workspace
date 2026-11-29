@@ -16,7 +16,7 @@ class ContractError(ValueError):
     pass
 
 
-DRIVER_COMMAND = "mount -t devtmpfs none /dev && exec /usr/bin/azurediskplugin --drivername={driver} --endpoint=unix:///csi/backend.sock --nodeid=$KUBE_NODE_NAME --allow-empty-cloud-config=true --cloud-config-secret-name= --cloud-config-secret-namespace= --remove-not-ready-taint=false --never-stop-taint-removal=false --enable-migration-monitor=false --v=2"
+DRIVER_COMMAND = "mount -t devtmpfs none /dev && /usr/local/bin/saw-azure-disk-links && exec /usr/bin/azurediskplugin --drivername={driver} --endpoint=unix:///csi/backend.sock --nodeid=$KUBE_NODE_NAME --allow-empty-cloud-config=true --cloud-config-secret-name= --cloud-config-secret-namespace= --remove-not-ready-taint=false --never-stop-taint-removal=false --enable-migration-monitor=false --v=2"
 TEST_COMMAND = "set -eu; printf saw-storage-lab > /work/saw-storage-check; test \"$(cat /work/saw-storage-check)\" = saw-storage-lab; printf 'StorageWritePassed\\n'; sleep 120"
 FIELDS = {"registration", "nodeName", "runtimeClass", "image", "claimName", "podUID", "pvName", "apiAudience", "apiHost", "apiPort", "applicationUID"}
 
