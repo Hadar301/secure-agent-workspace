@@ -220,6 +220,15 @@ func ownershipDirectory(info os.FileInfo) bool {
 	return ok && stat.Uid == 0
 }
 func startupReason(err error) string {
+	var failure *diskIdentityFailure
+	if errors.As(err, &failure) {
+		switch failure.reason {
+		case "EntryLimit", "HostLayout", "Address", "SysfsPath", "Controller", "Vendor", "Model", "BlockShape", "ClassPath", "Partition", "DeviceNode", "DuplicateLUN", "LinkDirectory", "LinkConflict", "LinkCreate":
+			return "GuestOwnershipDevice" + failure.reason + "Rejected"
+		default:
+			return "GuestOwnershipStartupFailed"
+		}
+	}
 	reason := err.Error()
 	switch reason {
 	case "GuestOwnershipSocketRejected", "GuestOwnershipSocketUnavailable", "GuestOwnershipBackendUnavailable", "GuestOwnershipServiceStopped", "GuestOwnershipSocketDirectoryRejected", "GuestOwnershipTimeout", "GuestOwnershipRejected":

@@ -781,3 +781,15 @@ func TestLabOwnershipStartupDiagnosticIsBoundedAndSafe(t *testing.T) {
 		t.Fatal("diagnostic followed a symlink")
 	}
 }
+
+func TestLabDeviceStartupReasonsAreFailureOnly(t *testing.T) {
+	for _, check := range []string{"EntryLimit", "HostLayout", "Address", "SysfsPath", "Controller", "Vendor", "Model", "BlockShape", "ClassPath", "Partition", "DeviceNode", "DuplicateLUN", "LinkDirectory", "LinkConflict", "LinkCreate"} {
+		reason := "GuestOwnershipDevice" + check + "Rejected"
+		if !ownershipStartupFailures[reason] || ownershipSuccess(reason) || len(reason) > 64 {
+			t.Fatal("invalid device failure", reason)
+		}
+	}
+	if ownershipStartupFailures["GuestOwnershipDeviceprivate-inputRejected"] {
+		t.Fatal("unknown reason accepted")
+	}
+}

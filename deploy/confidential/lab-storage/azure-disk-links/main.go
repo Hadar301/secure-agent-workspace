@@ -18,6 +18,14 @@ import (
 const dataController = "f8b3781b-1e82-4818-a1c3-63d806ec15bb"
 
 var errRejected = errors.New("LabAzureDiskIdentityRejected")
+
+// The diagnostic contains only a fixed check name. It never carries input.
+type diskIdentityFailure struct{ reason string }
+
+func (e *diskIdentityFailure) Error() string { return errRejected.Error() }
+func (e *diskIdentityFailure) Unwrap() error { return errRejected }
+func diskRejected(check string) error        { return &diskIdentityFailure{check} }
+
 var address = regexp.MustCompile(`^[0-9]+:[0-9]+:[0-9]+:[0-9]+$`)
 var diskName = regexp.MustCompile(`^sd[a-z]+$`)
 
@@ -51,7 +59,7 @@ func scan(sys, dev string, blockDevice func(string) bool) ([]diskLink, error) {
 		return nil, errors.New("LabAzureDiskProbeUnavailable")
 	}
 	if len(entries) > 256 {
-		return nil, errRejected
+		return nil, diskRejected("EntryLimit")
 	}
 	links := []diskLink{}
 	seen := map[int]bool{}
@@ -66,45 +74,48 @@ func scan(sys, dev string, blockDevice func(string) bool) ([]diskLink, error) {
 		// another layout rather than let that scan select a boot disk.
 		host, err := strconv.Atoi(parts[0])
 		if err != nil || host > 3 {
-			return nil, errRejected
+			return nil, diskRejected("HostLayout")
 		}
 		lun, err := strconv.Atoi(parts[3])
 		if err != nil || lun > 63 {
-			return nil, errRejected
+			return nil, diskRejected("Address")
 		}
 		path, err := filepath.EvalSymlinks(filepath.Join(sys, "bus/scsi/devices", name))
 		if err != nil || !within(path, filepath.Join(sys, "devices")) {
-			return nil, errRejected
+			return nil, diskRejected("SysfsPath")
 		}
 		id, err := controller(path, filepath.Join(sys, "devices"))
 		if err != nil {
-			return nil, err
+			return nil, diskRejected("Controller")
 		}
 		if id != dataController {
 			continue
 		} // OS, resource and unknown controllers.
 		vendor, err := os.ReadFile(filepath.Join(path, "vendor"))
 		if err != nil {
-			return nil, errRejected
+			return nil, diskRejected("Vendor")
 		}
 		model, err := os.ReadFile(filepath.Join(path, "model"))
 		if err != nil || !strings.EqualFold(strings.TrimSpace(string(vendor)), "MSFT") || !strings.EqualFold(strings.TrimSpace(string(model)), "Virtual Disk") {
-			return nil, errRejected
+			return nil, diskRejected("Model")
 		}
 		blocks, err := os.ReadDir(filepath.Join(path, "block"))
 		if err != nil || len(blocks) != 1 || !diskName.MatchString(blocks[0].Name()) {
-			return nil, errRejected
+			return nil, diskRejected("BlockShape")
 		}
 		disk := blocks[0].Name()
 		classPath, err := filepath.EvalSymlinks(filepath.Join(sys, "class/block", disk))
 		if err != nil || classPath != filepath.Join(path, "block", disk) {
-			return nil, errRejected
+			return nil, diskRejected("ClassPath")
 		}
 		if _, err = os.Lstat(filepath.Join(classPath, "partition")); !errors.Is(err, os.ErrNotExist) {
-			return nil, errRejected
+			return nil, diskRejected("Partition")
 		}
-		if !blockDevice(filepath.Join(dev, disk)) || seen[lun] {
-			return nil, errRejected
+		if !blockDevice(filepath.Join(dev, disk)) {
+			return nil, diskRejected("DeviceNode")
+		}
+		if seen[lun] {
+			return nil, diskRejected("DuplicateLUN")
 		}
 		seen[lun] = true
 		links = append(links, diskLink{lun, disk})
@@ -137,7 +148,7 @@ func ensureDirectory(path, root string) error {
 func install(dev string, links []diskLink) error {
 	dir := filepath.Join(dev, "disk/azure/scsi1")
 	if err := ensureDirectory(dir, dev); err != nil {
-		return err
+		return diskRejected("LinkDirectory")
 	}
 	// Check all existing links before changing any of them.
 	for _, link := range links {
@@ -148,21 +159,21 @@ func install(dev string, links []diskLink) error {
 			continue
 		}
 		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			return errRejected
+			return diskRejected("LinkConflict")
 		}
 		current, err := os.Readlink(path)
 		if err != nil || current != target {
-			return errRejected
+			return diskRejected("LinkConflict")
 		}
 	}
 	for _, link := range links {
 		path := filepath.Join(dir, "lun"+strconv.Itoa(link.lun))
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			if err := os.Symlink(filepath.Join(dev, link.name), path); err != nil {
-				return errRejected
+				return diskRejected("LinkCreate")
 			}
 		} else if err != nil {
-			return errRejected
+			return diskRejected("LinkConflict")
 		}
 	}
 	return nil

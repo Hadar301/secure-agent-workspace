@@ -4,11 +4,11 @@ wrapper:
   repository: https://github.com/openshift/cloud-api-adaptor
   revision: 1aec1b36f2fa5120376c78d4f53bb299152aa029
   builder: docker.io/library/golang@sha256:3965b9511a9bed199f0b4eb146f99c31971a5c0adb3240d9f25e233cbd9e01c8
-  patchSHA256: eb54b73a194a1ca7bcb69e911fba7719ca0e409c144adc535595dc5782a1289b
-  testsSHA256: ded32cf06ea7a99ceb71ca0ea47d9d0cb510ca4b9bfd6b63bd2c734383eda2be
+  patchSHA256: 7a14a8cd4e925b8fb7929fb0b4cd4ac74ba292cabb05d4f55e016683c78af700
+  testsSHA256: 9ebb7c786fd9da9eb11e86e477ba8e9951cc4255ab597fe9c47460ae45077bba
   monitorTestsSHA256: 5b9131bc54a82afe108146415996c361cbb4d7b438de7580126e85b4e8e5ceb5
   crdSHA256: 6bf6be73ea819d5c5c910537d2fe9dd3b289f43c0117051c62b961c2a9c7cfeb
-  containerfileSHA256: a9c8bd4a65347513252db3bcef7f0f27142c19815dd4e563acf8485210d4d3bf
+  containerfileSHA256: ce28684c43e97b31ace63bef8ac13eeaa7befa72c74f7d5027396a1b8e586809
 qualified:
   wrapperImage: null
   guestVolumeTransport: false
@@ -34,8 +34,8 @@ guestDiskLinks:
   status: experimental-unqualified
   controller: f8b3781b-1e82-4818-a1c3-63d806ec15bb
   discoveryTimeoutSeconds: 90
-  sourceSHA256: 750c80a2fe9332a64456809a8745a39c53377c93d0f6ffe57425b88e9ea3491a
-  testsSHA256: f5cd47e931a44c4b187fefe923dc7ac88e7aac289508f8c83c5f99e0cf48aef9
+  sourceSHA256: 58b59b704e7101bf8c4d1bfce1e7dd8bfddba6e1e700b7263a5ec64c811eea88
+  testsSHA256: cbcbb557e89acb4ef4d943c31a66693a0314c83152221172d1819f71cee6b950
 guestOwnership:
   status: approved-isolated-lab-only
   productionEnabled: false
@@ -48,7 +48,7 @@ guestOwnership:
   requestTimeoutSeconds: 3
   operationTimeoutSeconds: 2
   sourcesSHA256:
-    ownership.go: 6b8bbf613d9234d3b3656dde99e46ed2b366a98d59d534c3c1a8bc43e7bb9c77
+    ownership.go: 22bf0aad25b200b705884903d135d2d4f03b276bb61dc4be6f738df811ba4eba
     ownership_linux.go: 92c76fd3f4ceab71706c9e2581036d545aa6dbf238ed2611f8d23b5e149874bd
     ownership_linux_test.go: f4f63ffaadc93dc58922537a5eae95ef5c46dd078d8d4e31005e09102b7ae5fa
     ownership_other.go: af5c0920c4144ee63b4ab0c7b85b8ee633d90a6f2d89df8e6105863076be3573

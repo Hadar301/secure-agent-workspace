@@ -171,10 +171,10 @@ index e173ec5..8e21843 100644
  	if err != nil {
 diff --git a/src/csi-wrapper/pkg/wrapper/lab_ownership.go b/src/csi-wrapper/pkg/wrapper/lab_ownership.go
 new file mode 100644
-index 0000000..1ec0a49
+index 0000000..23bb7a1
 --- /dev/null
 +++ b/src/csi-wrapper/pkg/wrapper/lab_ownership.go
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,134 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package wrapper
 +
@@ -194,7 +194,22 @@ index 0000000..1ec0a49
 +)
 +
 +var ownershipStartupFailures = map[string]bool{
-+	"GuestOwnershipSocketRejected": true, "GuestOwnershipSocketUnavailable": true,
++	"GuestOwnershipDeviceEntryLimitRejected":    true,
++	"GuestOwnershipDeviceHostLayoutRejected":    true,
++	"GuestOwnershipDeviceAddressRejected":       true,
++	"GuestOwnershipDeviceSysfsPathRejected":     true,
++	"GuestOwnershipDeviceControllerRejected":    true,
++	"GuestOwnershipDeviceVendorRejected":        true,
++	"GuestOwnershipDeviceModelRejected":         true,
++	"GuestOwnershipDeviceBlockShapeRejected":    true,
++	"GuestOwnershipDeviceClassPathRejected":     true,
++	"GuestOwnershipDevicePartitionRejected":     true,
++	"GuestOwnershipDeviceDeviceNodeRejected":    true,
++	"GuestOwnershipDeviceDuplicateLUNRejected":  true,
++	"GuestOwnershipDeviceLinkDirectoryRejected": true,
++	"GuestOwnershipDeviceLinkConflictRejected":  true,
++	"GuestOwnershipDeviceLinkCreateRejected":    true,
++	"GuestOwnershipSocketRejected":              true, "GuestOwnershipSocketUnavailable": true,
 +	"GuestOwnershipBackendUnavailable": true, "GuestOwnershipServiceStopped": true,
 +	"GuestOwnershipSocketDirectoryRejected": true, "GuestOwnershipTimeout": true,
 +	"GuestOwnershipRejected": true, "GuestOwnershipDeviceIdentityRejected": true,

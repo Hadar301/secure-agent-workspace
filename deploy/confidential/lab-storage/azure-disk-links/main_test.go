@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -202,6 +203,52 @@ func TestApplicationMountMustUseTheApprovedDataDisk(t *testing.T) {
 			err := verifyWorkMount(sys, file)
 			if (err == nil) != (mode == "valid") {
 				t.Fatal("wrong mount decision", mode, err)
+			}
+		})
+	}
+}
+
+func TestDiskFailureDiagnosticsAreFinite(t *testing.T) {
+	for _, check := range []string{"EntryLimit", "HostLayout", "Address", "SysfsPath", "Controller", "Vendor", "Model", "BlockShape", "ClassPath", "Partition", "DeviceNode", "DuplicateLUN", "LinkDirectory", "LinkConflict", "LinkCreate"} {
+		err := diskRejected(check)
+		if !errors.Is(err, errRejected) || err.Error() != "LabAzureDiskIdentityRejected" {
+			t.Fatal("diagnostic changed error contract")
+		}
+		if startupReason(err) != "GuestOwnershipDevice"+check+"Rejected" {
+			t.Fatal("missing safe check reason")
+		}
+	}
+	if startupReason(diskRejected("private-input")) != "GuestOwnershipStartupFailed" {
+		t.Fatal("input exposed")
+	}
+}
+
+func TestProbeFailureIdentifiesRejectedCheck(t *testing.T) {
+	for _, tc := range []struct{ change, expected string }{
+		{"host", "HostLayout"}, {"device", "DeviceNode"}, {"blocks", "BlockShape"},
+		{"model", "Model"}, {"partition", "Partition"}, {"duplicate", "DuplicateLUN"},
+	} {
+		t.Run(tc.change, func(t *testing.T) {
+			sys, dev := fixture(t)
+			addr := "1:0:0:0"
+			if tc.change == "host" {
+				addr = "4:0:0:0"
+			}
+			path := add(t, sys, dev, dataController, addr, "sdb")
+			probe := func(string) bool { return tc.change != "device" }
+			switch tc.change {
+			case "blocks":
+				write(t, filepath.Join(path, "block/sdc"), "")
+			case "model":
+				write(t, filepath.Join(path, "model"), "private-input")
+			case "partition":
+				write(t, filepath.Join(path, "block/sdb/partition"), "1")
+			case "duplicate":
+				add(t, sys, dev, dataController, "2:0:0:0", "sdc")
+			}
+			_, err := scan(sys, dev, probe)
+			if err == nil || startupReason(err) != "GuestOwnershipDevice"+tc.expected+"Rejected" {
+				t.Fatal("wrong check reason", err)
 			}
 		})
 	}
