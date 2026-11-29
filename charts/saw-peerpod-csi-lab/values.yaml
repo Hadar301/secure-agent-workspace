@@ -21,3 +21,7 @@ enforceGuards: false
 acknowledgeGuestKubeletMarker: false
 # Optional pull grant for an image in an SAW build namespace.
 wrapperBuildNamespace: ''
+
+# Experimental exact workspace scope. Empty preserves only the original lab.
+# Values must come from the administrator-approved enrollment, never RHDH input.
+workspaceBinding: {}

@@ -5,6 +5,11 @@
 {{- $guest := include "saw-peerpod-csi-lab.guestNamespace" . }}
 {{- $controllerUser := printf "system:serviceaccount:%s:controller" $ns }}
 {{- $guestUser := printf "system:serviceaccount:%s:storage-guest" $guest }}
+{{- $workspace := .Values.workspaceBinding }}
+{{- $claimScope := printf "variables.volume.spec.claimRef.namespace == '%s'" $guest }}
+{{- if $workspace }}
+{{- $claimScope = printf "(%s || (variables.volume.spec.claimRef.namespace == '%s' && variables.volume.spec.claimRef.name in %s))" $claimScope $workspace.namespace (toJson $workspace.claims) }}
+{{- end }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: {name: {{ $ns }}-claims}
@@ -18,7 +23,7 @@ spec:
       resources: [persistentvolumeclaims]
   validations:
   - expression: >-
-      !has(object.spec.storageClassName) || object.spec.storageClassName != '{{ $ns }}' || request.namespace == '{{ $guest }}'
+      !has(object.spec.storageClassName) || object.spec.storageClassName != '{{ $ns }}' || request.namespace == '{{ $guest }}'{{ if $workspace }} || (request.namespace == '{{ $workspace.namespace }}' && object.metadata.name in {{ toJson $workspace.claims }}){{ end }}
     message: LabClaimNamespaceRejected
 {{- if .Values.enforceGuards }}
 ---
@@ -43,10 +48,10 @@ spec:
   - {name: volume, expression: "request.operation == 'DELETE' ? oldObject : object"}
   validations:
   - expression: >-
-      request.userInfo.username != '{{ $controllerUser }}' || (has(variables.volume.spec.csi) && variables.volume.spec.csi.driver == '{{ $driver }}' && has(variables.volume.spec.claimRef) && variables.volume.spec.claimRef.namespace == '{{ $guest }}')
+      request.userInfo.username != '{{ $controllerUser }}' || (has(variables.volume.spec.csi) && variables.volume.spec.csi.driver == '{{ $driver }}' && has(variables.volume.spec.claimRef) && {{ $claimScope }})
     message: LabForeignVolumeRejected
   - expression: >-
-      !has(variables.volume.spec.csi) || variables.volume.spec.csi.driver != '{{ $driver }}' || (has(variables.volume.spec.claimRef) && variables.volume.spec.claimRef.namespace == '{{ $guest }}')
+      !has(variables.volume.spec.csi) || variables.volume.spec.csi.driver != '{{ $driver }}' || (has(variables.volume.spec.claimRef) && {{ $claimScope }})
     message: LabVolumeNamespaceRejected
   {{- range $field := list "controllerPublishSecretRef" "nodeStageSecretRef" "nodePublishSecretRef" "controllerExpandSecretRef" "nodeExpandSecretRef" }}
   - expression: >-
@@ -98,7 +103,9 @@ spec:
       operations: [UPDATE]
       resources: [peerpodvolumes, peerpodvolumes/status]
   matchConditions:
-  - {name: guest-account, expression: "request.userInfo.username == '{{ $guestUser }}'"}
+  - name: guest-account
+    expression: >-
+      request.userInfo.username == '{{ $guestUser }}'{{ if $workspace }} || request.userInfo.username == 'system:serviceaccount:{{ $workspace.namespace }}:{{ $workspace.serviceAccount }}'{{ end }}
   validations:
   - expression: >-
       request.namespace == '{{ $ns }}' && has(request.userInfo.extra) && 'authentication.kubernetes.io/pod-uid' in request.userInfo.extra && size(request.userInfo.extra['authentication.kubernetes.io/pod-uid']) == 1 && has(oldObject.spec.podUid) && oldObject.spec.podUid == request.userInfo.extra['authentication.kubernetes.io/pod-uid'][0] && has(object.spec.podUid) && object.spec.podUid == oldObject.spec.podUid
@@ -109,7 +116,7 @@ spec:
     message: LabGuestVolumeMutationRejected
   {{- end }}
   - expression: >-
-      has(object.spec.podNamespace) && object.spec.podNamespace == '{{ $guest }}'
+      has(object.spec.podNamespace) && ((request.userInfo.username == '{{ $guestUser }}' && object.spec.podNamespace == '{{ $guest }}'){{ if $workspace }} || (request.userInfo.username == 'system:serviceaccount:{{ $workspace.namespace }}:{{ $workspace.serviceAccount }}' && request.userInfo.uid == '{{ $workspace.serviceAccountUID }}' && object.spec.podNamespace == '{{ $workspace.namespace }}' && has(object.spec.podName) && 'authentication.kubernetes.io/pod-name' in request.userInfo.extra && size(request.userInfo.extra['authentication.kubernetes.io/pod-name']) == 1 && object.spec.podName == request.userInfo.extra['authentication.kubernetes.io/pod-name'][0]){{ end }})
     message: LabGuestNamespaceRejected
 {{- if .Values.enforceGuards }}
 ---

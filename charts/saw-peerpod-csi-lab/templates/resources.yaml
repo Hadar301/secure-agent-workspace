@@ -174,6 +174,61 @@ kind: RoleBinding
 metadata: {name: controller-nonroot, namespace: {{ $ns }}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: 'system:openshift:scc:nonroot-v2'}
 subjects: [{kind: ServiceAccount, name: controller, namespace: {{ $ns }}}]
+{{- with .Values.workspaceBinding }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: {{ $ns }}-workspace-identity}
+rules:
+- apiGroups: [""]
+  resources: [namespaces]
+  resourceNames: [{{ .namespace | quote }}, {{ .transportNamespace | quote }}]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: {{ $ns }}-workspace-identity}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $ns }}-workspace-identity}
+subjects: [{kind: ServiceAccount, name: controller, namespace: {{ $ns }}}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ $ns }}-workspace-identity, namespace: {{ .namespace }}}
+rules:
+- apiGroups: [""]
+  resources: [serviceaccounts]
+  resourceNames: [{{ .serviceAccount | quote }}]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ $ns }}-workspace-identity, namespace: {{ .namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $ns }}-workspace-identity}
+subjects: [{kind: ServiceAccount, name: controller, namespace: {{ $ns }}}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ $ns }}-workspace-claims, namespace: {{ .namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $ns }}-workspace-claims}
+subjects: [{kind: ServiceAccount, name: controller, namespace: {{ $ns }}}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ $ns }}-workspace-claims, namespace: {{ .namespace }}}
+rules:
+- apiGroups: [""]
+  resources: [persistentvolumeclaims]
+  verbs: [get, list, watch, update, patch]
+- apiGroups: [""]
+  resources: [events]
+  verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: workspace-guest-volume-records, namespace: {{ $ns }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: guest-volume-records}
+subjects: [{kind: ServiceAccount, name: {{ .serviceAccount }}, namespace: {{ .namespace }}}]
+{{- end }}
 {{- end }}
 
 {{- if and .Values.enabled .Values.wrapperBuildNamespace }}

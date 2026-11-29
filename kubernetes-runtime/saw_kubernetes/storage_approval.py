@@ -72,6 +72,7 @@ def verify(pod, approval, read):
             raise ValueError()
         uids, claims, pvs, records, disks = set(), set(), set(), set(), set()
         by_role = {}
+        disk_prefix = None
         fields = {"role", "claimName", "claimUID", "pvName", "pvUID", "recordName", "recordUID", "volumeID"}
         for role, value in zip(["work", "gate", "audit"], values):
             if not isinstance(value, dict) or set(value) != fields or value["role"] != role:
@@ -88,6 +89,10 @@ def verify(pod, approval, read):
             if (not isinstance(disk, str) or disk in disks
                     or not re.fullmatch(r"/subscriptions/[a-f0-9-]{36}/resourceGroups/[A-Za-z0-9_.()-]{1,90}/providers/Microsoft\.Compute/disks/" + re.escape(value["pvName"]), disk)):
                 raise ValueError()
+            prefix = disk.rsplit("/disks/", 1)[0]
+            if disk_prefix is not None and disk_prefix != prefix:
+                raise ValueError()
+            disk_prefix = prefix
             disks.add(disk)
             pvc = _identity(read, f"/api/v1/namespaces/{name}/persistentvolumeclaims/" + value["claimName"], value["claimUID"])
             spec = pvc["spec"]

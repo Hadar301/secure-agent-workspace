@@ -244,3 +244,82 @@ def test_guest_ownership_service_is_pinned_and_lab_only():
     assert lock["peerUID"] == 0 and lock["socketMode"] == "0600"
     for name, digest in lock["sourcesSHA256"].items():
         assert hashlib.sha256((base / "azure-disk-links" / name).read_bytes()).hexdigest() == digest
+
+
+def workspace_values():
+    config = values()
+    config['workspaceBinding'] = {
+        'schemaVersion': 1, 'registration': 'fedcba9876543210',
+        'namespace': 'saw-alice', 'namespaceUID': '11111111-1111-4111-8111-111111111111',
+        'serviceAccount': 'storage-guest', 'serviceAccountUID': '22222222-2222-4222-8222-222222222222',
+        'transportNamespace': NS, 'transportNamespaceUID': '33333333-3333-4333-8333-333333333333',
+        'apiServer': 'https://api.example.test:6443', 'apiCASHA256': 'a' * 64,
+        'claims': ['work', 'gate', 'audit'],
+    }
+    return config
+
+
+def test_workspace_scope_preserves_original_lab_inventory(tmp_path):
+    config = workspace_values()
+    resources = docs(render(tmp_path, config))
+    baseline = docs(render(tmp_path, values()))
+    assert [x for x in resources if x['kind'] == 'Namespace'] == [x for x in baseline if x['kind'] == 'Namespace']
+    assert [x for x in resources if x['kind'] == 'ServiceAccount'] == [x for x in baseline if x['kind'] == 'ServiceAccount']
+    assert not any(x['kind'] == 'Secret' for x in resources)
+    assert next(x for x in resources if x['kind'] == 'DaemonSet') == next(x for x in baseline if x['kind'] == 'DaemonSet')
+    controller = next(x for x in resources if x['kind'] == 'Deployment')
+    wrapper = next(x for x in controller['spec']['template']['spec']['containers'] if x['name'] == 'wrapper')
+    assert wrapper['env'] == [{'name': 'SAW_STORAGE_WORKSPACE_BINDING', 'value': json.dumps(config['workspaceBinding'], sort_keys=True, separators=(',', ':'))}]
+
+
+def test_workspace_guest_gets_only_transport_metadata(tmp_path):
+    resources = docs(render(tmp_path, workspace_values()))
+    grant = next(x for x in resources if x['kind'] == 'RoleBinding' and x['metadata']['name'] == 'workspace-guest-volume-records')
+    assert grant['metadata']['namespace'] == NS
+    assert grant['subjects'] == [{'kind': 'ServiceAccount', 'name': 'storage-guest', 'namespace': 'saw-alice'}]
+    role = next(x for x in resources if x['kind'] == 'Role' and x['metadata']['name'] == grant['roleRef']['name'])
+    assert role['rules'] == [{'apiGroups': ['confidentialcontainers.org'], 'resources': ['peerpodvolumes', 'peerpodvolumes/status'], 'verbs': ['get', 'list', 'watch', 'update', 'patch']}]
+    authority = next(x for x in resources if x['kind'] == 'ClusterRole' and x['metadata']['name'] == NS + '-workspace-identity')
+    assert authority['rules'] == [{'apiGroups': [''], 'resources': ['namespaces'], 'resourceNames': ['saw-alice', NS], 'verbs': ['get']}]
+
+
+def test_workspace_guards_bind_account_uid_and_three_claims(tmp_path):
+    resources = docs(render(tmp_path, workspace_values()))
+    policies = {x['metadata']['name']: x for x in resources if x['kind'] == 'ValidatingAdmissionPolicy'}
+    claim = policies[NS + '-claims']['spec']['validations'][0]['expression']
+    assert "request.namespace == 'saw-alice'" in claim
+    assert 'object.metadata.name in ["work","gate","audit"]' in claim
+    guest = policies[NS + '-guest-records']['spec']
+    assert 'saw-ppvc-probe-' + REG in guest['matchConditions'][0]['expression']
+    assert 'system:serviceaccount:saw-alice:storage-guest' in guest['matchConditions'][0]['expression']
+    rule = next(x['expression'] for x in guest['validations'] if x['message'] == 'LabGuestNamespaceRejected')
+    assert "request.userInfo.uid == '22222222-2222-4222-8222-222222222222'" in rule
+    assert "authentication.kubernetes.io/pod-name" in rule
+    assert "object.spec.podNamespace == 'saw-alice'" in rule
+
+
+@pytest.mark.parametrize('field,bad', [
+    ('transportNamespace', 'foreign'), ('namespace', 'saw-ppvc-probe-' + REG),
+    ('namespaceUID', 'private-input'), ('serviceAccountUID', '11111111-1111-4111-8111-111111111111'),
+    ('serviceAccount', '*'), ('apiServer', 'http://api.example.test'),
+    ('apiCASHA256', ''), ('claims', ['work', 'gate', 'foreign/claim']),
+])
+def test_workspace_scope_rejects_unsafe_authority(tmp_path, field, bad):
+    config = workspace_values()
+    config['workspaceBinding'][field] = bad
+    result = render(tmp_path, config)
+    assert result.returncode != 0
+    assert 'WorkspaceTransportBindingRejected' in result.stderr
+    assert 'private-input' not in result.stderr
+
+
+def test_workspace_extension_sources_are_pinned_in_builder():
+    base = ROOT / 'deploy/confidential/lab-storage'
+    lock = yaml.safe_load((base / 'source-lock.yaml').read_text())['workspaceBinding']
+    assert lock['status'] == 'experimental-unqualified'
+    assert lock['liveWorkspaceAccepted'] is False
+    assert lock['realCredentialUseAllowed'] is False
+    recipe = (base / 'Containerfile').read_text()
+    for name, digest in lock['sourceSHA256'].items():
+        assert hashlib.sha256((base / name).read_bytes()).hexdigest() == digest
+        assert digest in recipe and name in recipe

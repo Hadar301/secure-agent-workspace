@@ -1,0 +1,217 @@
+diff --git a/src/csi-wrapper/cmd/csi-controller-wrapper/main.go b/src/csi-wrapper/cmd/csi-controller-wrapper/main.go
+index 2001a9c..69fa879 100644
+--- a/src/csi-wrapper/cmd/csi-controller-wrapper/main.go
++++ b/src/csi-wrapper/cmd/csi-controller-wrapper/main.go
+@@ -6,6 +6,7 @@ package main
+ import (
+ 	"context"
+ 	"flag"
++	"os"
+ 
+ 	"github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/config"
+ 	peerpodvolumeV1alpha1 "github.com/confidential-containers/cloud-api-adaptor/src/csi-wrapper/pkg/generated/peerpodvolume/clientset/versioned"
+@@ -43,10 +44,26 @@ func main() {
+ 	if err != nil {
+ 		glog.Fatalf("Build kubeconfig failed: %v", err)
+ 	}
++	var workspace *wrapper.WorkspaceBinding
++	if raw, present := os.LookupEnv("SAW_STORAGE_WORKSPACE_BINDING"); present {
++		workspace, err = wrapper.ParseWorkspaceBinding(raw)
++		if err != nil || workspace.TransportNamespace != cfg.Namespace {
++			glog.Fatal("ConfidentialStorageBindingRejected")
++		}
++		k8sconfig, err = workspace.PinnedAPI(k8sconfig)
++		if err != nil {
++			glog.Fatal("ConfidentialStorageBindingRejected")
++		}
++		if err = workspace.VerifyObjects(context.Background(), k8sconfig); err != nil {
++			glog.Fatal(err.Error())
++		}
++	}
+ 	peerPodVolumeClient := peerpodvolumeV1alpha1.NewForConfigOrDie(k8sconfig)
+ 
+ 	identityService := wrapper.NewIdentityService(cfg.TargetEndpoint)
+ 	controllerService := wrapper.NewControllerService(cfg.TargetEndpoint, cfg.Namespace, peerPodVolumeClient)
++	controllerService.Workspace = workspace
++	controllerService.WorkspaceAPI = k8sconfig
+ 
+ 	podVolumeMonitor, err := peerpodvolume.NewPodVolumeMonitor(
+ 		peerPodVolumeClient,
+diff --git a/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go b/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
+index ae7a7e1..b685afe 100644
+--- a/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
++++ b/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
+@@ -27,6 +27,7 @@ func main() {
+ 	cfg := config.Endpoints{}
+ 	var ownershipSocket string
+ 	var volumePlan string
++	var workspaceRaw string
+ 
+ 	flag.StringVar(&cfg.Endpoint, "endpoint", "/csi/csi-podvm-wrapper.sock", "Wrapper CSI Node service endpoint path")
+ 	flag.StringVar(&cfg.Namespace, "namespace", "default", "The namespace where the peer pod volume crd object will be created")
+@@ -34,6 +35,7 @@ func main() {
+ 
+ 	flag.StringVar(&ownershipSocket, "ownership-socket", "", "Approved lab ownership socket")
+ 	flag.StringVar(&volumePlan, "volume-plan-json", "", "Approved lab volume identities")
++	flag.StringVar(&workspaceRaw, "workspace-binding-json", "", "Exact approved workspace binding")
+ 	flag.Parse()
+ 	if ownershipSocket != "" && ownershipSocket != "/csi/ownership.sock" {
+ 		glog.Fatalf("LabOwnershipSocketRejected")
+@@ -55,11 +57,27 @@ func main() {
+ 	if err != nil {
+ 		glog.Fatalf("Build kubeconfig failed: %v", err)
+ 	}
++	var workspace *wrapper.WorkspaceBinding
++	if workspaceRaw != "" {
++		workspace, err = wrapper.ParseWorkspaceBinding(workspaceRaw)
++		if err != nil || volumePlan == "" || workspace.TransportNamespace != cfg.Namespace || workspace.Namespace != podNamespace {
++			glog.Fatal("ConfidentialStorageBindingRejected")
++		}
++		k8sconfig, err = workspace.PinnedAPI(k8sconfig)
++		if err != nil {
++			glog.Fatal("ConfidentialStorageBindingRejected")
++		}
++		if err = workspace.VerifyGuest(context.Background(), k8sconfig, podName, podUID); err != nil {
++			glog.Fatal(err.Error())
++		}
++	}
+ 	peerPodVolumeClient := peerpodvolumeV1alpha1.NewForConfigOrDie(k8sconfig)
+ 
+ 	identityService := wrapper.NewIdentityService(cfg.TargetEndpoint)
+ 	podvmService := wrapper.NewPodVMNodeService(cfg.TargetEndpoint, cfg.Namespace, peerPodVolumeClient)
+ 	podvmService.OwnershipSocket = ownershipSocket
++	podvmService.Workspace = workspace
++	podvmService.WorkspaceAPI = k8sconfig
+ 	if volumePlan != "" {
+ 		if ownershipSocket == "" {
+ 			glog.Fatal("GuestVolumePlanRejected")
+diff --git a/src/csi-wrapper/pkg/wrapper/controllerservice.go b/src/csi-wrapper/pkg/wrapper/controllerservice.go
+index 8e21843..5af398c 100644
+--- a/src/csi-wrapper/pkg/wrapper/controllerservice.go
++++ b/src/csi-wrapper/pkg/wrapper/controllerservice.go
+@@ -24,6 +24,7 @@ import (
+ 	"google.golang.org/grpc/status"
+ 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+ 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
++	"k8s.io/client-go/rest"
+ )
+ 
+ const (
+@@ -55,6 +56,8 @@ const (
+ var azureVMRegexp = regexp.MustCompile(`(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.Compute/(virtualMachines|virtualMachineScaleSets/[^/]+/virtualMachines)/[^/]+$`)
+ 
+ type ControllerService struct {
++	Workspace           *WorkspaceBinding
++	WorkspaceAPI        *rest.Config
+ 	TargetEndpoint      string
+ 	Namespace           string
+ 	PeerpodvolumeClient *peerpodvolume.Clientset
+@@ -86,7 +89,18 @@ func (s *ControllerService) redirect(ctx context.Context, req interface{}, fn fu
+ 
+ func (s *ControllerService) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequest) (res *csi.CreateVolumeResponse, err error) {
+ 	if err := labCreateScope(s.Namespace, req); err != nil {
+-		return nil, err
++		if s.Workspace == nil {
++			return nil, err
++		}
++		if s.Workspace.ClaimAllowed(s.Namespace, req) != nil {
++			return nil, status.Error(codes.PermissionDenied, "ConfidentialStorageBindingRejected")
++		}
++		if err := s.Workspace.VerifyObjects(ctx, s.WorkspaceAPI); err != nil {
++			return nil, status.Error(codes.FailedPrecondition, err.Error())
++		}
++		if err := s.Workspace.VerifyClaim(ctx, s.WorkspaceAPI, req); err != nil {
++			return nil, status.Error(codes.FailedPrecondition, err.Error())
++		}
+ 	}
+ 	if e := s.redirect(ctx, req, func(ctx context.Context, client csi.ControllerClient) {
+ 		peerpod := req.Parameters[PeerpodParamKey]
+diff --git a/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go b/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go
+index 15906fa..9559b91 100644
+--- a/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go
++++ b/src/csi-wrapper/pkg/wrapper/lab_volume_plan.go
+@@ -188,6 +188,35 @@ func CheckLabVolumeRecords(config []LabVolume, records []api.PeerpodVolume, podU
+ 	return e
+ }
+ func buildLabVolumePlan(config []LabVolume, records []api.PeerpodVolume, podUID, namespace, node string) (*labVolumePlan, bool, error) {
++	return buildScopedVolumePlan(config, records, podUID, namespace, node, nil, "")
++}
++func buildScopedVolumePlan(config []LabVolume, records []api.PeerpodVolume, podUID, namespace, node string, workspace *WorkspaceBinding, podName string) (*labVolumePlan, bool, error) {
++	guest, expectedPod := "saw-ppvc-probe-"+strings.TrimPrefix(namespace, "saw-ppvc-"), "storage-mount-lab"
++	if workspace != nil {
++		raw, e := json.Marshal(workspace)
++		if e != nil {
++			return nil, false, workspaceRejected
++		}
++		if _, e = ParseWorkspaceBinding(string(raw)); e != nil || workspace.TransportNamespace != namespace || !workspaceDNS.MatchString(podName) {
++			return nil, false, workspaceRejected
++		}
++		guest, expectedPod = workspace.Namespace, podName
++		if len(config) != 3 {
++			return nil, false, workspaceRejected
++		}
++		for i, volume := range config {
++			if workspace.Claims[i] != volume.ClaimName {
++				return nil, false, workspaceRejected
++			}
++		}
++	}
++	// The pinned cloud provider truncates the Pod part to 48 bytes for a
++	// 63-byte VM name. It replaces dots with hyphens before truncation.
++	vmPod := strings.ReplaceAll(expectedPod, ".", "-")
++	if len(vmPod) > 48 {
++		vmPod = vmPod[:48]
++	}
++	vmPattern := regexp.MustCompile("^podvm-" + regexp.QuoteMeta(vmPod) + "-[a-f0-9]{8}$")
+ 	raw, e := json.Marshal(config)
+ 	if e != nil {
+ 		return nil, false, labPlanRejected
+@@ -210,7 +239,7 @@ func buildLabVolumePlan(config []LabVolume, records []api.PeerpodVolume, podUID,
+ 	for _, v := range config {
+ 		record := byName[v.PVName]
+ 		spec := record.Spec
+-		if spec.PodName != "storage-mount-lab" || spec.PodNamespace != "saw-ppvc-probe-"+strings.TrimPrefix(namespace, "saw-ppvc-") || spec.NodeName != node || spec.NodeID != node || spec.VolumeID != v.PVName || spec.VolumeName != v.PVName {
++		if spec.PodName != expectedPod || spec.PodNamespace != guest || spec.NodeName != node || spec.NodeID != node || spec.VolumeID != v.PVName || spec.VolumeName != v.PVName {
+ 			return nil, false, labPlanRejected
+ 		}
+ 		if record.Status.State != api.ControllerPublishVolumeApplied {
+@@ -257,7 +286,7 @@ func buildLabVolumePlan(config []LabVolume, records []api.PeerpodVolume, podUID,
+ 		}
+ 		luns[lun] = true
+ 		prefix := strings.TrimSuffix(v.VolumeID, "/disks/"+v.PVName) + "/virtualMachines/"
+-		if !strings.HasPrefix(spec.VMID, prefix) || !regexp.MustCompile(`^podvm-storage-mount-lab-[a-f0-9]{8}$`).MatchString(strings.TrimPrefix(spec.VMID, prefix)) || (plan.VMID != "" && plan.VMID != spec.VMID) {
++		if !strings.HasPrefix(spec.VMID, prefix) || !vmPattern.MatchString(strings.TrimPrefix(spec.VMID, prefix)) || (plan.VMID != "" && plan.VMID != spec.VMID) {
+ 			return nil, false, labPlanRejected
+ 		}
+ 		plan.VMID = spec.VMID
+@@ -327,7 +356,12 @@ func (s *PodVMNodeService) PrepareLabVolumes(ctx context.Context) (result error)
+ 		if e != nil {
+ 			return errors.New("GuestVolumePlanUnavailable")
+ 		}
+-		plan, ready, e := buildLabVolumePlan(s.LabVolumes, records.Items, os.Getenv("POD_UID"), s.Namespace, os.Getenv("POD_NODE_NAME"))
++		if s.Workspace != nil {
++			if e := s.Workspace.VerifyGuest(ctx, s.WorkspaceAPI, os.Getenv("POD_NAME"), os.Getenv("POD_UID")); e != nil {
++				return e
++			}
++		}
++		plan, ready, e := buildScopedVolumePlan(s.LabVolumes, records.Items, os.Getenv("POD_UID"), s.Namespace, os.Getenv("POD_NODE_NAME"), s.Workspace, os.Getenv("POD_NAME"))
+ 		if e != nil {
+ 			return e
+ 		}
+diff --git a/src/csi-wrapper/pkg/wrapper/podvmservice.go b/src/csi-wrapper/pkg/wrapper/podvmservice.go
+index 10db2f4..fc55e83 100644
+--- a/src/csi-wrapper/pkg/wrapper/podvmservice.go
++++ b/src/csi-wrapper/pkg/wrapper/podvmservice.go
+@@ -25,9 +25,12 @@ import (
+ 	"google.golang.org/grpc/credentials/insecure"
+ 	"google.golang.org/grpc/status"
+ 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
++	"k8s.io/client-go/rest"
+ )
+ 
+ type PodVMNodeService struct {
++	Workspace           *WorkspaceBinding
++	WorkspaceAPI        *rest.Config
+ 	OwnershipSocket     string
+ 	LabVolumes          []LabVolume
+ 	labPlan             *labVolumePlan

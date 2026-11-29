@@ -409,3 +409,41 @@ The service reports finite ownership errors. A timeout stops the helper and its
 backend. No new host mount, capability or Kubernetes permission is required.
 This approval covers the isolated public-data lab only. It does not enable the
 normal SAW enrollment schema or qualify three-volume or two-owner operation.
+
+## Optional exact workspace binding
+
+`workspaceBinding: {}` keeps the original lab scope. A non-empty binding is an
+experimental extension for one administrator-approved workspace. It does not
+install an SAW user or enable confidential storage enrollment. It preserves the
+original lab namespaces, service accounts, claims and host plugin settings.
+
+The closed public binding contains schema version 1, registration, workspace
+namespace and UID, service account and UID, transport namespace and UID, API
+URL and CA SHA-256, and exactly three ordered claim names: work, gate, audit.
+Use the actual approved names. Do not derive authority from a label or an
+unverified owner string. The guest's measured `--workspace-binding-json` value
+and the controller's `SAW_STORAGE_WORKSPACE_BINDING` must agree with enrollment.
+The guest also needs the existing exact `--volume-plan-json` identities.
+
+The controller reads only the named namespace and service account identities
+for this new check. Before provisioning, it binds the request's `pvc-<UID>` name
+to the live PVC UID and requires the retained transport class, Filesystem mode
+and ReadWriteOnce access. It rejects a replaced claim or an unknown claim name.
+
+The guest checks the pinned API CA before it sends its projected token. It uses
+SelfSubjectReview to verify the service account UID, Pod name and Pod UID. It
+does not get Namespace, ServiceAccount, PVC, PV or Secret read permissions.
+Its record updates remain subject to the exact Pod UID admission rule. The new
+account rule also rejects a changed service account UID and a foreign Pod name.
+The volume plan still checks all record identities, disk IDs, paths and LUNs.
+
+The extension consists of `workspace-binding.patch`, `workspace_binding.go`
+and `workspace_binding_test.go`. The build verifies their separate source
+hashes. This keeps the original lab patch and inventory distinct. For native
+macOS tests, use `TMPDIR=/tmp` so Unix socket paths remain within the OS limit.
+The Linux build must also pass the root-only tests.
+
+Before live activation, the new closed SAW storage boundary, exact helper Pod
+shape, SCC, sequential initializer teardown, startup status and full gateway
+integration still need verification. A source or image build pass does not
+qualify the real workspace. Do not use provider keys to test this component.

@@ -93,6 +93,74 @@
     },
     "wrapperBuildNamespace": {
       "type": "string"
+    },
+    "workspaceBinding": {
+      "type": "object",
+      "oneOf": [
+        {
+          "maxProperties": 0
+        },
+        {
+          "additionalProperties": false,
+          "required": [
+            "registration",
+            "namespace",
+            "namespaceUID",
+            "serviceAccount",
+            "serviceAccountUID",
+            "transportNamespace",
+            "transportNamespaceUID",
+            "apiServer",
+            "apiCASHA256",
+            "schemaVersion",
+            "claims"
+          ],
+          "properties": {
+            "registration": {
+              "type": "string"
+            },
+            "namespace": {
+              "type": "string"
+            },
+            "namespaceUID": {
+              "type": "string"
+            },
+            "serviceAccount": {
+              "type": "string"
+            },
+            "serviceAccountUID": {
+              "type": "string"
+            },
+            "transportNamespace": {
+              "type": "string"
+            },
+            "transportNamespaceUID": {
+              "type": "string"
+            },
+            "apiServer": {
+              "type": "string"
+            },
+            "apiCASHA256": {
+              "type": "string"
+            },
+            "schemaVersion": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "claims": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

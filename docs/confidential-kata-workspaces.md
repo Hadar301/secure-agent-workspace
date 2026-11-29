@@ -1549,3 +1549,20 @@ initializer requires its three writable mounts. Both use the reviewed UID/GID
 65534 application identity and whole-volume paths. These checks read public
 metadata and do not grant transport access. The namespace grant, privileged Pod
 exception and expanded storage enrollment schema remain pending.
+
+### Experimental workspace storage scope
+
+The isolated Azure transport now has an optional exact workspace binding. It
+preserves the original lab inventory. The public binding pins the workspace
+and transport namespace UIDs, service account UID, API endpoint and CA, and
+three claim names. The controller verifies current identities and PVC UIDs.
+The guest verifies its Pod-bound API identity before reading storage records.
+It gets no Secret, PVC, PV or namespace read grant. Admission rejects a changed
+account UID, foreign Pod or changed disk request.
+
+This is an off-by-default component. It does not enable real SAW storage
+requests. The closed privileged helper boundary, initializer/workload ordering,
+startup status, complete driver integration and real inference tests remain
+required. Keep production qualification disabled. See
+[the storage component](../deploy/confidential/lab-storage/README.md) for its
+source pins and checks.

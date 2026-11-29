@@ -149,3 +149,13 @@ def test_pinned_backend_default_matches_the_qualified_lab_pv(setup):
     objects['/apis/storage.k8s.io/v1/storageclasses/approved-disks']['parameters'] = {'csi.storage.k8s.io/fstype': 'xfs'}
     with pytest.raises(m.StorageError):
         m.verify(pod, approval, objects.__getitem__)
+
+
+def test_guest_plan_rejects_disks_outside_its_approved_group(setup):
+    pod, approval, objects = setup
+    gate = approval['volumes'][1]
+    changed = gate['volumeID'].replace('/resourceGroups/test-rg/', '/resourceGroups/foreign-rg/')
+    gate['volumeID'] = changed
+    objects['/api/v1/persistentvolumes/' + gate['pvName']]['spec']['csi']['volumeHandle'] = changed
+    with pytest.raises(m.StorageError):
+        m.verify(pod, approval, objects.__getitem__)

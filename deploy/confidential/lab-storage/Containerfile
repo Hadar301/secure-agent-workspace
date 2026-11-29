@@ -6,6 +6,10 @@ WORKDIR /src/src/csi-wrapper
 RUN go mod download
 COPY deploy/confidential/lab-storage/csi-wrapper-isolation.patch /isolation.patch
 RUN printf '%s  %s\n' 'e9640e5c8bf1b4a356b84e98f1f96f98497c946ae647b0512fdfbd94cd8e2b72' /isolation.patch > /isolation.sha256 && sha256sum -c /isolation.sha256 && cd /src && git apply --check /isolation.patch && git apply /isolation.patch
+COPY deploy/confidential/lab-storage/workspace-binding.patch /workspace-binding.patch
+COPY deploy/confidential/lab-storage/workspace_binding.go /src/src/csi-wrapper/pkg/wrapper/workspace_binding.go
+COPY deploy/confidential/lab-storage/workspace_binding_test.go /src/src/csi-wrapper/pkg/wrapper/workspace_binding_test.go
+RUN printf '%s  %s\n' 'd966e90e9f746f411c2629baa16a48f6715dd5cf01bbca7ae46bc1fc53e7912c' '/workspace-binding.patch' '25fd5d313c047a94d8a1b06519aed2a54a8e457e7671692249919c96997259d3' '/src/src/csi-wrapper/pkg/wrapper/workspace_binding.go' '6df1cb6f5204a10b5f8b9c55ca261c2f426b7addf649a9958e79e64de0ca3d96' '/src/src/csi-wrapper/pkg/wrapper/workspace_binding_test.go' > /workspace-binding.sha256 && sha256sum -c /workspace-binding.sha256 && cd /src && git apply --check /workspace-binding.patch && git apply /workspace-binding.patch
 COPY deploy/confidential/lab-storage/lab_isolation_test.go /src/src/csi-wrapper/pkg/wrapper/lab_isolation_test.go
 COPY deploy/confidential/lab-storage/monitor_scope_test.go /src/src/csi-wrapper/pkg/peerpodvolume/monitor_scope_test.go
 COPY deploy/confidential/lab-storage/marker /src/src/csi-wrapper/cmd/saw-lab-marker
@@ -15,7 +19,7 @@ RUN CGO_ENABLED=0 go test -mod=readonly -timeout=120s ./pkg/wrapper ./pkg/utils 
 ARG TARGETARCH=amd64
 RUN mkdir /out && CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -mod=readonly -trimpath -ldflags='-s -w' -o /out/csi-controller-wrapper ./cmd/csi-controller-wrapper && CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -mod=readonly -trimpath -ldflags='-s -w' -o /out/csi-node-wrapper ./cmd/csi-node-wrapper && CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -mod=readonly -trimpath -ldflags='-s -w' -o /out/csi-podvm-wrapper ./cmd/csi-podvm-wrapper && CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -mod=readonly -trimpath -ldflags='-s -w' -o /out/saw-lab-marker ./cmd/saw-lab-marker && CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -mod=readonly -trimpath -ldflags='-s -w' -o /out/saw-azure-disk-links ./cmd/saw-azure-disk-links
 FROM scratch
-LABEL org.opencontainers.image.source="https://github.com/openshift/cloud-api-adaptor" org.opencontainers.image.revision="1aec1b36f2fa5120376c78d4f53bb299152aa029" saw.redhat.com/lab-storage="scoped-markers-v1" saw.redhat.com/owned-helper-marker="v1" saw.redhat.com/helper-marker-sha256="bd53830caf7f1c6e358c904d39cd24e9d9cac5d313b85e9b9c16c8d1119f1329" saw.redhat.com/source-patch-sha256="e9640e5c8bf1b4a356b84e98f1f96f98497c946ae647b0512fdfbd94cd8e2b72"
+LABEL org.opencontainers.image.source="https://github.com/openshift/cloud-api-adaptor" org.opencontainers.image.revision="1aec1b36f2fa5120376c78d4f53bb299152aa029" saw.redhat.com/lab-storage="scoped-markers-v1" saw.redhat.com/workspace-storage-scope="exact-v1" saw.redhat.com/owned-helper-marker="v1" saw.redhat.com/helper-marker-sha256="bd53830caf7f1c6e358c904d39cd24e9d9cac5d313b85e9b9c16c8d1119f1329" saw.redhat.com/source-patch-sha256="e9640e5c8bf1b4a356b84e98f1f96f98497c946ae647b0512fdfbd94cd8e2b72"
 COPY --from=build /out/ /
 USER 65532:65532
 ENTRYPOINT ["/csi-node-wrapper"]

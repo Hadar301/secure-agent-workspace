@@ -14,6 +14,13 @@
 {{- if and .Values.activate (not .Values.acknowledgeGuestKubeletMarker) }}{{ fail "LabHelperMarkerReviewRequired" }}{{ end -}}
 {{- if and .Values.activate (not .Values.enforceGuards) }}{{ fail "LabAdmissionGuardsRequired" }}{{ end -}}
 {{- if and .Values.activate (not .Values.acknowledgePrivilegedNodeAccess) }}{{ fail "LabHostAccessReviewRequired" }}{{ end -}}
+{{- with .Values.workspaceBinding }}
+{{- if or (ne .transportNamespace $.Release.Namespace) (eq .namespace $.Release.Namespace) (hasPrefix "saw-ppvc-probe-" .namespace) }}{{ fail "WorkspaceTransportBindingRejected" }}{{ end -}}
+{{- range $name := list .namespace .serviceAccount }}{{ if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" $name) }}{{ fail "WorkspaceTransportBindingRejected" }}{{ end }}{{ end -}}
+{{- range $uid := list .namespaceUID .transportNamespaceUID .serviceAccountUID }}{{ if not (regexMatch "^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$" $uid) }}{{ fail "WorkspaceTransportBindingRejected" }}{{ end }}{{ end -}}
+{{- if or (eq .namespaceUID .transportNamespaceUID) (eq .namespaceUID .serviceAccountUID) (eq .transportNamespaceUID .serviceAccountUID) (not (regexMatch "^[a-f0-9]{16}$" .registration)) (not (regexMatch "^[a-f0-9]{64}$" .apiCASHA256)) (not (regexMatch "^https://[a-z0-9.-]+(:[0-9]+)?$" .apiServer)) }}{{ fail "WorkspaceTransportBindingRejected" }}{{ end -}}
+{{- range $claim := .claims }}{{ if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" $claim) }}{{ fail "WorkspaceTransportBindingRejected" }}{{ end }}{{ end -}}
+{{- end -}}
 {{- end -}}
 {{- define "saw-peerpod-csi-lab.driver" -}}{{ .Release.Namespace }}.disk.csi.saw.redhat.com{{- end -}}
 {{- define "saw-peerpod-csi-lab.guestNamespace" -}}saw-ppvc-probe-{{ .Values.registration }}{{- end -}}
