@@ -187,6 +187,7 @@ def bound_setup(setup):
     approval['workspaceBinding'] = binding
     objects['/api/v1/namespaces/saw-alice/serviceaccounts/storage-guest'] = obj(200)
     objects['/api/v1/namespaces/saw-alice/configmaps/kube-root-ca.crt'] = {'data': {'ca.crt': 'public-test-ca'}}
+    pod['metadata'].update(uid=uid(100), annotations={m.TARGET_PATH_ANNOTATION: m.target_paths({'metadata': {'uid': uid(100)}}, approval)})
     pod['spec'].update(serviceAccountName='storage-guest', automountServiceAccountToken=False)
     projection = {'defaultMode': 0o400, 'sources': [
         {'serviceAccountToken': {'audience': 'https://kubernetes.default.svc', 'expirationSeconds': 600, 'path': 'token'}},
@@ -248,3 +249,119 @@ def test_initializer_native_plan_requires_writable_gate(bound_setup):
         m.verify(pod, approval, objects.__getitem__)
     wrapper['args'] = native_arguments(approval)
     assert m.verify(pod, approval, objects.__getitem__) == a.digest(approval)
+
+
+@pytest.mark.parametrize('change', ['missing', 'foreign-pod', 'foreign-volume', 'order', 'wildcard'])
+def test_native_storage_requires_exact_pod_targets(bound_setup, change):
+    pod, approval, objects = bound_setup
+    annotations = pod['metadata']['annotations']
+    key = m.TARGET_PATH_ANNOTATION
+    if change == 'missing': del annotations[key]
+    elif change == 'foreign-pod': annotations[key] = annotations[key].replace(uid(100), uid(999))
+    elif change == 'foreign-volume': annotations[key] += ',/var/lib/kubelet/pods/foreign/volumes/extra/mount'
+    elif change == 'order': annotations[key] = ','.join(reversed(annotations[key].split(',')))
+    else: annotations[key] = annotations[key].replace(uid(100), '*')
+    with pytest.raises(m.StorageError, match='^ConfidentialStorageTargetRejected$'):
+        m.verify(pod, approval, objects.__getitem__)
+
+
+def test_targets_use_whole_mounts_and_have_no_mutating_side_effects(bound_setup):
+    pod, approval, objects = bound_setup
+    original = copy.deepcopy(bound_setup)
+    expected = ','.join('/var/lib/kubelet/pods/' + uid(100)
+        + '/volumes/kubernetes.io~csi/' + v['pvName'] + '/mount' for v in approval['volumes'])
+    assert m.target_paths(pod, approval) == expected
+    assert m.verify(pod, approval, objects.__getitem__) == a.digest(approval)
+    assert bound_setup == original
+
+
+@pytest.fixture
+def reserved_storage(bound_setup):
+    import base64
+    import gzip
+    pod, approval, objects = bound_setup
+    pod.update(apiVersion='v1', kind='Pod')
+    pod['metadata'].update(name='notebook', resourceVersion='1',
+        labels={'openshell.ai/boundary-role': 'workload'},
+        ownerReferences=[{'kind': 'Sandbox', 'apiVersion': 'agents.x-k8s.io/v1beta1',
+                          'name': 'default--notebook', 'uid': uid(300)}])
+    pod['metadata']['annotations'].pop(m.TARGET_PATH_ANNOTATION)
+    pod['metadata']['annotations'][a.ANNOTATION] = base64.b64encode(gzip.compress(b'public-reservation')).decode()
+    pod['spec'].update(runtimeClassName='kata-remote', schedulingGates=[{'name': launch.GATE}])
+    namespace = {'kind': 'Namespace', 'metadata': copy.deepcopy(approval['namespace'])}
+    runtime = {'kind': 'RuntimeClass', 'metadata': {'name': 'kata-remote', 'uid': uid(301)}, 'handler': 'kata-remote'}
+    config = {'schemaVersion': 1, 'namespace': copy.deepcopy(approval['namespace']),
+        'configMap': {'name': 'launch-approvals', 'uid': uid(302)},
+        'registration': approval['workspaceBinding']['registration'], 'slot': 'default--notebook',
+        'approvalUsers': ['admin@example.test']}
+    return pod, namespace, runtime, approval, objects, config
+
+
+def bind_reserved(values):
+    pod, namespace, runtime, approval, objects, config = values
+    return launch.storage_binding_patch(pod, namespace, runtime, 'a' * 64,
+        pod['metadata']['uid'], launch.pod_digest(pod), storage=approval,
+        read=objects.__getitem__, authority=config)
+
+
+def test_storage_binding_uses_actual_uid_and_preserves_all_gates(reserved_storage):
+    pod, namespace, runtime, approval, objects, config = reserved_storage
+    original = copy.deepcopy(reserved_storage)
+    patch, request = bind_reserved(reserved_storage)
+    assert reserved_storage == original
+    assert patch[:3] == [
+        {'op': 'test', 'path': '/metadata/uid', 'value': uid(100)},
+        {'op': 'test', 'path': '/metadata/resourceVersion', 'value': '1'},
+        {'op': 'test', 'path': '/spec/schedulingGates', 'value': [{'name': launch.GATE}]}]
+    assert patch[-1]['path'] == '/metadata/annotations'
+    assert patch[-1]['value'][m.TARGET_PATH_ANNOTATION] == m.target_paths(pod, approval)
+    pod['metadata']['annotations'] = patch[-1]['value']
+    assert launch.capture(pod, namespace, runtime, 'a' * 64, storage=approval,
+                          read=objects.__getitem__, authority=config) == request
+    assert pod['spec']['schedulingGates'] == [{'name': launch.GATE}]
+
+
+@pytest.mark.parametrize('change', ['foreign-target', 'scheduled', 'no-gate', 'authority-missing', 'changed-pv', 'foreign-registration'])
+def test_storage_binding_rejects_changed_or_ungated_inputs(reserved_storage, change):
+    pod, _, _, approval, objects, _ = reserved_storage
+    if change == 'foreign-target': pod['metadata']['annotations'][m.TARGET_PATH_ANNOTATION] = '/private-input'
+    elif change == 'scheduled': pod['spec']['nodeName'] = 'worker'
+    elif change == 'no-gate': pod['spec']['schedulingGates'] = []
+    elif change == 'authority-missing': reserved_storage = (*reserved_storage[:-1], None)
+    elif change == 'foreign-registration': reserved_storage[-1]['registration'] = '0123456789abcdef'
+    else: objects['/api/v1/persistentvolumes/' + approval['volumes'][0]['pvName']]['metadata']['uid'] = uid(999)
+    with pytest.raises(launch.LaunchError) as error:
+        bind_reserved(reserved_storage)
+    assert '/private-input' not in str(error.value)
+
+
+def test_storage_capture_is_blocked_until_targets_are_bound(reserved_storage):
+    pod, namespace, runtime, approval, objects, config = reserved_storage
+    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageTargetRejected$'):
+        launch.capture(pod, namespace, runtime, 'a' * 64, storage=approval,
+                       read=objects.__getitem__, authority=config)
+
+
+def test_create_reservation_defers_targets_until_api_assigns_uid(reserved_storage):
+    pod, namespace, runtime, approval, objects, config = reserved_storage
+    manifest = copy.deepcopy(pod)
+    for key in ['uid', 'resourceVersion']:
+        del manifest['metadata'][key]
+    result = launch.reservation_manifest(manifest, namespace, runtime, 'a' * 64,
+        storage=approval, read=objects.__getitem__, authority=config)
+    assert m.TARGET_PATH_ANNOTATION not in result['metadata']['annotations']
+    assert 'uid' not in result['metadata']
+    assert result['spec']['schedulingGates'] == [{'name': launch.GATE}]
+    manifest['metadata']['annotations'][m.TARGET_PATH_ANNOTATION] = m.target_paths(pod, approval)
+    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageReservationTargetRejected$'):
+        launch.reservation_manifest(manifest, namespace, runtime, 'a' * 64,
+            storage=approval, read=objects.__getitem__, authority=config)
+
+
+def test_binding_rejects_a_stale_pod_snapshot(reserved_storage):
+    pod, namespace, runtime, approval, objects, config = reserved_storage
+    expected = launch.pod_digest(pod)
+    pod['metadata']['labels']['changed'] = 'yes'
+    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageBindingRejected$'):
+        launch.storage_binding_patch(pod, namespace, runtime, 'a' * 64, uid(100), expected,
+            storage=approval, read=objects.__getitem__, authority=config)

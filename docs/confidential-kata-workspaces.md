@@ -1589,8 +1589,9 @@ existing role record. Revocation removes only the selected exact entry.
 
 The component performs no API writes or attestation. A caller must verify the
 administrator's measurement review first. The final release receipt binds the
-resulting object separately. The native parameter policy, command integration
-and new storage enrollment boundary must pass before live use.
+resulting object separately. The disabled native parameter policy and command
+integration have source tests. Live enforcement and the new storage enrollment
+boundary must pass before real use.
 
 Per-instance requests also seal the authority configuration, role, slot and
 registration. The final release path requires a fresh receipt with the exact
@@ -1612,21 +1613,29 @@ provider keys in this file, the review receipt or init-data.
 1. `initialize-authority` initializes only the header of an existing ConfigMap.
    The command verifies its enrolled UID and the actual namespace UID. It does
    not create the ConfigMap, approve a Pod or grant RBAC.
-2. `plan-instance` returns the expected request for generated init-data. Supply
-   the reserved Pod UID and current Pod digest. This command writes nothing.
-3. After the administrator verifies the image, measurements, storage and loaded
+2. For native workspace storage, run `bind-storage` after the API creates the
+   reservation. Supply `--storage-approval`, the actual `--pod-uid` and current
+   `--pod-sha256`. It verifies all three retained volumes, then binds their exact
+   kubelet mount targets to that Pod UID. Server preview and the real patch keep
+   every scheduling gate. A create manifest must not contain target paths. A
+   capture or stage request fails until this binding is complete. No wildcard
+   or foreign target is accepted. This does not approve the full helper shape.
+3. `plan-instance` returns the expected request for generated init-data. Supply
+   the reserved Pod UID and current Pod digest after storage binding. This
+   command writes nothing.
+4. After the administrator verifies the image, measurements, storage and loaded
    Trustee references, prepare the measurement review receipt. Its request is
-   the plan from step 2. Its references contain Trustee, resource policy and
+   the plan from step 3. Its references contain Trustee, resource policy and
    reference values. It does not yet reference the approval ConfigMap.
-4. `approve-instance` requires that receipt and its explicitly approved digest.
+5. `approve-instance` requires that receipt and its explicitly approved digest.
    It verifies the review again after server preview, then publishes only the
    exact Pod entry. The actual Pod remains gated with its reservation init-data.
-5. `stage` requires the measurement review digest and matching public entry.
+6. `stage` requires the measurement review digest and matching public entry.
    It attaches the generated init-data while preserving every scheduling gate.
-6. `capture` returns the staged request and `instanceApproval` reference. Add
+7. `capture` returns the staged request and `instanceApproval` reference. Add
    that reference to a fresh final release receipt. Its data hash includes the
    published entry and the separate measurement review digest.
-7. `release` requires the final receipt and its approved digest. It rechecks the
+8. `release` requires the final receipt and its approved digest. It rechecks the
    namespace UID after reference reads and after server preview. It removes only
    the manual gate with Pod UID and resourceVersion preconditions.
 

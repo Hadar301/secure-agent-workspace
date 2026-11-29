@@ -8,6 +8,9 @@ from . import attestation
 from .core import shared
 
 
+TARGET_PATH_ANNOTATION = "io.confidentialcontainers.org.peerpodvolumes.target_path"
+
+
 class StorageError(ValueError):
     """A safe reason. Never include a CSI request or API response."""
 
@@ -31,6 +34,27 @@ def _identity(read, path, uid):
     if meta.get("deletionTimestamp") or meta["uid"] != uid:
         raise StorageError("ConfidentialStorageIdentityChanged")
     return obj
+
+
+
+def target_paths(pod, approval):
+    """Return exact kubelet targets for the actual Pod and three approved PVs."""
+    try:
+        identity = pod["metadata"]["uid"]
+        if (not isinstance(identity, str) or str(uuid.UUID(identity)) != identity
+                or uuid.UUID(identity).int == 0):
+            raise ValueError()
+        volumes = approval["volumes"]
+        if (not isinstance(volumes, list) or len(volumes) != 3
+                or [v["role"] for v in volumes] != ["work", "gate", "audit"]):
+            raise ValueError()
+        names = [_name(v["pvName"]) for v in volumes]
+        if len(set(names)) != 3:
+            raise ValueError()
+        return ",".join("/var/lib/kubelet/pods/" + identity
+            + "/volumes/kubernetes.io~csi/" + name + "/mount" for name in names)
+    except Exception:
+        raise StorageError("ConfidentialStorageTargetRejected") from None
 
 
 def verify(pod, approval, read):
@@ -133,6 +157,10 @@ def verify(pod, approval, read):
                 or security.get("runAsNonRoot") is not True or security.get("privileged", False) is not False):
             raise ValueError()
         _workspace_binding(pod, approval, read)
+        annotations = pod["metadata"].get("annotations", {})
+        if "workspaceBinding" in approval or TARGET_PATH_ANNOTATION in annotations:
+            if annotations.get(TARGET_PATH_ANNOTATION) != target_paths(pod, approval):
+                raise StorageError("ConfidentialStorageTargetRejected")
         paths = shared.tool_gate_paths(whole_volume=True)
         destinations = ({"work": "/work", "gate": "/gate", "audit": "/audit"} if app_name == "initializer"
                         else {"work": "/sandbox/workspace", "gate": paths["trustedMount"], "audit": paths["auditMount"]})

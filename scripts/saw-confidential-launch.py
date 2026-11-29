@@ -15,7 +15,7 @@ from saw_kubernetes import attestation, launch_approval as launch, launch_author
 
 
 OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
-              "plan-instance", "approve-instance", "revoke-instance"]
+              "plan-instance", "approve-instance", "revoke-instance", "bind-storage"]
 
 
 def unique(pairs):
@@ -61,7 +61,7 @@ def execute(args, client):
         raise launch.LaunchError("ConfidentialLaunchNameRejected")
     storage = load(args.storage_approval) if args.storage_approval else None
     config = authority.configuration(load(args.authority)) if args.authority else None
-    if args.operation in {"initialize-authority", "plan-instance", "approve-instance", "revoke-instance"} and config is None:
+    if args.operation in {"initialize-authority", "plan-instance", "approve-instance", "revoke-instance", "bind-storage"} and config is None:
         raise launch.LaunchError("ConfidentialLaunchAuthorityRequired")
     if config is not None and config["namespace"]["name"] != args.namespace:
         raise launch.LaunchError("ConfidentialLaunchAuthorityChanged")
@@ -195,6 +195,21 @@ def execute(args, client):
                 "uid": config["configMap"]["uid"], "sha256": attestation.digest(obj["data"]), "reviewSHA256": review_sha}}
     arguments = ["patch", "pod", args.pod, "-n", args.namespace,
                  "--type=json", "--patch-file=/dev/stdin", "-o", "json"]
+    if args.operation == "bind-storage":
+        expected = None
+        for preview in (True, False):
+            actor_checked()
+            current = observed()
+            patch, request = launch.storage_binding_patch(*current, args.boundary_sha256,
+                args.pod_uid, args.pod_sha256, storage=storage, read=read, authority=config)
+            if expected is not None and request != expected:
+                raise launch.LaunchError("ConfidentialLaunchInputsChanged")
+            expected = request
+            namespace_checked()
+            result = command(arguments + (["--dry-run=server"] if preview else []), json.dumps(patch))
+            if captured((result, current[1], current[2])) != request:
+                raise launch.LaunchError("ConfidentialStorageBindingUnconfirmed")
+        return {"reason": "ConfidentialStorageTargetsBound", "request": expected}
     if args.operation == "stage":
         if config is not None and not args.measurement_review_sha256:
             raise launch.LaunchError("ConfidentialInstanceReviewRequired")

@@ -95,7 +95,11 @@ def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, rea
         if authority is not None:
             from . import launch_authority
             try:
-                result["instance"] = launch_authority.review_identity(pod, result["namespace"], authority)
+                config = launch_authority.configuration(authority)
+                if (storage is not None and "workspaceBinding" in storage
+                        and storage["workspaceBinding"]["registration"] != config["registration"]):
+                    raise LaunchError("ConfidentialStorageBindingRejected")
+                result["instance"] = launch_authority.review_identity(pod, result["namespace"], config)
             except launch_authority.AuthorityError as error:
                 raise LaunchError(str(error)) from None
         return result
@@ -235,6 +239,38 @@ def stage_patch(pod, namespace, runtime_class, boundary_sha256, encoded,
         raise LaunchError("ConfidentialLaunchStageRejected") from None
 
 
+
+def storage_binding_patch(pod, namespace, runtime_class, boundary_sha256,
+                          expected_pod_uid, expected_pod_sha256, *, storage, read, authority):
+    """Bind actual Pod UID targets while keeping every scheduling gate."""
+    try:
+        if (authority is None or not isinstance(storage, dict) or "workspaceBinding" not in storage
+                or pod["metadata"]["uid"] != _uid(expected_pod_uid)
+                or pod_digest(pod) != _sha(expected_pod_sha256)):
+            raise LaunchError("ConfidentialStorageBindingRejected")
+        target = storage_approval.target_paths(pod, storage)
+        annotations = pod["metadata"].get("annotations", {})
+        key = storage_approval.TARGET_PATH_ANNOTATION
+        if key in annotations and annotations[key] != target:
+            raise LaunchError("ConfidentialStorageTargetRejected")
+        candidate = copy.deepcopy(pod)
+        updated = candidate["metadata"].setdefault("annotations", {})
+        updated[key] = target
+        request = capture(candidate, namespace, runtime_class, boundary_sha256,
+                          storage=storage, read=read, authority=authority)
+        patch = [{"op": "test", "path": "/metadata/uid", "value": expected_pod_uid},
+                 {"op": "test", "path": "/metadata/resourceVersion", "value": pod["metadata"]["resourceVersion"]},
+                 {"op": "test", "path": "/spec/schedulingGates", "value": pod["spec"]["schedulingGates"]},
+                 {"op": "add", "path": "/metadata/annotations", "value": updated}]
+        return patch, request
+    except LaunchError:
+        raise
+    except storage_approval.StorageError as error:
+        raise LaunchError(str(error)) from None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise LaunchError("ConfidentialStorageBindingRejected") from None
+
+
 def reservation_manifest(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None, authority=None):
     """Validate an administrator-rendered create manifest before reservation."""
     try:
@@ -249,6 +285,13 @@ def reservation_manifest(pod, namespace, runtime_class, boundary_sha256, *, stor
         probe["metadata"].update(uid="00000000-0000-4000-8000-000000000000", resourceVersion="preview")
         probe["metadata"].setdefault("annotations", {})[attestation.ANNOTATION] = base64.b64encode(
             gzip.compress(b"unscheduled-reservation", mtime=0)).decode()
+        if storage is not None and "workspaceBinding" in storage:
+            key = storage_approval.TARGET_PATH_ANNOTATION
+            if key in meta.get("annotations", {}):
+                raise LaunchError("ConfidentialStorageReservationTargetRejected")
+            # The API has not assigned a UID. Only this validation copy uses a
+            # synthetic target. The real reservation has none and stays gated.
+            probe["metadata"]["annotations"][key] = storage_approval.target_paths(probe, storage)
         capture(probe, namespace, runtime_class, boundary_sha256, storage=storage, read=read, authority=authority)
         return result
     except LaunchError:

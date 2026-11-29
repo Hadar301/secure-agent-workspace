@@ -299,3 +299,10 @@ def test_namespace_change_during_authority_read_prevents_staging(setup):
         cli.execute(s.planned_args('stage', '--measurement-review-sha256', sha), s.client)
     assert len(s.client.actual) == count
     assert {'name': cli.launch.GATE} in s.objects[s.pod]['spec']['schedulingGates']
+
+
+def test_storage_binding_cannot_run_without_storage_snapshot(setup):
+    s = setup
+    with pytest.raises(cli.launch.LaunchError, match='^ConfidentialStorageBindingRejected$'):
+        cli.execute(s.planned_args('bind-storage'), s.client)
+    assert s.client.actual == []
