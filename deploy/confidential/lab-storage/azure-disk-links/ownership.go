@@ -23,7 +23,11 @@ var ownershipRejected = errors.New("GuestOwnershipRejected")
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var labelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,251}$`)
 
-type ownershipConfig struct{ Registration, PodUID, PVName, VolumeID, Driver string }
+type ownershipConfig struct {
+	Registration, PodUID, PVName, VolumeID, Driver string
+	Volumes                                        []ownershipVolume
+	Prepared                                       []preparedVolume
+}
 type ownershipRequest struct {
 	Version     int    `json:"version"`
 	PodUID      string `json:"podUID"`
@@ -51,6 +55,9 @@ type ownershipFS interface {
 }
 
 func (c ownershipConfig) valid() bool {
+	if len(c.Volumes) > 0 {
+		return c.validThree()
+	}
 	if !regexp.MustCompile(`^[a-f0-9]{16}$`).MatchString(c.Registration) || !uuidPattern.MatchString(c.PodUID) ||
 		!labelPattern.MatchString(c.PVName) || strings.Contains(c.PVName, "..") ||
 		c.Driver != "saw-ppvc-"+c.Registration+".disk.csi.saw.redhat.com" {
@@ -63,6 +70,9 @@ func (c ownershipConfig) valid() bool {
 		p[5] == "providers" && p[6] == "Microsoft.Compute" && p[7] == "disks" && p[8] == c.PVName
 }
 func (c ownershipConfig) accepts(r ownershipRequest) bool {
+	if len(c.Volumes) > 0 {
+		return c.acceptsThree(r)
+	}
 	prefix := "/var/lib/kubelet/plugins/kubernetes.io/csi/" + c.Driver + "/"
 	if !c.valid() || r.Version != 1 || r.PodUID != c.PodUID || r.VolumeID != c.VolumeID || !strings.HasPrefix(r.StagingPath, prefix) {
 		return false
@@ -72,6 +82,7 @@ func (c ownershipConfig) accepts(r ownershipRequest) bool {
 }
 func parseOwnership(args []string) (ownershipConfig, error) {
 	var c ownershipConfig
+	var volumes string
 	f := flag.NewFlagSet("ownership", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.StringVar(&c.Registration, "registration", "", "")
@@ -79,7 +90,18 @@ func parseOwnership(args []string) (ownershipConfig, error) {
 	f.StringVar(&c.PVName, "pv-name", "", "")
 	f.StringVar(&c.VolumeID, "volume-id", "", "")
 	f.StringVar(&c.Driver, "driver", "", "")
-	if f.Parse(args) != nil || f.NArg() != 0 || !c.valid() {
+	f.StringVar(&volumes, "volume-plan-json", "", "")
+	if f.Parse(args) != nil || f.NArg() != 0 {
+		return c, ownershipRejected
+	}
+	if volumes != "" {
+		var err error
+		c.Volumes, err = parseOwnershipVolumes([]byte(volumes))
+		if err != nil {
+			return c, ownershipRejected
+		}
+	}
+	if !c.valid() {
 		return c, ownershipRejected
 	}
 	return c, nil
@@ -231,7 +253,7 @@ func startupReason(err error) string {
 	}
 	reason := err.Error()
 	switch reason {
-	case "GuestOwnershipSocketRejected", "GuestOwnershipSocketUnavailable", "GuestOwnershipBackendUnavailable", "GuestOwnershipServiceStopped", "GuestOwnershipSocketDirectoryRejected", "GuestOwnershipTimeout", "GuestOwnershipRejected":
+	case "GuestVolumePlanRejected", "GuestVolumePlanTimeout", "GuestVolumeDeviceSetRejected", "GuestVolumeDeviceTimeout", "GuestOwnershipSocketRejected", "GuestOwnershipSocketUnavailable", "GuestOwnershipBackendUnavailable", "GuestOwnershipServiceStopped", "GuestOwnershipSocketDirectoryRejected", "GuestOwnershipTimeout", "GuestOwnershipRejected":
 		return reason
 	case "LabAzureDiskIdentityRejected":
 		return "GuestOwnershipDeviceIdentityRejected"
@@ -275,6 +297,16 @@ func serveOwnership(args []string) error {
 	}
 	if os.Geteuid() != 0 || !labelPattern.MatchString(os.Getenv("KUBE_NODE_NAME")) {
 		return ownershipRejected
+	}
+	if len(c.Volumes) > 0 {
+		var e error
+		c.Prepared, e = waitPreparedVolumes(c, "/csi/volume-plan.json", 90*time.Second)
+		if e != nil {
+			return e
+		}
+		if e = prepareVolumeDevices(c); e != nil {
+			return e
+		}
 	}
 	d, err := os.Lstat("/csi")
 	if err != nil || !ownershipDirectory(d) {

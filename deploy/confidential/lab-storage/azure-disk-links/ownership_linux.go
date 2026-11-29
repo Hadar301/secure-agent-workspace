@@ -53,14 +53,24 @@ func (linuxOwnershipFS) Open(c ownershipConfig, r ownershipRequest) (ownershipRo
 		stat.Ino != 2 || stat.Mode&syscall.S_IFMT != syscall.S_IFDIR || fs.Type != 0xEF53 || fs.Flags&1 != 0 {
 		return reject()
 	}
-	if verifyDiskMount("/sys", "/proc/self/mountinfo", r.StagingPath) != nil {
+	expected, lun := []int{0}, 0
+	if len(c.Volumes) > 0 {
+		selected, ok := c.preparedFor(r.VolumeID)
+		if !ok {
+			return reject()
+		}
+		lun = selected.LUN
+		expected = nil
+		for _, v := range c.Prepared {
+			expected = append(expected, v.LUN)
+		}
+	}
+	link, e := verifyDiskMountAt("/sys", "/proc/self/mountinfo", r.StagingPath, expected, lun, false)
+	if e != nil {
 		return reject()
 	}
-	links, e := scan("/sys", "/dev", func(string) bool { return true })
-	if e != nil || len(links) != 1 || links[0].lun != 0 {
-		return reject()
-	}
-	raw, e := os.ReadFile(filepath.Join("/sys/class/block", links[0].name, "dev"))
+
+	raw, e := os.ReadFile(filepath.Join("/sys/class/block", link.name, "dev"))
 	if e != nil {
 		return reject()
 	}

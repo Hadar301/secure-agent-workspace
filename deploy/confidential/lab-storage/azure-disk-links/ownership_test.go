@@ -16,9 +16,9 @@ import (
 )
 
 func ownershipFixture() (ownershipConfig, ownershipRequest) {
-	c := ownershipConfig{"0123456789abcdef", "01234567-89ab-4cde-8fab-0123456789ab", "pvc-test",
-		"/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/lab-rg/providers/Microsoft.Compute/disks/pvc-test",
-		"saw-ppvc-0123456789abcdef.disk.csi.saw.redhat.com"}
+	c := ownershipConfig{Registration: "0123456789abcdef", PodUID: "01234567-89ab-4cde-8fab-0123456789ab", PVName: "pvc-test",
+		VolumeID: "/subscriptions/11111111-1111-4111-8111-111111111111/resourceGroups/lab-rg/providers/Microsoft.Compute/disks/pvc-test",
+		Driver:   "saw-ppvc-0123456789abcdef.disk.csi.saw.redhat.com"}
 	return c, ownershipRequest{1, c.PodUID, c.VolumeID, "/var/lib/kubelet/plugins/kubernetes.io/csi/" + c.Driver + "/" + strings.Repeat("a", 64) + "/globalmount"}
 }
 

@@ -34,7 +34,7 @@ guestDiskLinks:
   status: experimental-unqualified
   controller: f8b3781b-1e82-4818-a1c3-63d806ec15bb
   discoveryTimeoutSeconds: 90
-  sourceSHA256: 58b59b704e7101bf8c4d1bfce1e7dd8bfddba6e1e700b7263a5ec64c811eea88
+  sourceSHA256: e7f2dc2bd776f8277478e47baf3a8e4fe23efdc9b97b37bc25becc2f2b181683
   testsSHA256: cbcbb557e89acb4ef4d943c31a66693a0314c83152221172d1819f71cee6b950
 guestOwnership:
   status: approved-isolated-lab-only
@@ -48,8 +48,12 @@ guestOwnership:
   requestTimeoutSeconds: 3
   operationTimeoutSeconds: 2
   sourcesSHA256:
-    ownership.go: 22bf0aad25b200b705884903d135d2d4f03b276bb61dc4be6f738df811ba4eba
-    ownership_linux.go: 92c76fd3f4ceab71706c9e2581036d545aa6dbf238ed2611f8d23b5e149874bd
+    ownership.go: 6d848e1e5f5d1d52e57278d15e7cd4cb25b0db785401dd8a6b95060f338781b4
+    ownership_exercise.go: 571391ff219610bdcd5305735158d23a59dd06a2b883afc9fd110e412af7ed17
+    ownership_exercise_test.go: dcb7aa5f2ab9b171cf57e83ab2592068e02063dce16e0ace614013554709efc0
+    ownership_linux.go: 3391bb45368ae350abd6e4069cf3b129f641cb5edda1ea6c46be249f573cc7fa
     ownership_linux_test.go: f4f63ffaadc93dc58922537a5eae95ef5c46dd078d8d4e31005e09102b7ae5fa
     ownership_other.go: af5c0920c4144ee63b4ab0c7b85b8ee633d90a6f2d89df8e6105863076be3573
-    ownership_test.go: 31453376de32389d1809d3315934b785a042762984f53f84a276e117b873c580
+    ownership_test.go: 9a9e9457174cf1d54304cc21f7194a98109ecba50faa0cd530984fecf5163eeb
+    ownership_volumes.go: eda2bc652ab3ddc1fb31d23cc5fcddcb5aa45ad8bee9a155c2136c3325f562b3
+    ownership_volumes_test.go: 04849f72d5d0bd801626a70a1033a892eba5807e97587dcac70308bb95aa95d3

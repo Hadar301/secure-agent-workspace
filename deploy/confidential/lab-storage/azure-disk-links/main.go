@@ -206,21 +206,49 @@ func verifyWorkMount(sys, mountInfo string) error {
 }
 
 func verifyDiskMount(sys, mountInfo, target string) error {
-	links, err := scan(sys, "/dev", func(string) bool { return true })
-	if err != nil || len(links) != 1 || links[0].lun != 0 {
-		return errors.New("LabGuestWorkMountRejected")
+	_, e := verifyDiskMountAt(sys, mountInfo, target, []int{0}, 0, false)
+	return e
+}
+
+// Match an exact whole-volume mount and mode to its verified controller/LUN.
+func verifyDiskMountAt(sys, mountInfo, target string, expected []int, lun int, readOnly bool) (diskLink, error) {
+	reject := func() (diskLink, error) { return diskLink{}, errors.New("LabGuestWorkMountRejected") }
+	links, e := scan(sys, "/dev", func(string) bool { return true })
+	if e != nil || len(links) != len(expected) {
+		return reject()
 	}
-	raw, err := os.ReadFile(filepath.Join(sys, "class/block", links[0].name, "dev"))
-	if err != nil {
-		return errors.New("LabGuestWorkMountRejected")
+	allowed := map[int]bool{}
+	for _, n := range expected {
+		if n < 0 || n > 63 || allowed[n] {
+			return reject()
+		}
+		allowed[n] = true
+	}
+	selected := diskLink{}
+	found := false
+	for _, link := range links {
+		if !allowed[link.lun] {
+			return reject()
+		}
+		if link.lun == lun {
+			selected = link
+			found = true
+		}
+	}
+	if !found {
+		return reject()
+	}
+	raw, e := os.ReadFile(filepath.Join(sys, "class/block", selected.name, "dev"))
+	if e != nil {
+		return reject()
 	}
 	device := strings.TrimSpace(string(raw))
 	if !regexp.MustCompile(`^[0-9]{1,5}:[0-9]{1,10}$`).MatchString(device) {
-		return errors.New("LabGuestWorkMountRejected")
+		return reject()
 	}
-	raw, err = os.ReadFile(mountInfo)
-	if err != nil || len(raw) > 1024*1024 {
-		return errors.New("LabGuestWorkMountRejected")
+	raw, e = os.ReadFile(mountInfo)
+	if e != nil || len(raw) > 1024*1024 {
+		return reject()
 	}
 	matches := 0
 	for _, line := range strings.Split(string(raw), "\n") {
@@ -234,29 +262,34 @@ func verifyDiskMount(sys, mountInfo, target string) error {
 			continue
 		}
 		if fields[2] != device || fields[3] != "/" || len(fs) < 1 || fs[0] != "ext4" {
-			return errors.New("LabGuestWorkMountRejected")
+			return reject()
 		}
-		rw := false
+		ro, rw := false, false
 		for _, option := range strings.Split(fields[5], ",") {
 			if option == "rw" {
 				rw = true
 			}
+			if option == "ro" {
+				ro = true
+			}
 		}
-		if !rw {
-			return errors.New("LabGuestWorkMountRejected")
+		if ro == rw || ro != readOnly {
+			return reject()
 		}
 		matches++
 	}
 	if matches != 1 {
-		return errors.New("LabGuestWorkMountRejected")
+		return reject()
 	}
-	return nil
+	return selected, nil
 }
 
 func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == "--serve-ownership" {
 		err = serveOwnership(os.Args[2:])
+	} else if len(os.Args) == 3 && os.Args[1] == "--exercise-volumes" {
+		err = exerciseGuestVolumes(os.Args[2])
 	} else if len(os.Args) == 2 && os.Args[1] == "--verify-work-mount" {
 		err = verifyWorkMount("/sys", "/proc/self/mountinfo")
 	} else if len(os.Args) == 1 {
