@@ -303,3 +303,17 @@ This addition changes the signed helper payload and measured startup command.
 It does not add guest mounts, capabilities, API permissions or host changes.
 A fresh image signature, measured policy, reference values and public-data
 canary are required. This does not qualify real credential use.
+
+## Bounded guest stage and publish
+
+Both guest operations share one retry loop and one per-volume concurrency guard.
+Each operation ends within 90 seconds, plus a bounded status update. Only backend
+unavailability and device discovery failures receive transient retries. The guest
+copies the actual controller publish context into both CSI requests.
+
+Status updates read the latest resource version. They check the original Pod,
+volume, VM, staging path, target path and expected protocol state. A late result
+cannot overwrite another registration or a later operation. Publish failures use
+`nodePublishVolumeFailed` with finite reasons such as `GuestPublishTimeout`,
+`GuestPublishPermissionDenied` and `GuestMountFailed`. Backend text stays excluded.
+These status checks do not prove a successful non-root write or persistence.

@@ -184,8 +184,20 @@ type labStageBackend struct {
 }
 
 func (b *labStageBackend) NodeStageVolume(ctx context.Context, request *csi.NodeStageVolumeRequest) (*csi.NodeStageVolumeResponse, error) {
-	if request.PublishContext["LUN"] != "0" {
-		return nil, status.Error(codes.InvalidArgument, "bad test LUN")
+	if err := b.operate(ctx, request.PublishContext); err != nil {
+		return nil, err
+	}
+	return &csi.NodeStageVolumeResponse{}, nil
+}
+func (b *labStageBackend) NodePublishVolume(ctx context.Context, request *csi.NodePublishVolumeRequest) (*csi.NodePublishVolumeResponse, error) {
+	if err := b.operate(ctx, request.PublishContext); err != nil {
+		return nil, err
+	}
+	return &csi.NodePublishVolumeResponse{}, nil
+}
+func (b *labStageBackend) operate(ctx context.Context, publishContext map[string]string) error {
+	if publishContext["LUN"] != "0" {
+		return status.Error(codes.InvalidArgument, "bad test LUN")
 	}
 	b.mu.Lock()
 	b.attempts++
@@ -203,19 +215,17 @@ func (b *labStageBackend) NodeStageVolume(ctx context.Context, request *csi.Node
 	}
 	if b.block {
 		<-ctx.Done()
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
-	if failure != nil {
-		return nil, failure
-	}
-	return &csi.NodeStageVolumeResponse{}, nil
+	return failure
 }
-func TestLabGuestStageStatusIsBoundedAndSafe(t *testing.T) {
+func TestLabGuestVolumeStatusIsBoundedAndSafe(t *testing.T) {
 	cases := []struct {
-		name, reason                               string
-		failure                                    error
-		block, missingBackend, foreign, concurrent bool
-		failFor                                    int
+		name, reason                                         string
+		failure                                              error
+		block, missingBackend, foreign, concurrent           bool
+		malformed, credentials, changedStaging, changedState bool
+		failFor                                              int
 	}{
 		{name: "success"},
 		{name: "delayed-device", failFor: 2, failure: status.Error(codes.Internal, "failed to find disk: do-not-expose")},
@@ -227,121 +237,166 @@ func TestLabGuestStageStatusIsBoundedAndSafe(t *testing.T) {
 		{name: "timeout", reason: "GuestStageTimeout", block: true},
 		{name: "missing-backend", reason: "GuestBackendUnavailable", missingBackend: true},
 		{name: "foreign-replacement", foreign: true},
+		{name: "changed-staging-path", changedStaging: true},
+		{name: "changed-state", changedState: true},
+		{name: "malformed-request", malformed: true, reason: "GuestStageRequestRejected"},
+		{name: "credential-request", credentials: true, reason: "GuestStageRequestRejected"},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			original := api.PeerpodVolume{ObjectMeta: metav1.ObjectMeta{Name: "lab-volume", Namespace: "lab", ResourceVersion: "1"}}
-			original.Spec.PodUID = "01234567-89ab-4cde-8f01-23456789abcd"
-			original.Spec.VolumeID = "lab-volume"
-			original.Spec.VMID = "lab-vm"
-			original.Spec.TargetPath = "/var/lib/kubelet/pods/" + original.Spec.PodUID + "/volumes/kubernetes.io~csi/lab-volume/mount"
-			original.Status.State = api.ControllerPublishVolumeApplied
-			var encoded bytes.Buffer
-			if err := (&jsonpb.Marshaler{}).Marshal(&encoded, &csi.NodeStageVolumeRequest{VolumeId: "lab-volume"}); err != nil {
-				t.Fatal(err)
+	for _, stage := range []bool{true, false} {
+		for _, tc := range cases {
+			operation := "stage"
+			if !stage {
+				operation = "publish"
 			}
-			original.Spec.WrapperNodeStageVolumeReq = encoded.String()
-			original.Spec.WrapperControllerPublishVolumeRes = `{"publishContext":{"LUN":"0"}}`
-			reports := make(chan api.PeerpodVolume, 1)
-			apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				latest := original.DeepCopy()
-				latest.ResourceVersion = "17"
-				if tc.foreign {
-					latest.Spec.PodUID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+			t.Run(operation+"/"+tc.name, func(t *testing.T) {
+				original := api.PeerpodVolume{ObjectMeta: metav1.ObjectMeta{Name: "lab-volume", Namespace: "lab", ResourceVersion: "1"}}
+				original.Spec.PodUID = "01234567-89ab-4cde-8f01-23456789abcd"
+				original.Spec.VolumeID = "lab-volume"
+				original.Spec.VMID = "lab-vm"
+				original.Spec.TargetPath = "/var/lib/kubelet/pods/" + original.Spec.PodUID + "/volumes/kubernetes.io~csi/lab-volume/mount"
+				original.Status.State = api.ControllerPublishVolumeApplied
+				if !stage {
+					original.Status.State = api.NodeStageVolumeApplied
 				}
-				if r.Method == http.MethodGet {
-					json.NewEncoder(w).Encode(latest)
-					return
+				var encoded bytes.Buffer
+				if err := (&jsonpb.Marshaler{}).Marshal(&encoded, &csi.NodeStageVolumeRequest{VolumeId: "lab-volume"}); err != nil {
+					t.Fatal(err)
 				}
-				if r.Method != http.MethodPut || !strings.HasSuffix(r.URL.Path, "/status") {
-					t.Error("unexpected status mutation")
-					w.WriteHeader(500)
-					return
+				original.Spec.WrapperNodeStageVolumeReq = encoded.String()
+				original.Spec.WrapperNodePublishVolumeReq = encoded.String()
+				original.Spec.StagingTargetPath = "/var/lib/kubelet/plugins/test/globalmount"
+				if tc.malformed {
+					original.Spec.WrapperNodeStageVolumeReq = "not-json"
+					original.Spec.WrapperNodePublishVolumeReq = "not-json"
 				}
-				var report api.PeerpodVolume
-				if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
-					t.Error(err)
-					w.WriteHeader(500)
-					return
+				if tc.credentials {
+					secretRequest := `{"volumeId":"lab-volume","secrets":{"test":"do-not-expose"}}`
+					original.Spec.WrapperNodeStageVolumeReq = secretRequest
+					original.Spec.WrapperNodePublishVolumeReq = secretRequest
 				}
-				if report.ResourceVersion != "17" {
-					t.Error("status used a stale version")
-				}
-				reports <- report
-				json.NewEncoder(w).Encode(report)
-			}))
-			defer apiServer.Close()
-			client, err := peerclient.NewForConfig(&rest.Config{Host: apiServer.URL})
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(t.TempDir(), "backend.sock")
-			backend := &labStageBackend{failure: tc.failure, block: tc.block, failFor: tc.failFor, started: make(chan struct{}, 1)}
-			if !tc.missingBackend {
-				listener, err := net.Listen("unix", path)
+				original.Spec.WrapperControllerPublishVolumeRes = `{"publishContext":{"LUN":"0"}}`
+				reports := make(chan api.PeerpodVolume, 1)
+				apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					latest := original.DeepCopy()
+					latest.ResourceVersion = "17"
+					if tc.changedStaging {
+						latest.Spec.StagingTargetPath = "/foreign/globalmount"
+					}
+					if tc.changedState {
+						latest.Status.State = api.NodeUnpublishVolumeCached
+					}
+					if tc.foreign {
+						latest.Spec.PodUID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+					}
+					if r.Method == http.MethodGet {
+						json.NewEncoder(w).Encode(latest)
+						return
+					}
+					if r.Method != http.MethodPut || !strings.HasSuffix(r.URL.Path, "/status") {
+						t.Error("unexpected status mutation")
+						w.WriteHeader(500)
+						return
+					}
+					var report api.PeerpodVolume
+					if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+						t.Error(err)
+						w.WriteHeader(500)
+						return
+					}
+					if report.ResourceVersion != "17" {
+						t.Error("status used a stale version")
+					}
+					reports <- report
+					json.NewEncoder(w).Encode(report)
+				}))
+				defer apiServer.Close()
+				client, err := peerclient.NewForConfig(&rest.Config{Host: apiServer.URL})
 				if err != nil {
 					t.Fatal(err)
 				}
-				server := grpc.NewServer()
-				csi.RegisterNodeServer(server, backend)
-				go server.Serve(listener)
-				defer server.Stop()
-			}
-			service := NewPodVMNodeService(path, "lab", client)
-			service.operationTimeout = 200 * time.Millisecond
-			service.retryDelay = time.Millisecond
-			started := time.Now()
-			if tc.concurrent {
-				done := make(chan struct{})
-				go func() { service.ReproduceNodeStageVolume(&original); close(done) }()
+				path := filepath.Join(t.TempDir(), "backend.sock")
+				backend := &labStageBackend{failure: tc.failure, block: tc.block, failFor: tc.failFor, started: make(chan struct{}, 1)}
+				if !tc.missingBackend {
+					listener, err := net.Listen("unix", path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					server := grpc.NewServer()
+					csi.RegisterNodeServer(server, backend)
+					go server.Serve(listener)
+					defer server.Stop()
+				}
+				service := NewPodVMNodeService(path, "lab", client)
+				service.operationTimeout = 200 * time.Millisecond
+				service.retryDelay = time.Millisecond
+				reproduce := service.ReproduceNodeStageVolume
+				if !stage {
+					reproduce = service.ReproduceNodePublishVolume
+				}
+				started := time.Now()
+				if tc.concurrent {
+					done := make(chan struct{})
+					go func() { reproduce(&original); close(done) }()
+					select {
+					case <-backend.started:
+					case <-time.After(time.Second):
+						t.Fatal("stage backend did not start")
+					}
+					reproduce(&original)
+					<-done
+				} else {
+					reproduce(&original)
+				}
+				backend.mu.Lock()
+				attempts := backend.attempts
+				backend.mu.Unlock()
+				if tc.name == "delayed-device" && attempts != 3 {
+					t.Fatal("transient device was not retried to readiness")
+				}
+				if tc.concurrent && attempts != 1 {
+					t.Fatal("concurrent stage reached the backend twice")
+				}
+				if (tc.malformed || tc.credentials) && attempts != 0 {
+					t.Fatal("unsafe request reached backend")
+				}
+				if tc.name == "generic" && attempts != 1 {
+					t.Fatal("non-transient failure was retried")
+				}
+				if time.Since(started) > 2*time.Second {
+					t.Fatal("guest stage did not stop at its bound")
+				}
 				select {
-				case <-backend.started:
-				case <-time.After(time.Second):
-					t.Fatal("stage backend did not start")
+				case report := <-reports:
+					if tc.foreign || tc.changedStaging || tc.changedState {
+						t.Fatal("status changed a replacement registration or later operation")
+					}
+					expected := api.NodeStageVolumeApplied
+					reason := tc.reason
+					if !stage {
+						expected = api.NodePublishVolumeApplied
+						reason = strings.ReplaceAll(reason, "GuestStage", "GuestPublish")
+					}
+					if reason != "" {
+						expected = "nodeStageVolumeFailed"
+						if !stage {
+							expected = "nodePublishVolumeFailed"
+						}
+					}
+					if report.Status.State != expected || report.Status.Reason != reason {
+						t.Fatal("wrong safe stage result")
+					}
+					value, _ := json.Marshal(report.Status)
+					if strings.Contains(string(value), "do-not-expose") {
+						t.Fatal("backend input leaked into status")
+					}
+				default:
+					if !tc.foreign && !tc.changedStaging && !tc.changedState {
+						t.Fatal("guest operation produced no status")
+					}
 				}
-				service.ReproduceNodeStageVolume(&original)
-				<-done
-			} else {
-				service.ReproduceNodeStageVolume(&original)
-			}
-			backend.mu.Lock()
-			attempts := backend.attempts
-			backend.mu.Unlock()
-			if tc.name == "delayed-device" && attempts != 3 {
-				t.Fatal("transient device was not retried to readiness")
-			}
-			if tc.concurrent && attempts != 1 {
-				t.Fatal("concurrent stage reached the backend twice")
-			}
-			if tc.name == "generic" && attempts != 1 {
-				t.Fatal("non-transient failure was retried")
-			}
-			if time.Since(started) > 2*time.Second {
-				t.Fatal("guest stage did not stop at its bound")
-			}
-			select {
-			case report := <-reports:
-				if tc.foreign {
-					t.Fatal("status changed a replacement registration")
-				}
-				expected := api.NodeStageVolumeApplied
-				if tc.reason != "" {
-					expected = "nodeStageVolumeFailed"
-				}
-				if report.Status.State != expected || report.Status.Reason != tc.reason {
-					t.Fatal("wrong safe stage result")
-				}
-				value, _ := json.Marshal(report.Status)
-				if strings.Contains(string(value), "do-not-expose") {
-					t.Fatal("backend input leaked into status")
-				}
-			default:
-				if !tc.foreign {
-					t.Fatal("guest stage produced no status")
-				}
-			}
-		})
+			})
+		}
 	}
 }
 

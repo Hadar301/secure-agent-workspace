@@ -4,11 +4,11 @@ wrapper:
   repository: https://github.com/openshift/cloud-api-adaptor
   revision: 1aec1b36f2fa5120376c78d4f53bb299152aa029
   builder: docker.io/library/golang@sha256:3965b9511a9bed199f0b4eb146f99c31971a5c0adb3240d9f25e233cbd9e01c8
-  patchSHA256: f76cb816fbfbb62a3b271cf461bf6626e52e41826dbda26fb3ec4b1fcac2b6ff
-  testsSHA256: 73a77086b0f80812f60151ebc734ce7098c3b3c2c2865feee0e3c56192da688e
+  patchSHA256: a27c3990f54e464bced2e78440955573898f9f5f9c5bc21af4d8bf2e467e100b
+  testsSHA256: cbaa4b2f283e27b42ac4dbf05bd7df0a868779de12dd2b646e48526f6af86e72
   monitorTestsSHA256: 5b9131bc54a82afe108146415996c361cbb4d7b438de7580126e85b4e8e5ceb5
   crdSHA256: 6bf6be73ea819d5c5c910537d2fe9dd3b289f43c0117051c62b961c2a9c7cfeb
-  containerfileSHA256: 1374e97991744f0fa87173190ca9d5b7badba30227eef234e0e2a40e6856be77
+  containerfileSHA256: ee0502818bfa54c5438a4804bedcd0dfc5fe2dc75929055b404129fa4c7ad194
 qualified:
   wrapperImage: null
   guestVolumeTransport: false

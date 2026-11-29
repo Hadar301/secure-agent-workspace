@@ -388,7 +388,7 @@ index 40f2496..04a1666 100644
  			glog.Errorf("Error happens while Update PeerpodVolume status to NodeUnstageVolumeCached, err: %v", err.Error())
  			return
 diff --git a/src/csi-wrapper/pkg/wrapper/podvmservice.go b/src/csi-wrapper/pkg/wrapper/podvmservice.go
-index 019feb3..80ee510 100644
+index 019feb3..8fb3674 100644
 --- a/src/csi-wrapper/pkg/wrapper/podvmservice.go
 +++ b/src/csi-wrapper/pkg/wrapper/podvmservice.go
 @@ -6,8 +6,14 @@ package wrapper
@@ -457,7 +457,7 @@ index 019feb3..80ee510 100644
  
  	return nil
  }
-@@ -130,65 +144,166 @@ func (s *PodVMNodeService) NodeExpandVolume(ctx context.Context, req *csi.NodeEx
+@@ -130,109 +144,205 @@ func (s *PodVMNodeService) NodeExpandVolume(ctx context.Context, req *csi.NodeEx
  	return
  }
  
@@ -555,49 +555,101 @@ index 019feb3..80ee510 100644
 +	}
 +	return result
 +}
-+
-+// guestStageReason exposes a finite code, never a backend message or input.
-+func guestStageReason(err error) string {
+ 
++// guestOperationReason exposes finite codes, never backend messages or inputs.
++func guestOperationReason(err error, stage bool) string {
++	prefix := "GuestPublish"
++	if stage {
++		prefix = "GuestStage"
++	}
 +	if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
-+		return "GuestStageTimeout"
++		return prefix + "Timeout"
 +	}
 +	switch status.Code(err) {
 +	case codes.Unavailable:
 +		return "GuestBackendUnavailable"
 +	case codes.InvalidArgument:
-+		return "GuestStageRequestRejected"
++		return prefix + "RequestRejected"
 +	case codes.PermissionDenied:
-+		return "GuestStagePermissionDenied"
++		return prefix + "PermissionDenied"
 +	}
 +	message := strings.ToLower(err.Error())
 +	if strings.Contains(message, "failed to find disk") || strings.Contains(message, "finddiskbylun") {
 +		return "GuestDeviceUnavailable"
-+	}
+ 	}
 +	if strings.Contains(message, "could not format") || strings.Contains(message, "could not mount") {
 +		return "GuestMountFailed"
 +	}
-+	return "GuestStageFailed"
-+}
-+
-+func (s *PodVMNodeService) reportStageResult(original *peerpodvolumeV1alpha1.PeerpodVolume, reason string) {
++	return prefix + "Failed"
+ }
+ 
+-func (s *PodVMNodeService) ReproduceNodePublishVolume(peerPodVolume *peerpodvolumeV1alpha1.PeerpodVolume) {
+-	glog.Infof("Reproducing nodePublishVolumeRequest for peer pod")
+-	wrapperRequest := peerPodVolume.Spec.WrapperNodePublishVolumeReq
+-	var nodePublishVolumeRequest csi.NodePublishVolumeRequest
+-	if err := (&jsonpb.Unmarshaler{}).Unmarshal(bytes.NewReader([]byte(wrapperRequest)), &nodePublishVolumeRequest); err != nil {
+-		glog.Errorf("Failed to convert to NodePublishVolumeRequest, err: %v", err.Error())
+-	} else {
+-		glog.Infof("The NodePublishVolumeRequest is :%v", nodePublishVolumeRequest)
+-		ctx := context.Background()
+-		count := 0
+-		reproduced := false
+-		for {
+-			glog.Infof("start to Reproducing nodePublishVolumeRequest for peer pod (retrying... %d/%d)", count, 20)
+-			// TODO: error check
+-			_ = s.redirect(ctx, nodePublishVolumeRequest, func(ctx context.Context, client csi.NodeClient) {
+-				response, err := client.NodePublishVolume(ctx, &nodePublishVolumeRequest)
+-				glog.Infof("The NodePublishVolumeResponse for peer pod is :%v", response)
+-				if err != nil {
+-					glog.Errorf("Failed to reproduce NodePublishVolume with the NodePublishVolumeRequest, err: %v", err.Error())
+-				} else {
+-					peerPodVolume.Status = peerpodvolumeV1alpha1.PeerpodVolumeStatus{
+-						State: peerpodvolumeV1alpha1.NodePublishVolumeApplied,
+-					}
+-					_, err := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace).UpdateStatus(context.Background(), peerPodVolume, metav1.UpdateOptions{})
+-					if err != nil {
+-						glog.Errorf("Error happens while Update PeerpodVolume status to NodePublishVolumeApplied, err: %v", err.Error())
+-					} else {
+-						reproduced = true
+-					}
+-				}
+-			})
+-			if count == 20 {
+-				glog.Error("reaches max retry count. gave up Reproducing nodePublishVolumeRequest for peer pod")
+-				break
+-			}
+-			if reproduced {
+-				break
+-			}
+-			glog.Infof("failed to Reproducing nodePublishVolumeRequest for peer pod (retrying... %d/%d)", count, 20)
+-			count++
++func (s *PodVMNodeService) reportVolumeResult(original *peerpodvolumeV1alpha1.PeerpodVolume, stage bool, reason string) {
++	expected := peerpodvolumeV1alpha1.NodeStageVolumeApplied
++	next := peerpodvolumeV1alpha1.NodePublishVolumeApplied
++	failed := peerpodvolumeV1alpha1.PeerpodVolumeState("nodePublishVolumeFailed")
++	if stage {
++		expected = peerpodvolumeV1alpha1.ControllerPublishVolumeApplied
++		next = peerpodvolumeV1alpha1.NodeStageVolumeApplied
++		failed = "nodeStageVolumeFailed"
++	}
 +	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 +	defer cancel()
 +	volumes := s.PeerpodvolumeClient.ConfidentialcontainersV1alpha1().PeerpodVolumes(s.Namespace)
 +	latest, err := volumes.Get(ctx, original.Name, metav1.GetOptions{})
 +	if err != nil {
-+		glog.Error("LabGuestStageStatusReadFailed")
++		glog.Error("LabGuestVolumeStatusReadFailed")
 +		return
 +	}
 +	if latest.Spec.PodUID != original.Spec.PodUID || latest.Spec.VolumeID != original.Spec.VolumeID ||
-+		latest.Spec.TargetPath != original.Spec.TargetPath || latest.Spec.VMID != original.Spec.VMID ||
-+		latest.Status.State != peerpodvolumeV1alpha1.ControllerPublishVolumeApplied {
-+		glog.Error("LabGuestStageStatusIdentityChanged")
++		latest.Spec.TargetPath != original.Spec.TargetPath || latest.Spec.StagingTargetPath != original.Spec.StagingTargetPath ||
++		latest.Spec.VMID != original.Spec.VMID || latest.Status.State != expected {
++		glog.Error("LabGuestVolumeStatusIdentityChanged")
 +		return
 +	}
 +	updated := latest.DeepCopy()
-+	updated.Status = peerpodvolumeV1alpha1.PeerpodVolumeStatus{State: peerpodvolumeV1alpha1.NodeStageVolumeApplied}
++	updated.Status = peerpodvolumeV1alpha1.PeerpodVolumeStatus{State: next}
 +	if reason != "" {
-+		updated.Status.State = "nodeStageVolumeFailed"
++		updated.Status.State = failed
 +		updated.Status.Reason = reason
 +		if reason == "GuestDeviceUnavailable" {
 +			counts := labGuestDeviceCounts("/sys/bus/scsi/devices")
@@ -605,33 +657,19 @@ index 019feb3..80ee510 100644
 +			updated.Status.ScsiDeviceCount = counts.ScsiDeviceCount
 +			updated.Status.LowScsiHostCount = counts.LowScsiHostCount
 +			updated.Status.AzureDiskCount = counts.AzureDiskCount
-+		}
-+	}
+ 		}
+ 	}
 +	if _, err := volumes.UpdateStatus(ctx, updated, metav1.UpdateOptions{}); err != nil {
-+		glog.Error("LabGuestStageStatusUpdateFailed")
++		glog.Error("LabGuestVolumeStatusUpdateFailed")
 +	}
 +}
- 
-+func (s *PodVMNodeService) ReproduceNodeStageVolume(peerPodVolume *peerpodvolumeV1alpha1.PeerpodVolume) {
-+	// Never issue concurrent stage requests for the same volume.
-+	if _, active := s.staging.LoadOrStore(peerPodVolume.Name, true); active {
++
++// Stage and publish share one retry bound and one per-volume concurrency guard.
++func (s *PodVMNodeService) performVolumeOperation(peer *peerpodvolumeV1alpha1.PeerpodVolume, stage bool, request interface{}, call func(context.Context, csi.NodeClient) error) {
++	if _, active := s.staging.LoadOrStore(peer.Name, true); active {
 +		return
 +	}
-+	defer s.staging.Delete(peerPodVolume.Name)
-+	var request csi.NodeStageVolumeRequest
-+	var published csi.ControllerPublishVolumeResponse
-+	decoder := &jsonpb.Unmarshaler{}
-+	if decoder.Unmarshal(bytes.NewReader([]byte(peerPodVolume.Spec.WrapperNodeStageVolumeReq)), &request) != nil ||
-+		decoder.Unmarshal(bytes.NewReader([]byte(peerPodVolume.Spec.WrapperControllerPublishVolumeRes)), &published) != nil ||
-+		labNoRequestSecrets(request.GetSecrets()) != nil {
-+		s.reportStageResult(peerPodVolume, "GuestStageRequestRejected")
-+		return
-+	}
-+	request.PublishContext = published.PublishContext
-+	if request.PublishContext == nil {
-+		request.PublishContext = map[string]string{}
-+	}
-+	request.PublishContext["device-path"] = peerPodVolume.Spec.DevicePath
++	defer s.staging.Delete(peer.Name)
 +	timeout := s.operationTimeout
 +	if timeout <= 0 {
 +		timeout = 90 * time.Second
@@ -645,17 +683,18 @@ index 019feb3..80ee510 100644
 +	reason := ""
 +	for attempt := 0; attempt < 30; attempt++ {
 +		var backendErr error
-+		dialErr := s.redirect(ctx, &request, func(callCtx context.Context, client csi.NodeClient) {
-+			_, backendErr = client.NodeStageVolume(callCtx, &request)
-+		})
++		dialErr := s.redirect(ctx, request, func(callCtx context.Context, client csi.NodeClient) { backendErr = call(callCtx, client) })
 +		if dialErr != nil {
 +			backendErr = dialErr
++		}
++		if backendErr == nil {
++			backendErr = ctx.Err()
 +		}
 +		if backendErr == nil {
 +			reason = ""
 +			break
 +		}
-+		reason = guestStageReason(backendErr)
++		reason = guestOperationReason(backendErr, stage)
 +		if reason != "GuestDeviceUnavailable" && reason != "GuestBackendUnavailable" {
 +			break
 +		}
@@ -671,8 +710,48 @@ index 019feb3..80ee510 100644
 +		if ctx.Err() != nil {
 +			break
 +		}
- 	}
-+	s.reportStageResult(peerPodVolume, reason)
++	}
++	s.reportVolumeResult(peer, stage, reason)
++}
++
++func (s *PodVMNodeService) ReproduceNodeStageVolume(peer *peerpodvolumeV1alpha1.PeerpodVolume) {
++	var request csi.NodeStageVolumeRequest
++	var published csi.ControllerPublishVolumeResponse
++	decoder := &jsonpb.Unmarshaler{}
++	if decoder.Unmarshal(bytes.NewReader([]byte(peer.Spec.WrapperNodeStageVolumeReq)), &request) != nil ||
++		decoder.Unmarshal(bytes.NewReader([]byte(peer.Spec.WrapperControllerPublishVolumeRes)), &published) != nil || labNoRequestSecrets(request.GetSecrets()) != nil {
++		s.reportVolumeResult(peer, true, "GuestStageRequestRejected")
++		return
++	}
++	request.PublishContext = published.PublishContext
++	if request.PublishContext == nil {
++		request.PublishContext = map[string]string{}
++	}
++	request.PublishContext["device-path"] = peer.Spec.DevicePath
++	s.performVolumeOperation(peer, true, &request, func(ctx context.Context, client csi.NodeClient) error {
++		_, err := client.NodeStageVolume(ctx, &request)
++		return err
++	})
++}
++
++func (s *PodVMNodeService) ReproduceNodePublishVolume(peer *peerpodvolumeV1alpha1.PeerpodVolume) {
++	var request csi.NodePublishVolumeRequest
++	var published csi.ControllerPublishVolumeResponse
++	decoder := &jsonpb.Unmarshaler{}
++	if decoder.Unmarshal(bytes.NewReader([]byte(peer.Spec.WrapperNodePublishVolumeReq)), &request) != nil ||
++		decoder.Unmarshal(bytes.NewReader([]byte(peer.Spec.WrapperControllerPublishVolumeRes)), &published) != nil || labNoRequestSecrets(request.GetSecrets()) != nil {
++		s.reportVolumeResult(peer, false, "GuestPublishRequestRejected")
++		return
++	}
++	request.PublishContext = published.PublishContext
++	if request.PublishContext == nil {
++		request.PublishContext = map[string]string{}
++	}
++	request.PublishContext["device-path"] = peer.Spec.DevicePath
++	s.performVolumeOperation(peer, false, &request, func(ctx context.Context, client csi.NodeClient) error {
++		_, err := client.NodePublishVolume(ctx, &request)
++		return err
++	})
  }
  
- func (s *PodVMNodeService) ReproduceNodePublishVolume(peerPodVolume *peerpodvolumeV1alpha1.PeerpodVolume) {
+ func (s *PodVMNodeService) ReproduceNodeUnpublishVolume(peerPodVolume *peerpodvolumeV1alpha1.PeerpodVolume) {
