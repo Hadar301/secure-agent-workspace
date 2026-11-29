@@ -351,6 +351,7 @@ def test_gateway_cannot_remove_the_confidential_administrator_gate(tmp_path):
               if entry['message'] == 'Confidential launch review gate requires administrator release.']
     assert guard['reason'] == 'Forbidden'
     assert "!variables.gatewayCaller" in guard['expression']
+    assert "request.userInfo.username in []" in guard['expression']
     assert "oldObject.spec.schedulingGates.exists" in guard['expression']
     assert "object.spec.schedulingGates.exists" in guard['expression']
 
@@ -358,3 +359,58 @@ def test_gateway_cannot_remove_the_confidential_administrator_gate(tmp_path):
 def test_ordinary_runtime_policy_does_not_add_manual_review_authority():
     assert all('Confidential launch review gate' not in entry['message']
                for entry in render()['ValidatingAdmissionPolicy']['spec']['validations'])
+
+
+def manual_review_values():
+    return {'mode': 'kata', 'workloadRuntimeClassName': 'kata-remote', 'confidentialMode': True,
+        'confidentialLaunchApprovalUsers': ['admin@example.test'],
+        'confidentialReviewSlots': {'supervisor': ['default--notebook'], 'workload': ['default--notebook']},
+        'confidentialSupervisors': {'default--notebook': {'runtime_class_name': 'kata-remote', 'init_data': 'eA==', 'bootstrap_json': '{}'}},
+        'confidentialWorkloads': {'default--notebook': {'runtime_class_name': 'kata-remote', 'init_data': 'eA=='}}}
+
+
+def test_only_named_users_can_release_a_review_gate(tmp_path):
+    path = tmp_path / 'review.yaml'
+    path.write_text(yaml.safe_dump(manual_review_values()))
+    result = helm_template('-f', str(path))
+    assert result.returncode == 0, result.stderr
+    policy = next(obj for obj in yaml.safe_load_all(result.stdout) if obj and obj['kind'] == 'ValidatingAdmissionPolicy'
+                  and obj['spec']['matchConstraints']['resourceRules'][0]['resources'] == ['pods'])
+    rule = next(e['expression'] for e in policy['spec']['validations'] if e['message'] == 'Confidential launch review gate requires administrator release.')
+    assert 'request.userInfo.username in ["admin@example.test"]' in rule
+    assert '(!variables.gatewayCaller && request.userInfo.username in' in rule
+    assert "|| !variables.gatewayCaller" not in rule
+    create = next(e['expression'] for e in policy['spec']['validations'] if e['message'] == 'Reviewed confidential slots require their launch gate at creation.')
+    assert "request.operation != 'CREATE'" in create
+    assert "variables.role == 'supervisor'" in create and "variables.role == 'workload'" in create
+    assert 'variables.slot in ["default--notebook"]' in create
+    assert "object.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch')" in create
+
+
+@pytest.mark.parametrize('user', ['*', 'system:serviceaccount:runtime:gateway', 'system:anonymous', 'private-input with spaces'])
+def test_launch_approval_rejects_implicit_or_machine_users(tmp_path, user):
+    config = manual_review_values()
+    config['confidentialLaunchApprovalUsers'] = [user]
+    rejected(tmp_path, config, 'ConfidentialLaunchApproverRejected')
+
+
+def test_manual_slots_cannot_deploy_without_an_approver(tmp_path):
+    config = manual_review_values()
+    config['confidentialLaunchApprovalUsers'] = []
+    rejected(tmp_path, config, 'ConfidentialLaunchApproverRequired')
+
+
+def test_manual_slot_must_match_approved_confidential_placement(tmp_path):
+    config = manual_review_values()
+    config['confidentialReviewSlots']['workload'] = ['foreign-slot']
+    rejected(tmp_path, config, 'ConfidentialReviewSlotRejected')
+
+
+@pytest.mark.parametrize('user', ['admin@example.test', 'kube:admin', 'system:admin'])
+def test_exact_administrator_user_names_are_supported(tmp_path, user):
+    config = manual_review_values()
+    config['confidentialLaunchApprovalUsers'] = [user]
+    path = tmp_path / 'admin.yaml'
+    path.write_text(yaml.safe_dump(config))
+    result = helm_template('-f', str(path))
+    assert result.returncode == 0, result.stderr

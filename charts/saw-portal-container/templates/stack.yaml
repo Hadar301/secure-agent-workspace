@@ -24,6 +24,7 @@
 {{- $confidentialWorkloads := dict }}
 {{- $policyConfidentialSupervisors := dict }}
 {{- $policyConfidentialWorkloads := dict }}
+{{- $reviewSlots := dict "supervisor" list "workload" list }}
 {{- if $confidentialEnabled }}
 {{- if not $site.kataRuntimeClass }}{{ fail "confidential attestation requires an approved Kata RuntimeClass" }}{{ end }}
 {{- $confidentialBinding := dig "enrollment" "intent" "bindings" "confidentialAttestation" ($site.preparedConfidential | default dict) $site }}
@@ -54,6 +55,8 @@
 {{- $_ := set $confidentialWorkloads $slotKey $workloadPlacement }}
 {{- $_ := set $policyConfidentialSupervisors $resourceName (omit $supervisorPlacement "manual_launch_review") }}
 {{- $_ := set $policyConfidentialWorkloads $resourceName (omit $workloadPlacement "manual_launch_review") }}
+{{- if $supervisor.manual_launch_review }}{{- $_ := set $reviewSlots "supervisor" (append (get $reviewSlots "supervisor") $resourceName) }}{{- end }}
+{{- if $workload.manual_launch_review }}{{- $_ := set $reviewSlots "workload" (append (get $reviewSlots "workload") $resourceName) }}{{- end }}
 {{- end }}
 {{- end }}
 {{- range $slot := $targets }}{{- if $slot.ui }}{{- $_ := set $namespaces (printf "saw-ui-%s" $slot.relayID) "ephemeral" }}{{- end }}{{- end }}
@@ -177,6 +180,7 @@ the identical resolved values instead of its own chart defaults. */}}
 {{- $_ := set $policy "confidentialMode" true }}
 {{- $_ := set $policy "confidentialSupervisors" $policyConfidentialSupervisors }}
 {{- $_ := set $policy "confidentialWorkloads" $policyConfidentialWorkloads }}
+{{- $_ := set $policy "confidentialReviewSlots" $reviewSlots }}
 {{- end }}
 {{- $gw := $stack.gateway.values.kubernetes }}
 {{- $slots := dict }}

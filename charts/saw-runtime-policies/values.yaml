@@ -9,6 +9,12 @@ workloadRuntimeClassName: ""
 confidentialMode: false
 confidentialSupervisors: {}
 confidentialWorkloads: {}
+# Admission permission only. These exact users still need scoped Pod patch RBAC.
+# Service accounts cannot approve a new measurement.
+confidentialLaunchApprovalUsers: []
+confidentialReviewSlots:
+  supervisor: []
+  workload: []
 network:
   # Required administrator allocation, unique among overlapping ANPs (0..99).
   priority: null

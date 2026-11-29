@@ -1566,3 +1566,17 @@ startup status, complete driver integration and real inference tests remain
 required. Keep production qualification disabled. See
 [the storage component](../deploy/confidential/lab-storage/README.md) for its
 source pins and checks.
+
+### Manual launch approval users
+
+The runtime policy accepts `confidentialLaunchApprovalUsers`, an explicit list
+of administrator user names. It grants no Kubernetes RBAC. Those users still
+need the reviewed scoped Pod patch permission. The default list is empty, so
+no user can remove an existing confidential launch gate through this policy.
+Service accounts and system controllers cannot act as approval users.
+
+The composition derives `confidentialReviewSlots` from the enrolled manual
+placement flags. Each such slot must have its gate at Pod creation. Rendering
+fails if no approval user is configured. Changing the validation policy remains
+an owner approval change. These admission checks have not enabled privileged
+storage enrollment or qualified a real workspace.

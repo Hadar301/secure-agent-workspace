@@ -17,6 +17,16 @@
 {{- if eq .Values.mode "kata" -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" .Values.workloadRuntimeClassName) -}}{{- fail "kata requires an approved workload RuntimeClass name" -}}{{- end -}}
 {{- else if or (ne .Values.mode "container") .Values.workloadRuntimeClassName -}}{{- fail "container placement must use the default runtime" -}}{{- end -}}
+{{- range $user := .Values.confidentialLaunchApprovalUsers -}}
+{{- if or (not (regexMatch "^[A-Za-z0-9][A-Za-z0-9@._:+/-]{0,252}$" $user)) (and (hasPrefix "system:" $user) (ne $user "system:admin")) -}}{{- fail "ConfidentialLaunchApproverRejected" -}}{{- end -}}
+{{- end -}}
+{{- range $role, $slots := .Values.confidentialReviewSlots -}}
+{{- $placements := ternary $.Values.confidentialSupervisors $.Values.confidentialWorkloads (eq $role "supervisor") -}}
+{{- range $slot := $slots -}}
+{{- if or (not $.Values.confidentialMode) (not (hasKey $placements $slot)) -}}{{- fail "ConfidentialReviewSlotRejected" -}}{{- end -}}
+{{- if not $.Values.confidentialLaunchApprovalUsers -}}{{- fail "ConfidentialLaunchApproverRequired" -}}{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- if eq .Values.network.priority nil -}}{{- fail "network.priority must be explicitly allocated by the administrator" -}}{{- end -}}
 {{- $priority := toString .Values.network.priority -}}
 {{- if or (not (regexMatch "^[0-9]+$" $priority)) (gt (int $priority) 99) -}}{{- fail "network.priority must be an integer from 0 to 99" -}}{{- end -}}

@@ -83,12 +83,21 @@ spec:
   validations:
 {{- if .Values.confidentialMode }}
     - expression: >-
-        request.operation != 'UPDATE' || !variables.gatewayCaller ||
+        request.operation != 'UPDATE' ||
         !has(oldObject.spec.schedulingGates) ||
         !oldObject.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch') ||
         (has(object.spec.schedulingGates) &&
-         object.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch'))
+         object.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch')) ||
+        (!variables.gatewayCaller && request.userInfo.username in {{ toJson .Values.confidentialLaunchApprovalUsers }})
       message: Confidential launch review gate requires administrator release.
+      reason: Forbidden
+    - expression: >-
+        request.operation != 'CREATE' ||
+        !((variables.role == 'supervisor' && variables.slot in {{ toJson .Values.confidentialReviewSlots.supervisor }}) ||
+          (variables.role == 'workload' && variables.slot in {{ toJson .Values.confidentialReviewSlots.workload }})) ||
+        (has(object.spec.schedulingGates) &&
+         object.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch'))
+      message: Reviewed confidential slots require their launch gate at creation.
       reason: Forbidden
 {{- end }}
     - expression: >-
