@@ -366,8 +366,10 @@ foreign-owned, symlinked or oversized diagnostics are ignored.
 ## Three-volume lab development
 
 The approved lab can bind exactly three public disks: work, gate and audit.
-This path remains unqualified until both live canaries pass. It does not enable
-production enrollment. The single-disk path remains available for regression.
+Both the seed and fresh-VM component tests passed on 2026-11-29. Production
+enrollment remains blocked. The single-disk path remains available for
+regression. Startup reliability and termination-message transport remain
+unqualified; see the public confidential Kata runbook for the test limits.
 
 The measured command pins the role, full disk ID, PV/PVC UIDs and storage-record
 UID for each entry. The launch gate verifies PV and PVC UIDs. The guest uses

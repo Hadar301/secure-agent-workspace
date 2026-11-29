@@ -57,41 +57,50 @@ Do not allow an opaque host directory to satisfy the guest launch policy.
 The earlier results below are historical component tests. They do not establish
 qualification of this new cluster or the OpenShell 0.1.10 image pairing.
 
-## Storage lab result (2026-11-29)
+## Storage lab results (2026-11-29)
 
-The approved one-disk lab now passes guest disk staging, publication and a
-non-root write/read. The measured helper verifies the exact Azure data disk,
-whole ext4 root, ACL state and directory metadata. It changes only an initial
-root at UID/GID 0 and mode 0755 to GID 65534 and mode 2770. It verifies an
-already initialized root without changing it. Unknown states fail closed.
+The isolated Azure lab passed both a three-volume seed test and a fresh-VM
+verification test. The volumes have separate work, trusted-gate and audit
+roles. The non-root application verified the whole ext4 data-disk mounts.
 
-The ownership service uses the existing privileged guest helper. Its Unix
-socket is private and accepts only a root peer. No host mount, capability or
-API permission was added. A separate host-initiated command received an
-explicit `ExecProcessRequest` policy denial. No provider credential was used.
+The seed VM wrote fixed public markers. A distinct Pod and Azure VM then read
+all markers before writing. The fresh test proved writable work, a fixed audit
+append and EROFS from a gate write attempt. It also verified the gate's read-only
+mount. All three roots retained the exact initialized ownership without another
+metadata change. Independent Azure checks matched every approved disk and LUN.
+Work and gate received different LUN assignments in the fresh VM; the protected
+CSI response mapping preserved their correct roles.
 
-Normal cleanup removed the test Pod, confidential VM, runtime records, disk
-attachments and temporary admission and egress resources. Trustee's baseline
-was restored. The public-data disk remains retained. No forced removal or
-runtime restart was used.
+The measured helper changes only a fresh whole-volume root at UID/GID 0 and
+mode 0755 to GID 65534 and mode 2770. It verifies an exact initialized root
+without mutation. Unknown metadata, ACLs, changed identities, extra disks and
+duplicate LUNs fail closed. Its private mode-0600 socket accepts only a root
+peer. No host mount, capability or API permission was added by this extension.
+Host-initiated execution received an explicit policy denial in both runs.
+No inference or web-search key was used.
 
-A later fresh-VM read-only test passed. It used a distinct Pod and Azure VM
-with the same retained disk. The ownership gate returned
-`GuestOwnershipVerified`, and the non-root command read the existing marker
-without recreating it. Independent Azure checks matched the exact disk and
-LUN. Host-initiated execution remained denied.
+The pinned generator rejects PVC-source readOnly and emits writable PVC mount
+data. The shared adapter removes only the unsupported API field from generator
+input and tightens the final gate OCI mount from the closed admitted Pod.
+The actual Pod keeps its read-only PVC and mount controls. The measured CSI
+requirement stays read-only. Executable policy tests reject a writable gate.
+The affected Python check set has 178 passing cases. Native Linux Go tests pass.
 
-The preceding persistence attempt stopped at
-`GuestOwnershipDeviceIdentityRejected` during helper discovery. Fixed check
-names now distinguish its startup failures without printing device paths or
-input values. Acceptance rules did not change. The earlier rejection's cause
-is not confirmed, and startup reliability remains unqualified. Stop on a new
-rejection and collect evidence before another request.
+The seed cleanup completed without force or runtime restart. Its Pod, VM,
+runtime records and attachments are absent; all three public-data claims are
+retained. Fresh-VM cleanup also completed. Trustee's baseline policy is restored.
 
-This isolated lab does not qualify production SAW storage. Three-volume audit
-storage, a real supervisor's attested provider release, NVIDIA chat, lifecycle,
-regression and two-owner tests remain pending. Confidential enrollment remains
-blocked. Do not add the lab helpers to a real workspace profile.
+An earlier single-disk discovery rejection remains unexplained. Startup
+reliability is not qualified. Peer-pod termination-file contents did not appear
+in host kubelet status, so that message transport is also unqualified. The
+application result uses the exact measured command, exit 0 and CSI completion.
+Stop on a new failure and collect evidence before another request.
+
+These results qualify the isolated storage component tests. Production SAW
+integration, trusted bundle initialization, a real supervisor's attested
+provider release, NVIDIA chat, full lifecycle, regressions and two owners
+remain pending. Signed receipts are separate. Confidential enrollment stays
+blocked. Do not add the lab helpers to a real profile through a values change.
 
 ## Experimental peer-pod storage gates
 
@@ -123,7 +132,7 @@ normal lifecycle, isolation and the Make, GitOps and RHDH acceptance cases.
 The worker recovered from stale runtime state. CRI-O and kubelet passed the
 service checks. A credential-free default-runtime control started, exited with
 code 0, and passed normal deletion. The foundation had fresh Synced and Healthy
-results. No provider credential was used.
+results. No inference or web-search key was used.
 
 A replay of the signed three-second confidential control still reported
 Running. A bounded `GetGuestDetails` query identified guest agent 3.31.0 with
@@ -353,7 +362,7 @@ case resolved an unsigned cache alias and is excluded from the result.
 
 The temporary public resource and measurement binding were removed. The
 original default-deny policy is loaded, original KBS membership is preserved,
-and no test Pods or PeerPods remain. No provider credential was used. These
+and no test Pods or PeerPods remain. No inference or web-search key was used. These
 component checks used the public qualification guest policy. Restrictive
 per-slot launch policies, the real NVIDIA workspace, and the complete
 workspace matrix remain unqualified. Confidential enrollment stays disabled.
