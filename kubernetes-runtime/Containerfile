@@ -1,7 +1,9 @@
 FROM registry.access.redhat.com/ubi9/python-311@sha256:a0bdb55576fc5b8d6704279307817828ef027e1065533ceba133fe9516003a6c AS generate
 USER 0
 WORKDIR /build
-COPY kubernetes-runtime/build-sdk.py kubernetes-runtime/sdk-lock.json /build/
+ARG SDK_PROFILE=stock
+ENV SAW_SDK_PROFILE=${SDK_PROFILE}
+COPY kubernetes-runtime/build-sdk.py kubernetes-runtime/sdk_profiles.py kubernetes-runtime/sdk-lock.json kubernetes-runtime/sdk-confidential-lock.json /build/
 RUN pip install --no-cache-dir grpcio-tools==1.80.0 grpcio==1.80.0 protobuf==6.33.5 && python3 build-sdk.py
 
 FROM registry.access.redhat.com/ubi9/python-311@sha256:a0bdb55576fc5b8d6704279307817828ef027e1065533ceba133fe9516003a6c

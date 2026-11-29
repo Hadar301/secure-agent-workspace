@@ -1422,7 +1422,8 @@ pending.
 An approved launch Pod can include `saw.redhat.com/confidential-launch` in
 `schedulingGates`. The canonical attestation contract preserves that declaration
 in the enrolled Pod and derives `manual_launch_review: true` for its role.
-The portal stack passes the flag through the gateway and policy chart values.
+The portal stack passes the flag through the gateway chart values. Admission
+placement tables contain only their required string fields for CEL type safety.
 The gateway TOML renders it for the exact supervisor or workload slot. Runtime
 boundary verification requires the flag to match the approved placement.
 Existing placements omit it and the driver defaults it to false.
@@ -1487,3 +1488,33 @@ uv run --locked python scripts/confidential-artifacts.py initializer-input \
 Bind the resulting JSON value and the initializer image digest in its measured
 launch policy. It uses the same bundle generator as the compiler. The initial
 component accepts the fixed-model standard-audit profile without harnesses.
+
+### Matching controller SDK and initializer image builds
+
+The gateway source and its controller SDK must use the same approved OpenShell
+revision. `sdk_profiles.py` retains the ordinary stock profile as the default.
+The explicit `confidential` profile follows the gateway pin in
+`deploy/confidential/source-lock.yaml`. Its separate lock includes the extension
+and credential-driver protobuf sources required by the newer upstream generator.
+Both profiles verify source checksums before generating runtime bindings.
+
+Build the confidential controller with `SDK_PROFILE=confidential` as a build
+argument to `kubernetes-runtime/Containerfile`. The confidential profile uses
+the upstream generator's runtime-only option. The pinned confidential SDK
+passed 527 runtime and wire-contract tests using an in-memory gRPC channel.
+These tests establish serialization compatibility. Live gateway behavior still
+needs the workspace canary.
+
+Use `deploy/confidential/initializer.Containerfile` for the dedicated public
+initializer image. It pins the Python base and PyYAML, includes the canonical
+SAW sources and checks bundle generation during the Linux build as UID/GID
+65534. The initializer image built successfully in the existing build namespace.
+Review and sign its resulting digest before adding it to a measured guest
+image policy. Build outputs are recorded in the private acceptance directory.
+
+The confidential Pod policy also prevents the gateway service account from
+removing an existing administrator launch gate. The patched driver removes its
+own bootstrap gate and leaves that gate for the administrator command. A server
+dry-run accepted the rendered Pod policy. This check caught and corrected a
+mixed-type CEL map caused by passing the boolean review flag into the string
+placement table. Full actor/Pod admission tests remain part of live acceptance.

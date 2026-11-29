@@ -6,6 +6,8 @@ Install the pinned grpcio-tools dependency separately in an isolated environment
 """
 
 import argparse
+import hashlib
+import json
 import importlib.metadata
 import importlib.util
 import os
@@ -16,18 +18,24 @@ import sys
 import tempfile
 
 
-PIN = "305c8b3d7bbdb97a6f2f7264c3ad43b0087c307f"
+from sdk_profiles import PROFILES
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--openshell-source", required=True, type=Path)
+    parser.add_argument("--profile", choices=PROFILES, default="stock")
     parser.add_argument("--scratch-parent", type=Path)
     args = parser.parse_args()
     source = args.openshell_source.resolve()
     revision = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
-    if revision != PIN:
-        parser.error(f"OpenShell source must be pinned at {PIN}")
+    pin, lock_name = PROFILES[args.profile]
+    if revision != pin:
+        parser.error(f"OpenShell source must be pinned at {pin}")
+    lock = json.loads((Path(__file__).parent / lock_name).read_text())
+    for name, expected in lock.items():
+        if hashlib.sha256((source / name).read_bytes()).hexdigest() != expected:
+            parser.error("SDK source checksum mismatch")
     subprocess.run(["git", "-C", str(source), "diff", "--exit-code", "HEAD", "--",
                     "proto", "python/openshell", "tasks/scripts/generate_python_proto.py"],
                    check=True, stdout=subprocess.DEVNULL)
@@ -42,8 +50,10 @@ def main():
         shutil.copytree(source / "python/openshell", scratch / "python/openshell",
                         ignore=shutil.ignore_patterns("__pycache__", "*_test.py"))
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-        subprocess.run([sys.executable, str(source / "tasks/scripts/generate_python_proto.py")],
-                       cwd=scratch, env=env, check=True)
+        generation = [sys.executable, str(source / "tasks/scripts/generate_python_proto.py")]
+        if args.profile == "confidential":
+            generation.append("--no-pyi")
+        subprocess.run(generation, cwd=scratch, env=env, check=True)
         env["PYTHONPATH"] = os.pathsep.join([str(scratch / "python"), str(repo / "kubernetes-runtime"),
                                             env.get("PYTHONPATH", "")])
         env["SAW_STOCK_SDK_TESTS"] = "1"

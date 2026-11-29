@@ -52,8 +52,8 @@
 {{- if $workload.manual_launch_review }}{{- $_ := set $workloadPlacement "manual_launch_review" true }}{{- end }}
 {{- $_ := set $confidentialSupervisors $slotKey $supervisorPlacement }}
 {{- $_ := set $confidentialWorkloads $slotKey $workloadPlacement }}
-{{- $_ := set $policyConfidentialSupervisors $resourceName $supervisorPlacement }}
-{{- $_ := set $policyConfidentialWorkloads $resourceName $workloadPlacement }}
+{{- $_ := set $policyConfidentialSupervisors $resourceName (omit $supervisorPlacement "manual_launch_review") }}
+{{- $_ := set $policyConfidentialWorkloads $resourceName (omit $workloadPlacement "manual_launch_review") }}
 {{- end }}
 {{- end }}
 {{- range $slot := $targets }}{{- if $slot.ui }}{{- $_ := set $namespaces (printf "saw-ui-%s" $slot.relayID) "ephemeral" }}{{- end }}{{- end }}

@@ -648,7 +648,7 @@ def test_confidential_stack_pins_both_runtime_pod_classes_and_init_data(tmp_path
 
     for key in ("confidential_supervisors", "confidential_workloads"):
         assert driver[key]["default/notebook"].get("manual_launch_review", False) is manual_review
-        assert policy["confidentialSupervisors" if key == "confidential_supervisors" else "confidentialWorkloads"]["default--notebook"].get("manual_launch_review", False) is manual_review
+        assert "manual_launch_review" not in policy["confidentialSupervisors" if key == "confidential_supervisors" else "confidentialWorkloads"]["default--notebook"]
 
 
 def test_static_mixed_backends_keep_vm_resolution_in_the_root():

@@ -336,3 +336,25 @@ def test_workload_storage_rules_select_one_fixed_layout(confidential):
         assert "m.subPath == 'bundle'" in rule
         assert "m.subPath == 'log'" in rule
         assert "gate-volume" not in rule and "audit-volume" not in rule
+
+
+def test_gateway_cannot_remove_the_confidential_administrator_gate(tmp_path):
+    path = tmp_path / 'confidential.yaml'
+    path.write_text(yaml.safe_dump({'mode': 'kata', 'workloadRuntimeClassName': 'kata-remote',
+        'confidentialMode': True}))
+    result = helm_template('-f', str(path))
+    assert result.returncode == 0, result.stderr
+    policy = next(obj for obj in yaml.safe_load_all(result.stdout)
+                  if obj and obj['kind'] == 'ValidatingAdmissionPolicy'
+                  and obj['spec']['matchConstraints']['resourceRules'][0]['resources'] == ['pods'])
+    guard, = [entry for entry in policy['spec']['validations']
+              if entry['message'] == 'Confidential launch review gate requires administrator release.']
+    assert guard['reason'] == 'Forbidden'
+    assert "!variables.gatewayCaller" in guard['expression']
+    assert "oldObject.spec.schedulingGates.exists" in guard['expression']
+    assert "object.spec.schedulingGates.exists" in guard['expression']
+
+
+def test_ordinary_runtime_policy_does_not_add_manual_review_authority():
+    assert all('Confidential launch review gate' not in entry['message']
+               for entry in render()['ValidatingAdmissionPolicy']['spec']['validations'])

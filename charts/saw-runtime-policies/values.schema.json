@@ -32,8 +32,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "manual_launch_review": {"type": "boolean"},
-                  "runtime_class_name": {"type": "string", "minLength": 1},
+          "runtime_class_name": {"type": "string", "minLength": 1},
           "init_data": {
             "type": "string",
             "pattern": "^[A-Za-z0-9+/]+={0,2}$",
@@ -54,8 +53,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "manual_launch_review": {"type": "boolean"},
-                  "runtime_class_name": {"type": "string", "minLength": 1},
+          "runtime_class_name": {"type": "string", "minLength": 1},
           "init_data": {
             "type": "string",
             "pattern": "^[A-Za-z0-9+/]+={0,2}$",
