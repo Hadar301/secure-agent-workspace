@@ -254,6 +254,11 @@ func main() {
 		err = errors.New("LabAzureDiskArgumentsRejected")
 	}
 	if err != nil {
+		if os.Geteuid() == 0 && (len(os.Args) == 1 || (len(os.Args) > 1 && os.Args[1] == "--serve-ownership")) {
+			if writeOwnershipFailureAt("/csi", err) != nil {
+				fmt.Fprintln(os.Stderr, "GuestOwnershipDiagnosticUnavailable")
+			}
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

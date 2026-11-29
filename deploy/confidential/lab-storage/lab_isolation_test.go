@@ -748,3 +748,36 @@ func TestLabOwnershipUsesCachedStageCloudIdentity(t *testing.T) {
 		t.Fatal("wrapper record identity was changed")
 	}
 }
+
+func TestLabOwnershipStartupDiagnosticIsBoundedAndSafe(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-only diagnostic test; runs in the Linux build")
+	}
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "owner.sock")
+	path := filepath.Join(dir, "ownership-failure")
+	for _, tc := range []struct {
+		body, want string
+		mode       os.FileMode
+	}{
+		{"GuestOwnershipSocketDirectoryRejected\n", "GuestOwnershipSocketDirectoryRejected", 0600},
+		{"do-not-expose", "", 0600}, {"GuestOwnershipInitialized", "", 0600},
+		{strings.Repeat("x", 100), "", 0600}, {"GuestOwnershipRejected", "", 0644},
+	} {
+		if os.WriteFile(path, []byte(tc.body), tc.mode) != nil || os.Chmod(path, tc.mode) != nil {
+			t.Fatal("fixture failed")
+		}
+		if readOwnershipStartupFailure(socket) != tc.want {
+			t.Fatal("unsafe startup diagnostic accepted or safe reason lost")
+		}
+		if os.Remove(path) != nil {
+			t.Fatal("fixture cleanup failed")
+		}
+	}
+	if os.Symlink("/unread", path) != nil {
+		t.Fatal("fixture failed")
+	}
+	if readOwnershipStartupFailure(socket) != "" {
+		t.Fatal("diagnostic followed a symlink")
+	}
+}

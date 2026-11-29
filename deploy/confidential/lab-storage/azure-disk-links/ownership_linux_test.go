@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -67,5 +68,36 @@ func TestOwnershipDescriptorChangesOnlyTheRoot(t *testing.T) {
 	data, e := os.ReadFile(child)
 	if e != nil || string(data) != "public-test-data" {
 		t.Fatal("child content changed")
+	}
+}
+
+func TestOwnershipFailureFileIsPrivateAndNeverReplacesInput(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-only diagnostic test; runs in the Linux build")
+	}
+	dir := t.TempDir()
+	if writeOwnershipFailureAt(dir, errors.New("do-not-expose")) != nil {
+		t.Fatal("safe diagnostic failed")
+	}
+	path := filepath.Join(dir, "ownership-failure")
+	data, e := os.ReadFile(path)
+	if e != nil || string(data) != "GuestOwnershipStartupFailed\n" {
+		t.Fatal("diagnostic exposed input")
+	}
+	info, e := os.Stat(path)
+	if e != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("diagnostic permissions changed")
+	}
+	if writeOwnershipFailureAt(dir, errors.New("GuestOwnershipRejected")) == nil {
+		t.Fatal("existing diagnostic replaced")
+	}
+	if os.Remove(path) != nil || os.Symlink(filepath.Join(dir, "foreign"), path) != nil {
+		t.Fatal("fixture failed")
+	}
+	if writeOwnershipFailureAt(dir, errors.New("GuestOwnershipRejected")) == nil {
+		t.Fatal("diagnostic followed a symlink")
+	}
+	if _, e = os.Stat(filepath.Join(dir, "foreign")); !os.IsNotExist(e) {
+		t.Fatal("foreign file touched")
 	}
 }

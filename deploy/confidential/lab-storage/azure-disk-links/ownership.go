@@ -208,6 +208,53 @@ func handleOwnership(ctx context.Context, conn net.Conn, c ownershipConfig, fs o
 	_ = json.NewEncoder(conn).Encode(ownershipResponse{1, reason})
 	return reason == "GuestOwnershipTimeout"
 }
+
+// The closed Pod contract mounts this emptyDir only in the two root roles.
+// Kubernetes can create it as 2777. Socket mode and kernel UID checks protect
+// requests; do not chmod the shared directory or require a private-dir mode.
+func ownershipDirectory(info os.FileInfo) bool {
+	if info == nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Uid == 0
+}
+func startupReason(err error) string {
+	reason := err.Error()
+	switch reason {
+	case "GuestOwnershipSocketRejected", "GuestOwnershipSocketUnavailable", "GuestOwnershipBackendUnavailable", "GuestOwnershipServiceStopped", "GuestOwnershipSocketDirectoryRejected", "GuestOwnershipTimeout", "GuestOwnershipRejected":
+		return reason
+	case "LabAzureDiskIdentityRejected":
+		return "GuestOwnershipDeviceIdentityRejected"
+	case "LabAzureDiskProbeUnavailable":
+		return "GuestOwnershipDeviceUnavailable"
+	case "LabAzureDiskDiscoveryTimeout":
+		return "GuestOwnershipDeviceTimeout"
+	default:
+		return "GuestOwnershipStartupFailed"
+	}
+}
+func writeOwnershipFailureAt(directory string, failure error) error {
+	if os.Geteuid() != 0 {
+		return ownershipRejected
+	}
+	info, err := os.Lstat(directory)
+	if err != nil || !ownershipDirectory(info) {
+		return ownershipRejected
+	}
+	// O_EXCL never follows or replaces an existing status path.
+	file, err := os.OpenFile(directory+"/ownership-failure", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return ownershipRejected
+	}
+	_, err = file.WriteString(startupReason(failure) + "\n")
+	closeErr := file.Close()
+	if err != nil || closeErr != nil {
+		return ownershipRejected
+	}
+	return nil
+}
+
 func ownedSocket(path string, info os.FileInfo) bool {
 	current, err := os.Lstat(path)
 	return err == nil && current.Mode()&os.ModeSocket != 0 && os.SameFile(info, current)
@@ -221,8 +268,8 @@ func serveOwnership(args []string) error {
 		return ownershipRejected
 	}
 	d, err := os.Lstat("/csi")
-	if err != nil || !d.IsDir() || d.Mode()&os.ModeSymlink != 0 || d.Mode().Perm()&0002 != 0 {
-		return errors.New("GuestOwnershipSocketRejected")
+	if err != nil || !ownershipDirectory(d) {
+		return errors.New("GuestOwnershipSocketDirectoryRejected")
 	}
 	if _, err = os.Lstat(ownershipSocket); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("GuestOwnershipSocketRejected")

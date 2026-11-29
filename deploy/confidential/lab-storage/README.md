@@ -354,6 +354,14 @@ VM, disk, request, resource UID or target inputs stop the handoff. Each storage
 operation retains its own deadline. A passing unit test is not live proof of
 publication, application access or persistence.
 
+The shared socket volume is a Pod-owned emptyDir. Kubernetes can create its
+root directory with mode 2777. The service checks its root ownership and type;
+it does not change that directory's permissions. The closed Pod contract mounts
+it only in the two root roles. The service creates its socket as 0600 and still
+requires kernel-reported peer UID 0. A private, fixed startup-failure file lets
+the wrapper report safe errors when the CSI backend never starts. Unknown,
+foreign-owned, symlinked or oversized diagnostics are ignored.
+
 ## Approved lab filesystem ownership gate
 
 The existing privileged guest helper can run a local ownership service beside

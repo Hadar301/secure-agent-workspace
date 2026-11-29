@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -237,5 +238,44 @@ func TestOwnershipSocketCleanupPreservesReplacement(t *testing.T) {
 	}
 	if ownedSocket(path, info) {
 		t.Fatal("replacement adopted")
+	}
+}
+
+// Kubernetes emptyDir can retain other-write bits. Only the two measured
+// root roles mount /csi. The socket itself must still be 0600.
+type socketDirectoryInfo struct {
+	mode os.FileMode
+	uid  uint32
+}
+
+func (s socketDirectoryInfo) Name() string       { return "socket" }
+func (s socketDirectoryInfo) Size() int64        { return 0 }
+func (s socketDirectoryInfo) Mode() os.FileMode  { return s.mode }
+func (s socketDirectoryInfo) ModTime() time.Time { return time.Time{} }
+func (s socketDirectoryInfo) IsDir() bool        { return s.mode.IsDir() }
+func (s socketDirectoryInfo) Sys() any           { return &syscall.Stat_t{Uid: s.uid} }
+func TestOwnershipDirectoryAcceptsOwnedKubernetesEmptyDir(t *testing.T) {
+	for _, mode := range []os.FileMode{os.ModeDir | 0755, os.ModeDir | 0777, os.ModeDir | os.ModeSetgid | 0777} {
+		if !ownershipDirectory(socketDirectoryInfo{mode, 0}) {
+			t.Fatal("root-owned emptyDir rejected")
+		}
+		if ownershipDirectory(socketDirectoryInfo{mode, 65534}) {
+			t.Fatal("foreign directory accepted")
+		}
+	}
+	for _, mode := range []os.FileMode{0600, os.ModeSymlink | 0777} {
+		if ownershipDirectory(socketDirectoryInfo{mode, 0}) {
+			t.Fatal("non-directory accepted")
+		}
+	}
+}
+func TestOwnershipStartupReasonNeverIncludesInput(t *testing.T) {
+	for _, value := range []string{"do-not-expose", "token=do-not-expose", "/private/path"} {
+		if startupReason(errors.New(value)) != "GuestOwnershipStartupFailed" {
+			t.Fatal("raw startup error exposed")
+		}
+	}
+	if startupReason(errors.New("GuestOwnershipSocketDirectoryRejected")) != "GuestOwnershipSocketDirectoryRejected" {
+		t.Fatal("safe reason lost")
 	}
 }
