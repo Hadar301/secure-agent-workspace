@@ -620,3 +620,82 @@ def test_known_generator_rw_gate_artifact_is_tightened(three_site, three_generat
     gate = next(m for m in data["saw_storage_lab"]["directMounts"]["mount-check"] if m["destination"] == "/gate")
     assert gate["options"] == ["rbind", "rslave", "ro", "bind"]
     assert next(m for m in app["OCI"]["Mounts"] if m["destination"] == "/gate")["options"][2] == "rw"
+
+
+def test_replacement_pod_cannot_reuse_measured_three_volume_identity(
+    tmp_path, three_site, three_generated
+):
+    replacement_uid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    request = {"OCI": {"Annotations": {"io.kubernetes.pod.uid": replacement_uid}}}
+    assert opa_query(
+        tmp_path, three_site, three_generated, request,
+        "data.agent_policy.saw_storage_lab_identity",
+    ) is False
+    request["OCI"]["Annotations"]["io.kubernetes.pod.uid"] = three_site["podUID"]
+    assert opa_query(
+        tmp_path, three_site, three_generated, request,
+        "data.agent_policy.saw_storage_lab_identity",
+    ) is True
+
+
+def test_replacement_pod_cannot_reuse_measured_three_volume_mounts(
+    tmp_path, three_site, three_generated
+):
+    import json
+
+    template = compiled(three_site, three_generated)
+    data = json.loads(template.split("\n\npolicy_data := ", 1)[1].replace("__SAW_IDENTITY_JSON__", "null"))
+    mounts = data["saw_storage_lab"]["directMounts"]["mount-check"]
+    request = {"OCI": {"Annotations": {
+        "io.kubernetes.cri-o.ContainerType": "container",
+        "io.kubernetes.container.name": "mount-check",
+    }, "Mounts": copy.deepcopy(mounts)}}
+    assert opa_query(
+        tmp_path, three_site, three_generated, request,
+        "data.agent_policy.saw_storage_lab_mounts",
+    ) is True
+    for mount in request["OCI"]["Mounts"]:
+        mount["source"] = mount["source"].replace(
+            three_site["podUID"], "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        )
+    assert opa_query(
+        tmp_path, three_site, three_generated, request,
+        "data.agent_policy.saw_storage_lab_mounts",
+    ) is False
+
+
+def test_replacement_requires_fresh_generator_environment(three_site, three_generated):
+    replacement = dict(three_site, podUID="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    # Identical registration and disk approvals do not authorize a new Pod UID.
+    assert M.volume_plan(replacement) == M.volume_plan(three_site)
+    original = M.generator_input(M.build(three_site), three_site)
+    renewed = M.generator_input(M.build(replacement), replacement)
+    for name in ["azure-disk-helper", "volume-wrapper"]:
+        old = next(c for c in original["spec"]["containers"] if c["name"] == name)
+        new = next(c for c in renewed["spec"]["containers"] if c["name"] == name)
+        assert next(e["value"] for e in old["env"] if e["name"] == "POD_UID") == three_site["podUID"]
+        assert next(e["value"] for e in new["env"] if e["name"] == "POD_UID") == replacement["podUID"]
+    with pytest.raises(M.ContractError, match="^LabGuestPolicyRejected$"):
+        compiled(replacement, three_generated)
+
+
+def test_fresh_pod_policy_changes_measurement_with_same_disks(three_site, three_generated):
+    import hashlib
+    import json
+
+    old = compiled(three_site, three_generated)
+    replacement = dict(three_site, podUID="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    prefix, data = three_generated
+    # Model the generator's resolved downward-API values for the new Pod.
+    fresh_data = json.loads(json.dumps(data).replace(three_site["podUID"], replacement["podUID"]))
+    new = compiled(replacement, (prefix, fresh_data))
+    assert hashlib.sha256(old.encode()).digest() != hashlib.sha256(new.encode()).digest()
+    old_data = json.loads(old.split("\n\npolicy_data := ", 1)[1].replace("__SAW_IDENTITY_JSON__", "null"))
+    new_data = json.loads(new.split("\n\npolicy_data := ", 1)[1].replace("__SAW_IDENTITY_JSON__", "null"))
+    assert old_data["saw_identity"] == new_data["saw_identity"]
+    assert new_data["saw_storage_lab"]["podUID"] == replacement["podUID"]
+    for mount, value in zip(new_data["saw_storage_lab"]["directMounts"]["mount-check"], replacement["volumes"]):
+        assert mount["source"] == (
+            "/var/lib/kubelet/pods/" + replacement["podUID"]
+            + "/volumes/kubernetes.io~csi/" + value["pvName"] + "/mount"
+        )

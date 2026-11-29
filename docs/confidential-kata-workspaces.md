@@ -1338,3 +1338,20 @@ The confidential form selects this profile by default.
 The profile does not qualify its image or prove confidential execution. Keep
 workspace creation blocked until the approved site values, measured init-data,
 Trustee resource policy, and live boot checks pass.
+
+### Pod replacement dependency
+
+The three-volume lab policy binds the actual Pod UID, the resolved helper
+and wrapper environment, and all three kubelet mount paths. A replacement Pod
+requires a fresh policy. Four executable regression cases verify rejection
+of the old policy and generator output, and a changed policy digest after
+regeneration. The targeted storage set has 182 passing checks.
+
+OpenShell currently places fixed init-data on the Sandbox template before the
+actual Pod exists. The bootstrap scheduling gate does not generate new storage
+policy or approve its measurement in Trustee. Integration needs a two-phase
+launch that reserves the Pod, validates its exact storage bindings, generates
+and verifies its policy measurement, obtains the registration-specific Trustee
+approval, and then releases the gate. Replacement must also revoke the obsolete
+instance. The launch authorizer and its approval scope need review before this
+mechanism can enter enrollment. The real SAW workspace test remains pending.
