@@ -276,6 +276,22 @@
           "type": "boolean"
         }
       }
+    },
+    "confidentialStorage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "serviceAccount"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "serviceAccount": {
+          "type": "string"
+        }
+      }
     }
   },
   "required": [

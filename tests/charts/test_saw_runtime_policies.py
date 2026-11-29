@@ -500,3 +500,38 @@ def test_manual_template_has_no_controller_owned_initdata_or_targets(tmp_path):
     assert 'variables.gated && !variables.hasInitdata' in create
     approved = next(v['expression'] for v in pod['spec']['variables'] if v['name'] == 'approved')
     assert "variables.hasInitdata && variables.initdata != ''" in approved
+
+
+def test_storage_delegation_is_off_by_default():
+    policy = render()['ValidatingAdmissionPolicy']
+    assert 'matchConditions' not in policy['spec']
+
+
+def test_storage_delegation_matches_canonical_native_scope(tmp_path):
+    import sys
+    sys.path.insert(0, str(ROOT/'kubernetes-runtime'))
+    from saw_kubernetes import storage_admission
+    config = instance_authority_values()
+    config['confidentialStorage'] = {'enabled':True,'serviceAccount':'storage-guest'}
+    path = tmp_path/'storage.yaml'; path.write_text(yaml.safe_dump(config))
+    rendered = helm_template('-f',str(path))
+    assert rendered.returncode == 0, rendered.stderr
+    policy = next(obj for obj in yaml.safe_load_all(rendered.stdout) if obj and obj['kind']=='ValidatingAdmissionPolicy'
+        and obj['metadata']['name']=='saw-saw-alice-runtime')
+    condition, = policy['spec']['matchConditions']
+    assert condition['name']=='confidential-storage-contract'
+    assert ' '.join(condition['expression'].split()) == '!('+storage_admission.scope('storage-guest')+')'
+
+
+@pytest.mark.parametrize('account', ['default','saw-alice-gateway','saw-sandbox','*','../foreign'])
+def test_storage_delegation_cannot_use_an_existing_runtime_account(tmp_path, account):
+    config = instance_authority_values()
+    config['confidentialStorage'] = {'enabled':True,'serviceAccount':account}
+    rejected(tmp_path,config,'ConfidentialStorageAccountRejected')
+
+
+def test_storage_delegation_needs_the_exact_single_slot_authority(tmp_path):
+    config = instance_authority_values()
+    config['confidentialStorage'] = {'enabled':True,'serviceAccount':'storage-guest'}
+    config['confidentialInstanceApproval']['enabled'] = False
+    rejected(tmp_path,config,'ConfidentialStorageAuthorityRequired')

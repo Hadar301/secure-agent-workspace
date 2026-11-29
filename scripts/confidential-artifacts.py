@@ -25,7 +25,7 @@ def site_for_profile(site, profile):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input"])
+    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input","storage-admission"])
     parser.add_argument("--values")
     parser.add_argument("--owner")
     parser.add_argument("--subject")
@@ -39,18 +39,45 @@ def main():
     parser.add_argument("--secret-store")
     parser.add_argument("--policy")
     parser.add_argument("--pod")
+    parser.add_argument("--storage-boundary", help="Reviewed public schema-3 storage JSON")
     parser.add_argument("--runtime-profile", help="Reviewed public CRI-O profile JSON")
     parser.add_argument("--output")
     args=parser.parse_args()
     if args.action in ("launch-input", "launch-policy"):
         if not args.pod or not args.output or (args.action == "launch-policy" and not args.policy):
             parser.error("launch actions require --pod and --output; launch-policy also requires --policy")
+    elif args.action == "storage-admission":
+        if not args.storage_boundary or not args.output:
+            parser.error("storage-admission requires --storage-boundary and --output")
     elif args.action == "initializer-input":
         if not all([args.owner, args.subject, args.workspace, args.sandbox]):
             parser.error("initializer-input requires --owner, --subject, --workspace and --sandbox")
     elif not args.values or not args.owner or not args.registration:
         parser.error("this action requires --values, --owner and --registration")
     try:
+        if args.action == "storage-admission":
+            sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
+            from saw_kubernetes import storage_admission, storage_contract
+            try:
+                def unique(pairs):
+                    result = {}
+                    for key, value in pairs:
+                        if key in result:
+                            raise ValueError()
+                        result[key] = value
+                    return result
+                config = storage_contract.validate(json.loads(
+                    Path(args.storage_boundary).read_text(), object_pairs_hook=unique))
+                result = storage_admission.resources(config)
+                encoded = yaml.safe_dump_all(result, sort_keys=False)
+                fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as stream:
+                    stream.write(encoded)
+            except (storage_admission.AdmissionError, storage_contract.StorageContractError) as error:
+                print(str(error), file=sys.stderr)
+                return 1
+            print("Prepared storage admission artifact; no objects were applied.")
+            return 0
         if args.action == "initializer-input":
             sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
             from saw_kubernetes.guest_initialize import configuration, InitializationError

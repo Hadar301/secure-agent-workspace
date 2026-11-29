@@ -1,0 +1,1436 @@
+{
+  "root": "k8s.io/api/core/v1.PodSpec",
+  "schemaVersion": 1,
+  "source": "k8s.io/api@v0.35.2",
+  "types": {
+    ".bool": {
+      "kind": "boolean"
+    },
+    ".int32": {
+      "kind": "integer"
+    },
+    ".int64": {
+      "kind": "integer"
+    },
+    ".string": {
+      "kind": "string"
+    },
+    "[]int32": {
+      "kind": "list",
+      "item": ".int32"
+    },
+    "[]int64": {
+      "kind": "list",
+      "item": ".int64"
+    },
+    "[]string": {
+      "kind": "list",
+      "item": ".string"
+    },
+    "[]v1.Capability": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.Capability"
+    },
+    "[]v1.Container": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.Container"
+    },
+    "[]v1.ContainerPort": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.ContainerPort"
+    },
+    "[]v1.ContainerResizePolicy": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.ContainerResizePolicy"
+    },
+    "[]v1.ContainerRestartRule": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.ContainerRestartRule"
+    },
+    "[]v1.DownwardAPIVolumeFile": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.DownwardAPIVolumeFile"
+    },
+    "[]v1.EnvFromSource": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.EnvFromSource"
+    },
+    "[]v1.EnvVar": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.EnvVar"
+    },
+    "[]v1.EphemeralContainer": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.EphemeralContainer"
+    },
+    "[]v1.HTTPHeader": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.HTTPHeader"
+    },
+    "[]v1.HostAlias": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.HostAlias"
+    },
+    "[]v1.KeyToPath": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.KeyToPath"
+    },
+    "[]v1.LabelSelectorRequirement": {
+      "kind": "list",
+      "item": "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelectorRequirement"
+    },
+    "[]v1.LocalObjectReference": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.LocalObjectReference"
+    },
+    "[]v1.ManagedFieldsEntry": {
+      "kind": "list",
+      "item": "k8s.io/apimachinery/pkg/apis/meta/v1.ManagedFieldsEntry"
+    },
+    "[]v1.NodeSelectorRequirement": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.NodeSelectorRequirement"
+    },
+    "[]v1.NodeSelectorTerm": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.NodeSelectorTerm"
+    },
+    "[]v1.OwnerReference": {
+      "kind": "list",
+      "item": "k8s.io/apimachinery/pkg/apis/meta/v1.OwnerReference"
+    },
+    "[]v1.PersistentVolumeAccessMode": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.PersistentVolumeAccessMode"
+    },
+    "[]v1.PodAffinityTerm": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.PodAffinityTerm"
+    },
+    "[]v1.PodDNSConfigOption": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.PodDNSConfigOption"
+    },
+    "[]v1.PodReadinessGate": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.PodReadinessGate"
+    },
+    "[]v1.PodResourceClaim": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.PodResourceClaim"
+    },
+    "[]v1.PodSchedulingGate": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.PodSchedulingGate"
+    },
+    "[]v1.PreferredSchedulingTerm": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.PreferredSchedulingTerm"
+    },
+    "[]v1.ResourceClaim": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.ResourceClaim"
+    },
+    "[]v1.Sysctl": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.Sysctl"
+    },
+    "[]v1.Toleration": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.Toleration"
+    },
+    "[]v1.TopologySpreadConstraint": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.TopologySpreadConstraint"
+    },
+    "[]v1.Volume": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.Volume"
+    },
+    "[]v1.VolumeDevice": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.VolumeDevice"
+    },
+    "[]v1.VolumeMount": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.VolumeMount"
+    },
+    "[]v1.VolumeProjection": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.VolumeProjection"
+    },
+    "[]v1.WeightedPodAffinityTerm": {
+      "kind": "list",
+      "item": "k8s.io/api/core/v1.WeightedPodAffinityTerm"
+    },
+    "k8s.io/api/core/v1.AWSElasticBlockStoreVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "partition": ".int32",
+        "readOnly": ".bool",
+        "volumeID": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.Affinity": {
+      "kind": "object",
+      "fields": {
+        "nodeAffinity": "k8s.io/api/core/v1.NodeAffinity",
+        "podAffinity": "k8s.io/api/core/v1.PodAffinity",
+        "podAntiAffinity": "k8s.io/api/core/v1.PodAntiAffinity"
+      }
+    },
+    "k8s.io/api/core/v1.AppArmorProfile": {
+      "kind": "object",
+      "fields": {
+        "localhostProfile": ".string",
+        "type": "k8s.io/api/core/v1.AppArmorProfileType"
+      }
+    },
+    "k8s.io/api/core/v1.AppArmorProfileType": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.AzureDataDiskCachingMode": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.AzureDataDiskKind": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.AzureDiskVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "cachingMode": "k8s.io/api/core/v1.AzureDataDiskCachingMode",
+        "diskName": ".string",
+        "diskURI": ".string",
+        "fsType": ".string",
+        "kind": "k8s.io/api/core/v1.AzureDataDiskKind",
+        "readOnly": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.AzureFileVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "readOnly": ".bool",
+        "secretName": ".string",
+        "shareName": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.CSIVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "driver": ".string",
+        "fsType": ".string",
+        "nodePublishSecretRef": "k8s.io/api/core/v1.LocalObjectReference",
+        "readOnly": ".bool",
+        "volumeAttributes": "map[string]string"
+      }
+    },
+    "k8s.io/api/core/v1.Capabilities": {
+      "kind": "object",
+      "fields": {
+        "add": "[]v1.Capability",
+        "drop": "[]v1.Capability"
+      }
+    },
+    "k8s.io/api/core/v1.Capability": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.CephFSVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "monitors": "[]string",
+        "path": ".string",
+        "readOnly": ".bool",
+        "secretFile": ".string",
+        "secretRef": "k8s.io/api/core/v1.LocalObjectReference",
+        "user": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.CinderVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "readOnly": ".bool",
+        "secretRef": "k8s.io/api/core/v1.LocalObjectReference",
+        "volumeID": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.ClusterTrustBundleProjection": {
+      "kind": "object",
+      "fields": {
+        "labelSelector": "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelector",
+        "name": ".string",
+        "optional": ".bool",
+        "path": ".string",
+        "signerName": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.ConfigMapEnvSource": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "optional": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.ConfigMapKeySelector": {
+      "kind": "object",
+      "fields": {
+        "key": ".string",
+        "name": ".string",
+        "optional": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.ConfigMapProjection": {
+      "kind": "object",
+      "fields": {
+        "items": "[]v1.KeyToPath",
+        "name": ".string",
+        "optional": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.ConfigMapVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "defaultMode": ".int32",
+        "items": "[]v1.KeyToPath",
+        "name": ".string",
+        "optional": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.Container": {
+      "kind": "object",
+      "fields": {
+        "args": "[]string",
+        "command": "[]string",
+        "env": "[]v1.EnvVar",
+        "envFrom": "[]v1.EnvFromSource",
+        "image": ".string",
+        "imagePullPolicy": "k8s.io/api/core/v1.PullPolicy",
+        "lifecycle": "k8s.io/api/core/v1.Lifecycle",
+        "livenessProbe": "k8s.io/api/core/v1.Probe",
+        "name": ".string",
+        "ports": "[]v1.ContainerPort",
+        "readinessProbe": "k8s.io/api/core/v1.Probe",
+        "resizePolicy": "[]v1.ContainerResizePolicy",
+        "resources": "k8s.io/api/core/v1.ResourceRequirements",
+        "restartPolicy": "k8s.io/api/core/v1.ContainerRestartPolicy",
+        "restartPolicyRules": "[]v1.ContainerRestartRule",
+        "securityContext": "k8s.io/api/core/v1.SecurityContext",
+        "startupProbe": "k8s.io/api/core/v1.Probe",
+        "stdin": ".bool",
+        "stdinOnce": ".bool",
+        "terminationMessagePath": ".string",
+        "terminationMessagePolicy": "k8s.io/api/core/v1.TerminationMessagePolicy",
+        "tty": ".bool",
+        "volumeDevices": "[]v1.VolumeDevice",
+        "volumeMounts": "[]v1.VolumeMount",
+        "workingDir": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.ContainerPort": {
+      "kind": "object",
+      "fields": {
+        "containerPort": ".int32",
+        "hostIP": ".string",
+        "hostPort": ".int32",
+        "name": ".string",
+        "protocol": "k8s.io/api/core/v1.Protocol"
+      }
+    },
+    "k8s.io/api/core/v1.ContainerResizePolicy": {
+      "kind": "object",
+      "fields": {
+        "resourceName": "k8s.io/api/core/v1.ResourceName",
+        "restartPolicy": "k8s.io/api/core/v1.ResourceResizeRestartPolicy"
+      }
+    },
+    "k8s.io/api/core/v1.ContainerRestartPolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.ContainerRestartRule": {
+      "kind": "object",
+      "fields": {
+        "action": "k8s.io/api/core/v1.ContainerRestartRuleAction",
+        "exitCodes": "k8s.io/api/core/v1.ContainerRestartRuleOnExitCodes"
+      }
+    },
+    "k8s.io/api/core/v1.ContainerRestartRuleAction": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.ContainerRestartRuleOnExitCodes": {
+      "kind": "object",
+      "fields": {
+        "operator": "k8s.io/api/core/v1.ContainerRestartRuleOnExitCodesOperator",
+        "values": "[]int32"
+      }
+    },
+    "k8s.io/api/core/v1.ContainerRestartRuleOnExitCodesOperator": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.DNSPolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.DownwardAPIProjection": {
+      "kind": "object",
+      "fields": {
+        "items": "[]v1.DownwardAPIVolumeFile"
+      }
+    },
+    "k8s.io/api/core/v1.DownwardAPIVolumeFile": {
+      "kind": "object",
+      "fields": {
+        "fieldRef": "k8s.io/api/core/v1.ObjectFieldSelector",
+        "mode": ".int32",
+        "path": ".string",
+        "resourceFieldRef": "k8s.io/api/core/v1.ResourceFieldSelector"
+      }
+    },
+    "k8s.io/api/core/v1.DownwardAPIVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "defaultMode": ".int32",
+        "items": "[]v1.DownwardAPIVolumeFile"
+      }
+    },
+    "k8s.io/api/core/v1.EmptyDirVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "medium": "k8s.io/api/core/v1.StorageMedium",
+        "sizeLimit": "k8s.io/apimachinery/pkg/api/resource.Quantity"
+      }
+    },
+    "k8s.io/api/core/v1.EnvFromSource": {
+      "kind": "object",
+      "fields": {
+        "configMapRef": "k8s.io/api/core/v1.ConfigMapEnvSource",
+        "prefix": ".string",
+        "secretRef": "k8s.io/api/core/v1.SecretEnvSource"
+      }
+    },
+    "k8s.io/api/core/v1.EnvVar": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "value": ".string",
+        "valueFrom": "k8s.io/api/core/v1.EnvVarSource"
+      }
+    },
+    "k8s.io/api/core/v1.EnvVarSource": {
+      "kind": "object",
+      "fields": {
+        "configMapKeyRef": "k8s.io/api/core/v1.ConfigMapKeySelector",
+        "fieldRef": "k8s.io/api/core/v1.ObjectFieldSelector",
+        "fileKeyRef": "k8s.io/api/core/v1.FileKeySelector",
+        "resourceFieldRef": "k8s.io/api/core/v1.ResourceFieldSelector",
+        "secretKeyRef": "k8s.io/api/core/v1.SecretKeySelector"
+      }
+    },
+    "k8s.io/api/core/v1.EphemeralContainer": {
+      "kind": "object",
+      "fields": {
+        "args": "[]string",
+        "command": "[]string",
+        "env": "[]v1.EnvVar",
+        "envFrom": "[]v1.EnvFromSource",
+        "image": ".string",
+        "imagePullPolicy": "k8s.io/api/core/v1.PullPolicy",
+        "lifecycle": "k8s.io/api/core/v1.Lifecycle",
+        "livenessProbe": "k8s.io/api/core/v1.Probe",
+        "name": ".string",
+        "ports": "[]v1.ContainerPort",
+        "readinessProbe": "k8s.io/api/core/v1.Probe",
+        "resizePolicy": "[]v1.ContainerResizePolicy",
+        "resources": "k8s.io/api/core/v1.ResourceRequirements",
+        "restartPolicy": "k8s.io/api/core/v1.ContainerRestartPolicy",
+        "restartPolicyRules": "[]v1.ContainerRestartRule",
+        "securityContext": "k8s.io/api/core/v1.SecurityContext",
+        "startupProbe": "k8s.io/api/core/v1.Probe",
+        "stdin": ".bool",
+        "stdinOnce": ".bool",
+        "targetContainerName": ".string",
+        "terminationMessagePath": ".string",
+        "terminationMessagePolicy": "k8s.io/api/core/v1.TerminationMessagePolicy",
+        "tty": ".bool",
+        "volumeDevices": "[]v1.VolumeDevice",
+        "volumeMounts": "[]v1.VolumeMount",
+        "workingDir": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.EphemeralContainerCommon": {
+      "kind": "object",
+      "fields": {
+        "args": "[]string",
+        "command": "[]string",
+        "env": "[]v1.EnvVar",
+        "envFrom": "[]v1.EnvFromSource",
+        "image": ".string",
+        "imagePullPolicy": "k8s.io/api/core/v1.PullPolicy",
+        "lifecycle": "k8s.io/api/core/v1.Lifecycle",
+        "livenessProbe": "k8s.io/api/core/v1.Probe",
+        "name": ".string",
+        "ports": "[]v1.ContainerPort",
+        "readinessProbe": "k8s.io/api/core/v1.Probe",
+        "resizePolicy": "[]v1.ContainerResizePolicy",
+        "resources": "k8s.io/api/core/v1.ResourceRequirements",
+        "restartPolicy": "k8s.io/api/core/v1.ContainerRestartPolicy",
+        "restartPolicyRules": "[]v1.ContainerRestartRule",
+        "securityContext": "k8s.io/api/core/v1.SecurityContext",
+        "startupProbe": "k8s.io/api/core/v1.Probe",
+        "stdin": ".bool",
+        "stdinOnce": ".bool",
+        "terminationMessagePath": ".string",
+        "terminationMessagePolicy": "k8s.io/api/core/v1.TerminationMessagePolicy",
+        "tty": ".bool",
+        "volumeDevices": "[]v1.VolumeDevice",
+        "volumeMounts": "[]v1.VolumeMount",
+        "workingDir": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.EphemeralVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "volumeClaimTemplate": "k8s.io/api/core/v1.PersistentVolumeClaimTemplate"
+      }
+    },
+    "k8s.io/api/core/v1.ExecAction": {
+      "kind": "object",
+      "fields": {
+        "command": "[]string"
+      }
+    },
+    "k8s.io/api/core/v1.FCVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "lun": ".int32",
+        "readOnly": ".bool",
+        "targetWWNs": "[]string",
+        "wwids": "[]string"
+      }
+    },
+    "k8s.io/api/core/v1.FileKeySelector": {
+      "kind": "object",
+      "fields": {
+        "key": ".string",
+        "optional": ".bool",
+        "path": ".string",
+        "volumeName": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.FlexVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "driver": ".string",
+        "fsType": ".string",
+        "options": "map[string]string",
+        "readOnly": ".bool",
+        "secretRef": "k8s.io/api/core/v1.LocalObjectReference"
+      }
+    },
+    "k8s.io/api/core/v1.FlockerVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "datasetName": ".string",
+        "datasetUUID": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.GCEPersistentDiskVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "partition": ".int32",
+        "pdName": ".string",
+        "readOnly": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.GRPCAction": {
+      "kind": "object",
+      "fields": {
+        "port": ".int32",
+        "service": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.GitRepoVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "directory": ".string",
+        "repository": ".string",
+        "revision": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.GlusterfsVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "endpoints": ".string",
+        "path": ".string",
+        "readOnly": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.HTTPGetAction": {
+      "kind": "object",
+      "fields": {
+        "host": ".string",
+        "httpHeaders": "[]v1.HTTPHeader",
+        "path": ".string",
+        "port": "k8s.io/apimachinery/pkg/util/intstr.IntOrString",
+        "scheme": "k8s.io/api/core/v1.URIScheme"
+      }
+    },
+    "k8s.io/api/core/v1.HTTPHeader": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "value": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.HostAlias": {
+      "kind": "object",
+      "fields": {
+        "hostnames": "[]string",
+        "ip": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.HostPathType": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.HostPathVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "path": ".string",
+        "type": "k8s.io/api/core/v1.HostPathType"
+      }
+    },
+    "k8s.io/api/core/v1.ISCSIVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "chapAuthDiscovery": ".bool",
+        "chapAuthSession": ".bool",
+        "fsType": ".string",
+        "initiatorName": ".string",
+        "iqn": ".string",
+        "iscsiInterface": ".string",
+        "lun": ".int32",
+        "portals": "[]string",
+        "readOnly": ".bool",
+        "secretRef": "k8s.io/api/core/v1.LocalObjectReference",
+        "targetPortal": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.ImageVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "pullPolicy": "k8s.io/api/core/v1.PullPolicy",
+        "reference": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.KeyToPath": {
+      "kind": "object",
+      "fields": {
+        "key": ".string",
+        "mode": ".int32",
+        "path": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.Lifecycle": {
+      "kind": "object",
+      "fields": {
+        "postStart": "k8s.io/api/core/v1.LifecycleHandler",
+        "preStop": "k8s.io/api/core/v1.LifecycleHandler",
+        "stopSignal": "k8s.io/api/core/v1.Signal"
+      }
+    },
+    "k8s.io/api/core/v1.LifecycleHandler": {
+      "kind": "object",
+      "fields": {
+        "exec": "k8s.io/api/core/v1.ExecAction",
+        "httpGet": "k8s.io/api/core/v1.HTTPGetAction",
+        "sleep": "k8s.io/api/core/v1.SleepAction",
+        "tcpSocket": "k8s.io/api/core/v1.TCPSocketAction"
+      }
+    },
+    "k8s.io/api/core/v1.LocalObjectReference": {
+      "kind": "object",
+      "fields": {
+        "name": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.MountPropagationMode": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.NFSVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "path": ".string",
+        "readOnly": ".bool",
+        "server": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.NodeAffinity": {
+      "kind": "object",
+      "fields": {
+        "preferredDuringSchedulingIgnoredDuringExecution": "[]v1.PreferredSchedulingTerm",
+        "requiredDuringSchedulingIgnoredDuringExecution": "k8s.io/api/core/v1.NodeSelector"
+      }
+    },
+    "k8s.io/api/core/v1.NodeInclusionPolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.NodeSelector": {
+      "kind": "object",
+      "fields": {
+        "nodeSelectorTerms": "[]v1.NodeSelectorTerm"
+      }
+    },
+    "k8s.io/api/core/v1.NodeSelectorOperator": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.NodeSelectorRequirement": {
+      "kind": "object",
+      "fields": {
+        "key": ".string",
+        "operator": "k8s.io/api/core/v1.NodeSelectorOperator",
+        "values": "[]string"
+      }
+    },
+    "k8s.io/api/core/v1.NodeSelectorTerm": {
+      "kind": "object",
+      "fields": {
+        "matchExpressions": "[]v1.NodeSelectorRequirement",
+        "matchFields": "[]v1.NodeSelectorRequirement"
+      }
+    },
+    "k8s.io/api/core/v1.OSName": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.ObjectFieldSelector": {
+      "kind": "object",
+      "fields": {
+        "apiVersion": ".string",
+        "fieldPath": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.PersistentVolumeAccessMode": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.PersistentVolumeClaimSpec": {
+      "kind": "object",
+      "fields": {
+        "accessModes": "[]v1.PersistentVolumeAccessMode",
+        "dataSource": "k8s.io/api/core/v1.TypedLocalObjectReference",
+        "dataSourceRef": "k8s.io/api/core/v1.TypedObjectReference",
+        "resources": "k8s.io/api/core/v1.VolumeResourceRequirements",
+        "selector": "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelector",
+        "storageClassName": ".string",
+        "volumeAttributesClassName": ".string",
+        "volumeMode": "k8s.io/api/core/v1.PersistentVolumeMode",
+        "volumeName": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.PersistentVolumeClaimTemplate": {
+      "kind": "object",
+      "fields": {
+        "metadata": "k8s.io/apimachinery/pkg/apis/meta/v1.ObjectMeta",
+        "spec": "k8s.io/api/core/v1.PersistentVolumeClaimSpec"
+      }
+    },
+    "k8s.io/api/core/v1.PersistentVolumeClaimVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "claimName": ".string",
+        "readOnly": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.PersistentVolumeMode": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.PhotonPersistentDiskVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "pdID": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.PodAffinity": {
+      "kind": "object",
+      "fields": {
+        "preferredDuringSchedulingIgnoredDuringExecution": "[]v1.WeightedPodAffinityTerm",
+        "requiredDuringSchedulingIgnoredDuringExecution": "[]v1.PodAffinityTerm"
+      }
+    },
+    "k8s.io/api/core/v1.PodAffinityTerm": {
+      "kind": "object",
+      "fields": {
+        "labelSelector": "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelector",
+        "matchLabelKeys": "[]string",
+        "mismatchLabelKeys": "[]string",
+        "namespaceSelector": "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelector",
+        "namespaces": "[]string",
+        "topologyKey": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.PodAntiAffinity": {
+      "kind": "object",
+      "fields": {
+        "preferredDuringSchedulingIgnoredDuringExecution": "[]v1.WeightedPodAffinityTerm",
+        "requiredDuringSchedulingIgnoredDuringExecution": "[]v1.PodAffinityTerm"
+      }
+    },
+    "k8s.io/api/core/v1.PodCertificateProjection": {
+      "kind": "object",
+      "fields": {
+        "certificateChainPath": ".string",
+        "credentialBundlePath": ".string",
+        "keyPath": ".string",
+        "keyType": ".string",
+        "maxExpirationSeconds": ".int32",
+        "signerName": ".string",
+        "userAnnotations": "map[string]string"
+      }
+    },
+    "k8s.io/api/core/v1.PodConditionType": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.PodDNSConfig": {
+      "kind": "object",
+      "fields": {
+        "nameservers": "[]string",
+        "options": "[]v1.PodDNSConfigOption",
+        "searches": "[]string"
+      }
+    },
+    "k8s.io/api/core/v1.PodDNSConfigOption": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "value": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.PodFSGroupChangePolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.PodOS": {
+      "kind": "object",
+      "fields": {
+        "name": "k8s.io/api/core/v1.OSName"
+      }
+    },
+    "k8s.io/api/core/v1.PodReadinessGate": {
+      "kind": "object",
+      "fields": {
+        "conditionType": "k8s.io/api/core/v1.PodConditionType"
+      }
+    },
+    "k8s.io/api/core/v1.PodResourceClaim": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "resourceClaimName": ".string",
+        "resourceClaimTemplateName": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.PodSELinuxChangePolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.PodSchedulingGate": {
+      "kind": "object",
+      "fields": {
+        "name": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.PodSecurityContext": {
+      "kind": "object",
+      "fields": {
+        "appArmorProfile": "k8s.io/api/core/v1.AppArmorProfile",
+        "fsGroup": ".int64",
+        "fsGroupChangePolicy": "k8s.io/api/core/v1.PodFSGroupChangePolicy",
+        "runAsGroup": ".int64",
+        "runAsNonRoot": ".bool",
+        "runAsUser": ".int64",
+        "seLinuxChangePolicy": "k8s.io/api/core/v1.PodSELinuxChangePolicy",
+        "seLinuxOptions": "k8s.io/api/core/v1.SELinuxOptions",
+        "seccompProfile": "k8s.io/api/core/v1.SeccompProfile",
+        "supplementalGroups": "[]int64",
+        "supplementalGroupsPolicy": "k8s.io/api/core/v1.SupplementalGroupsPolicy",
+        "sysctls": "[]v1.Sysctl",
+        "windowsOptions": "k8s.io/api/core/v1.WindowsSecurityContextOptions"
+      }
+    },
+    "k8s.io/api/core/v1.PodSpec": {
+      "kind": "object",
+      "fields": {
+        "activeDeadlineSeconds": ".int64",
+        "affinity": "k8s.io/api/core/v1.Affinity",
+        "automountServiceAccountToken": ".bool",
+        "containers": "[]v1.Container",
+        "dnsConfig": "k8s.io/api/core/v1.PodDNSConfig",
+        "dnsPolicy": "k8s.io/api/core/v1.DNSPolicy",
+        "enableServiceLinks": ".bool",
+        "ephemeralContainers": "[]v1.EphemeralContainer",
+        "hostAliases": "[]v1.HostAlias",
+        "hostIPC": ".bool",
+        "hostNetwork": ".bool",
+        "hostPID": ".bool",
+        "hostUsers": ".bool",
+        "hostname": ".string",
+        "hostnameOverride": ".string",
+        "imagePullSecrets": "[]v1.LocalObjectReference",
+        "initContainers": "[]v1.Container",
+        "nodeName": ".string",
+        "nodeSelector": "map[string]string",
+        "os": "k8s.io/api/core/v1.PodOS",
+        "overhead": "k8s.io/api/core/v1.ResourceList",
+        "preemptionPolicy": "k8s.io/api/core/v1.PreemptionPolicy",
+        "priority": ".int32",
+        "priorityClassName": ".string",
+        "readinessGates": "[]v1.PodReadinessGate",
+        "resourceClaims": "[]v1.PodResourceClaim",
+        "resources": "k8s.io/api/core/v1.ResourceRequirements",
+        "restartPolicy": "k8s.io/api/core/v1.RestartPolicy",
+        "runtimeClassName": ".string",
+        "schedulerName": ".string",
+        "schedulingGates": "[]v1.PodSchedulingGate",
+        "securityContext": "k8s.io/api/core/v1.PodSecurityContext",
+        "serviceAccount": ".string",
+        "serviceAccountName": ".string",
+        "setHostnameAsFQDN": ".bool",
+        "shareProcessNamespace": ".bool",
+        "subdomain": ".string",
+        "terminationGracePeriodSeconds": ".int64",
+        "tolerations": "[]v1.Toleration",
+        "topologySpreadConstraints": "[]v1.TopologySpreadConstraint",
+        "volumes": "[]v1.Volume",
+        "workloadRef": "k8s.io/api/core/v1.WorkloadReference"
+      }
+    },
+    "k8s.io/api/core/v1.PortworxVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "readOnly": ".bool",
+        "volumeID": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.PreemptionPolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.PreferredSchedulingTerm": {
+      "kind": "object",
+      "fields": {
+        "preference": "k8s.io/api/core/v1.NodeSelectorTerm",
+        "weight": ".int32"
+      }
+    },
+    "k8s.io/api/core/v1.Probe": {
+      "kind": "object",
+      "fields": {
+        "exec": "k8s.io/api/core/v1.ExecAction",
+        "failureThreshold": ".int32",
+        "grpc": "k8s.io/api/core/v1.GRPCAction",
+        "httpGet": "k8s.io/api/core/v1.HTTPGetAction",
+        "initialDelaySeconds": ".int32",
+        "periodSeconds": ".int32",
+        "successThreshold": ".int32",
+        "tcpSocket": "k8s.io/api/core/v1.TCPSocketAction",
+        "terminationGracePeriodSeconds": ".int64",
+        "timeoutSeconds": ".int32"
+      }
+    },
+    "k8s.io/api/core/v1.ProbeHandler": {
+      "kind": "object",
+      "fields": {
+        "exec": "k8s.io/api/core/v1.ExecAction",
+        "grpc": "k8s.io/api/core/v1.GRPCAction",
+        "httpGet": "k8s.io/api/core/v1.HTTPGetAction",
+        "tcpSocket": "k8s.io/api/core/v1.TCPSocketAction"
+      }
+    },
+    "k8s.io/api/core/v1.ProcMountType": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.ProjectedVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "defaultMode": ".int32",
+        "sources": "[]v1.VolumeProjection"
+      }
+    },
+    "k8s.io/api/core/v1.Protocol": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.PullPolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.QuobyteVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "group": ".string",
+        "readOnly": ".bool",
+        "registry": ".string",
+        "tenant": ".string",
+        "user": ".string",
+        "volume": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.RBDVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "image": ".string",
+        "keyring": ".string",
+        "monitors": "[]string",
+        "pool": ".string",
+        "readOnly": ".bool",
+        "secretRef": "k8s.io/api/core/v1.LocalObjectReference",
+        "user": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.RecursiveReadOnlyMode": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.ResourceClaim": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "request": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.ResourceFieldSelector": {
+      "kind": "object",
+      "fields": {
+        "containerName": ".string",
+        "divisor": "k8s.io/apimachinery/pkg/api/resource.Quantity",
+        "resource": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.ResourceList": {
+      "kind": "map",
+      "item": "k8s.io/apimachinery/pkg/api/resource.Quantity"
+    },
+    "k8s.io/api/core/v1.ResourceName": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.ResourceRequirements": {
+      "kind": "object",
+      "fields": {
+        "claims": "[]v1.ResourceClaim",
+        "limits": "k8s.io/api/core/v1.ResourceList",
+        "requests": "k8s.io/api/core/v1.ResourceList"
+      }
+    },
+    "k8s.io/api/core/v1.ResourceResizeRestartPolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.RestartPolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.SELinuxOptions": {
+      "kind": "object",
+      "fields": {
+        "level": ".string",
+        "role": ".string",
+        "type": ".string",
+        "user": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.ScaleIOVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "gateway": ".string",
+        "protectionDomain": ".string",
+        "readOnly": ".bool",
+        "secretRef": "k8s.io/api/core/v1.LocalObjectReference",
+        "sslEnabled": ".bool",
+        "storageMode": ".string",
+        "storagePool": ".string",
+        "system": ".string",
+        "volumeName": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.SeccompProfile": {
+      "kind": "object",
+      "fields": {
+        "localhostProfile": ".string",
+        "type": "k8s.io/api/core/v1.SeccompProfileType"
+      }
+    },
+    "k8s.io/api/core/v1.SeccompProfileType": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.SecretEnvSource": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "optional": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.SecretKeySelector": {
+      "kind": "object",
+      "fields": {
+        "key": ".string",
+        "name": ".string",
+        "optional": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.SecretProjection": {
+      "kind": "object",
+      "fields": {
+        "items": "[]v1.KeyToPath",
+        "name": ".string",
+        "optional": ".bool"
+      }
+    },
+    "k8s.io/api/core/v1.SecretVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "defaultMode": ".int32",
+        "items": "[]v1.KeyToPath",
+        "optional": ".bool",
+        "secretName": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.SecurityContext": {
+      "kind": "object",
+      "fields": {
+        "allowPrivilegeEscalation": ".bool",
+        "appArmorProfile": "k8s.io/api/core/v1.AppArmorProfile",
+        "capabilities": "k8s.io/api/core/v1.Capabilities",
+        "privileged": ".bool",
+        "procMount": "k8s.io/api/core/v1.ProcMountType",
+        "readOnlyRootFilesystem": ".bool",
+        "runAsGroup": ".int64",
+        "runAsNonRoot": ".bool",
+        "runAsUser": ".int64",
+        "seLinuxOptions": "k8s.io/api/core/v1.SELinuxOptions",
+        "seccompProfile": "k8s.io/api/core/v1.SeccompProfile",
+        "windowsOptions": "k8s.io/api/core/v1.WindowsSecurityContextOptions"
+      }
+    },
+    "k8s.io/api/core/v1.ServiceAccountTokenProjection": {
+      "kind": "object",
+      "fields": {
+        "audience": ".string",
+        "expirationSeconds": ".int64",
+        "path": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.Signal": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.SleepAction": {
+      "kind": "object",
+      "fields": {
+        "seconds": ".int64"
+      }
+    },
+    "k8s.io/api/core/v1.StorageMedium": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.StorageOSVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "readOnly": ".bool",
+        "secretRef": "k8s.io/api/core/v1.LocalObjectReference",
+        "volumeName": ".string",
+        "volumeNamespace": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.SupplementalGroupsPolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.Sysctl": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "value": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.TCPSocketAction": {
+      "kind": "object",
+      "fields": {
+        "host": ".string",
+        "port": "k8s.io/apimachinery/pkg/util/intstr.IntOrString"
+      }
+    },
+    "k8s.io/api/core/v1.TaintEffect": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.TerminationMessagePolicy": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.Toleration": {
+      "kind": "object",
+      "fields": {
+        "effect": "k8s.io/api/core/v1.TaintEffect",
+        "key": ".string",
+        "operator": "k8s.io/api/core/v1.TolerationOperator",
+        "tolerationSeconds": ".int64",
+        "value": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.TolerationOperator": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.TopologySpreadConstraint": {
+      "kind": "object",
+      "fields": {
+        "labelSelector": "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelector",
+        "matchLabelKeys": "[]string",
+        "maxSkew": ".int32",
+        "minDomains": ".int32",
+        "nodeAffinityPolicy": "k8s.io/api/core/v1.NodeInclusionPolicy",
+        "nodeTaintsPolicy": "k8s.io/api/core/v1.NodeInclusionPolicy",
+        "topologyKey": ".string",
+        "whenUnsatisfiable": "k8s.io/api/core/v1.UnsatisfiableConstraintAction"
+      }
+    },
+    "k8s.io/api/core/v1.TypedLocalObjectReference": {
+      "kind": "object",
+      "fields": {
+        "apiGroup": ".string",
+        "kind": ".string",
+        "name": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.TypedObjectReference": {
+      "kind": "object",
+      "fields": {
+        "apiGroup": ".string",
+        "kind": ".string",
+        "name": ".string",
+        "namespace": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.URIScheme": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.UnsatisfiableConstraintAction": {
+      "kind": "string"
+    },
+    "k8s.io/api/core/v1.Volume": {
+      "kind": "object",
+      "fields": {
+        "awsElasticBlockStore": "k8s.io/api/core/v1.AWSElasticBlockStoreVolumeSource",
+        "azureDisk": "k8s.io/api/core/v1.AzureDiskVolumeSource",
+        "azureFile": "k8s.io/api/core/v1.AzureFileVolumeSource",
+        "cephfs": "k8s.io/api/core/v1.CephFSVolumeSource",
+        "cinder": "k8s.io/api/core/v1.CinderVolumeSource",
+        "configMap": "k8s.io/api/core/v1.ConfigMapVolumeSource",
+        "csi": "k8s.io/api/core/v1.CSIVolumeSource",
+        "downwardAPI": "k8s.io/api/core/v1.DownwardAPIVolumeSource",
+        "emptyDir": "k8s.io/api/core/v1.EmptyDirVolumeSource",
+        "ephemeral": "k8s.io/api/core/v1.EphemeralVolumeSource",
+        "fc": "k8s.io/api/core/v1.FCVolumeSource",
+        "flexVolume": "k8s.io/api/core/v1.FlexVolumeSource",
+        "flocker": "k8s.io/api/core/v1.FlockerVolumeSource",
+        "gcePersistentDisk": "k8s.io/api/core/v1.GCEPersistentDiskVolumeSource",
+        "gitRepo": "k8s.io/api/core/v1.GitRepoVolumeSource",
+        "glusterfs": "k8s.io/api/core/v1.GlusterfsVolumeSource",
+        "hostPath": "k8s.io/api/core/v1.HostPathVolumeSource",
+        "image": "k8s.io/api/core/v1.ImageVolumeSource",
+        "iscsi": "k8s.io/api/core/v1.ISCSIVolumeSource",
+        "name": ".string",
+        "nfs": "k8s.io/api/core/v1.NFSVolumeSource",
+        "persistentVolumeClaim": "k8s.io/api/core/v1.PersistentVolumeClaimVolumeSource",
+        "photonPersistentDisk": "k8s.io/api/core/v1.PhotonPersistentDiskVolumeSource",
+        "portworxVolume": "k8s.io/api/core/v1.PortworxVolumeSource",
+        "projected": "k8s.io/api/core/v1.ProjectedVolumeSource",
+        "quobyte": "k8s.io/api/core/v1.QuobyteVolumeSource",
+        "rbd": "k8s.io/api/core/v1.RBDVolumeSource",
+        "scaleIO": "k8s.io/api/core/v1.ScaleIOVolumeSource",
+        "secret": "k8s.io/api/core/v1.SecretVolumeSource",
+        "storageos": "k8s.io/api/core/v1.StorageOSVolumeSource",
+        "vsphereVolume": "k8s.io/api/core/v1.VsphereVirtualDiskVolumeSource"
+      }
+    },
+    "k8s.io/api/core/v1.VolumeDevice": {
+      "kind": "object",
+      "fields": {
+        "devicePath": ".string",
+        "name": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.VolumeMount": {
+      "kind": "object",
+      "fields": {
+        "mountPath": ".string",
+        "mountPropagation": "k8s.io/api/core/v1.MountPropagationMode",
+        "name": ".string",
+        "readOnly": ".bool",
+        "recursiveReadOnly": "k8s.io/api/core/v1.RecursiveReadOnlyMode",
+        "subPath": ".string",
+        "subPathExpr": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.VolumeProjection": {
+      "kind": "object",
+      "fields": {
+        "clusterTrustBundle": "k8s.io/api/core/v1.ClusterTrustBundleProjection",
+        "configMap": "k8s.io/api/core/v1.ConfigMapProjection",
+        "downwardAPI": "k8s.io/api/core/v1.DownwardAPIProjection",
+        "podCertificate": "k8s.io/api/core/v1.PodCertificateProjection",
+        "secret": "k8s.io/api/core/v1.SecretProjection",
+        "serviceAccountToken": "k8s.io/api/core/v1.ServiceAccountTokenProjection"
+      }
+    },
+    "k8s.io/api/core/v1.VolumeResourceRequirements": {
+      "kind": "object",
+      "fields": {
+        "limits": "k8s.io/api/core/v1.ResourceList",
+        "requests": "k8s.io/api/core/v1.ResourceList"
+      }
+    },
+    "k8s.io/api/core/v1.VolumeSource": {
+      "kind": "object",
+      "fields": {
+        "awsElasticBlockStore": "k8s.io/api/core/v1.AWSElasticBlockStoreVolumeSource",
+        "azureDisk": "k8s.io/api/core/v1.AzureDiskVolumeSource",
+        "azureFile": "k8s.io/api/core/v1.AzureFileVolumeSource",
+        "cephfs": "k8s.io/api/core/v1.CephFSVolumeSource",
+        "cinder": "k8s.io/api/core/v1.CinderVolumeSource",
+        "configMap": "k8s.io/api/core/v1.ConfigMapVolumeSource",
+        "csi": "k8s.io/api/core/v1.CSIVolumeSource",
+        "downwardAPI": "k8s.io/api/core/v1.DownwardAPIVolumeSource",
+        "emptyDir": "k8s.io/api/core/v1.EmptyDirVolumeSource",
+        "ephemeral": "k8s.io/api/core/v1.EphemeralVolumeSource",
+        "fc": "k8s.io/api/core/v1.FCVolumeSource",
+        "flexVolume": "k8s.io/api/core/v1.FlexVolumeSource",
+        "flocker": "k8s.io/api/core/v1.FlockerVolumeSource",
+        "gcePersistentDisk": "k8s.io/api/core/v1.GCEPersistentDiskVolumeSource",
+        "gitRepo": "k8s.io/api/core/v1.GitRepoVolumeSource",
+        "glusterfs": "k8s.io/api/core/v1.GlusterfsVolumeSource",
+        "hostPath": "k8s.io/api/core/v1.HostPathVolumeSource",
+        "image": "k8s.io/api/core/v1.ImageVolumeSource",
+        "iscsi": "k8s.io/api/core/v1.ISCSIVolumeSource",
+        "nfs": "k8s.io/api/core/v1.NFSVolumeSource",
+        "persistentVolumeClaim": "k8s.io/api/core/v1.PersistentVolumeClaimVolumeSource",
+        "photonPersistentDisk": "k8s.io/api/core/v1.PhotonPersistentDiskVolumeSource",
+        "portworxVolume": "k8s.io/api/core/v1.PortworxVolumeSource",
+        "projected": "k8s.io/api/core/v1.ProjectedVolumeSource",
+        "quobyte": "k8s.io/api/core/v1.QuobyteVolumeSource",
+        "rbd": "k8s.io/api/core/v1.RBDVolumeSource",
+        "scaleIO": "k8s.io/api/core/v1.ScaleIOVolumeSource",
+        "secret": "k8s.io/api/core/v1.SecretVolumeSource",
+        "storageos": "k8s.io/api/core/v1.StorageOSVolumeSource",
+        "vsphereVolume": "k8s.io/api/core/v1.VsphereVirtualDiskVolumeSource"
+      }
+    },
+    "k8s.io/api/core/v1.VsphereVirtualDiskVolumeSource": {
+      "kind": "object",
+      "fields": {
+        "fsType": ".string",
+        "storagePolicyID": ".string",
+        "storagePolicyName": ".string",
+        "volumePath": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.WeightedPodAffinityTerm": {
+      "kind": "object",
+      "fields": {
+        "podAffinityTerm": "k8s.io/api/core/v1.PodAffinityTerm",
+        "weight": ".int32"
+      }
+    },
+    "k8s.io/api/core/v1.WindowsSecurityContextOptions": {
+      "kind": "object",
+      "fields": {
+        "gmsaCredentialSpec": ".string",
+        "gmsaCredentialSpecName": ".string",
+        "hostProcess": ".bool",
+        "runAsUserName": ".string"
+      }
+    },
+    "k8s.io/api/core/v1.WorkloadReference": {
+      "kind": "object",
+      "fields": {
+        "name": ".string",
+        "podGroup": ".string",
+        "podGroupReplicaKey": ".string"
+      }
+    },
+    "k8s.io/apimachinery/pkg/api/resource.Quantity": {
+      "kind": "string"
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.FieldsV1": {
+      "kind": "object"
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelector": {
+      "kind": "object",
+      "fields": {
+        "matchExpressions": "[]v1.LabelSelectorRequirement",
+        "matchLabels": "map[string]string"
+      }
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelectorOperator": {
+      "kind": "string"
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelectorRequirement": {
+      "kind": "object",
+      "fields": {
+        "key": ".string",
+        "operator": "k8s.io/apimachinery/pkg/apis/meta/v1.LabelSelectorOperator",
+        "values": "[]string"
+      }
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.ManagedFieldsEntry": {
+      "kind": "object",
+      "fields": {
+        "apiVersion": ".string",
+        "fieldsType": ".string",
+        "fieldsV1": "k8s.io/apimachinery/pkg/apis/meta/v1.FieldsV1",
+        "manager": ".string",
+        "operation": "k8s.io/apimachinery/pkg/apis/meta/v1.ManagedFieldsOperationType",
+        "subresource": ".string",
+        "time": "k8s.io/apimachinery/pkg/apis/meta/v1.Time"
+      }
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.ManagedFieldsOperationType": {
+      "kind": "string"
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.ObjectMeta": {
+      "kind": "object",
+      "fields": {
+        "annotations": "map[string]string",
+        "creationTimestamp": "k8s.io/apimachinery/pkg/apis/meta/v1.Time",
+        "deletionGracePeriodSeconds": ".int64",
+        "deletionTimestamp": "k8s.io/apimachinery/pkg/apis/meta/v1.Time",
+        "finalizers": "[]string",
+        "generateName": ".string",
+        "generation": ".int64",
+        "labels": "map[string]string",
+        "managedFields": "[]v1.ManagedFieldsEntry",
+        "name": ".string",
+        "namespace": ".string",
+        "ownerReferences": "[]v1.OwnerReference",
+        "resourceVersion": ".string",
+        "selfLink": ".string",
+        "uid": "k8s.io/apimachinery/pkg/types.UID"
+      }
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.OwnerReference": {
+      "kind": "object",
+      "fields": {
+        "apiVersion": ".string",
+        "blockOwnerDeletion": ".bool",
+        "controller": ".bool",
+        "kind": ".string",
+        "name": ".string",
+        "uid": "k8s.io/apimachinery/pkg/types.UID"
+      }
+    },
+    "k8s.io/apimachinery/pkg/apis/meta/v1.Time": {
+      "kind": "string"
+    },
+    "k8s.io/apimachinery/pkg/types.UID": {
+      "kind": "string"
+    },
+    "k8s.io/apimachinery/pkg/util/intstr.IntOrString": {
+      "kind": "int-or-string"
+    },
+    "map[string]string": {
+      "kind": "map",
+      "item": ".string"
+    }
+  }
+}

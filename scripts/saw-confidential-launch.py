@@ -11,7 +11,7 @@ import sys
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kubernetes-runtime"))
-from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority
+from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority, storage_contract
 
 
 OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
@@ -61,6 +61,13 @@ def execute(args, client):
         raise launch.LaunchError("ConfidentialLaunchNameRejected")
     storage = load(args.storage_approval) if args.storage_approval else None
     config = authority.configuration(load(args.authority)) if args.authority else None
+    if isinstance(storage, dict) and storage.get("schemaVersion") == 3:
+        storage = storage_contract.validate(storage)
+        if attestation.digest(storage) != args.boundary_sha256:
+            raise launch.LaunchError("ConfidentialStorageBoundaryChanged")
+        if config is not None and config != storage["authority"]:
+            raise launch.LaunchError("ConfidentialLaunchAuthorityChanged")
+        config = storage["authority"]
     if args.operation in {"initialize-authority", "plan-instance", "approve-instance", "revoke-instance", "bind-storage"} and config is None:
         raise launch.LaunchError("ConfidentialLaunchAuthorityRequired")
     if config is not None and config["namespace"]["name"] != args.namespace:
@@ -269,7 +276,7 @@ def main(argv=None):
         result = execute(args, OcClient(args.context))
         print(json.dumps(result, sort_keys=True))
         return 0
-    except (launch.LaunchError, authority.AuthorityError) as exc:
+    except (launch.LaunchError, authority.AuthorityError, storage_contract.StorageContractError) as exc:
         print(str(exc), file=sys.stderr)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired, yaml.YAMLError):
         print("ConfidentialLaunchInputOrApiRejected", file=sys.stderr)

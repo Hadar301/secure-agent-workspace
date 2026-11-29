@@ -1546,8 +1546,10 @@ launch command requires this input for known helper containers and privileged
 containers. It adds the checked storage digest to the administrator request.
 A changed digest requires a new receipt.
 
-The closed storage object has `schemaVersion: 1`, `role` (`initializer` or
-`workload`), `namespace`, `transport` and `volumes`. The namespace contains its
+The read-only metadata snapshot has `schemaVersion: 1`, `role` (`initializer` or
+`workload`), `namespace`, `transport` and `volumes`. It does not authorize a
+privileged helper launch. Such a launch requires the complete schema-3 storage
+boundary described below. The namespace contains its
 exact `name` and `uid`. Transport contains `namespace`, `namespaceUID`, `driver`,
 `storageClass` and `storageClassUID`. The three ordered volume entries have
 roles `work`, `gate` and `audit`. Each contains exactly `role`, `claimName`,
@@ -1566,8 +1568,9 @@ actual mounted filesystem.
 The workload requires its read-only gate and writable work/audit mounts. The
 initializer requires its three writable mounts. Both use the reviewed UID/GID
 65534 application identity and whole-volume paths. These checks read public
-metadata and do not grant transport access. The namespace grant, privileged Pod
-exception and expanded storage enrollment schema remain pending.
+metadata and do not grant transport access. The source-only schema-3 boundary
+and native admission generator now cover the exact helper shape. Installing
+its namespace grant and policies remains a separate reviewed deployment.
 
 ### Experimental workspace storage scope
 
@@ -1580,9 +1583,10 @@ It gets no Secret, PVC, PV or namespace read grant. Admission rejects a changed
 account UID, foreign Pod or changed disk request.
 
 This is an off-by-default component. It does not enable real SAW storage
-requests. The closed privileged helper boundary, initializer/workload ordering,
-startup status, complete driver integration and real inference tests remain
-required. Keep production qualification disabled. See
+requests. Initializer/workload ordering, startup status, complete driver
+integration and real inference tests remain required. The schema-3 storage
+component below validates helper authority but does not enable the global
+enrollment or reconciliation path. Keep production qualification disabled. See
 [the storage component](../deploy/confidential/lab-storage/README.md) for its
 source pins and checks.
 
@@ -1692,3 +1696,62 @@ VolumeAttachment does not prove cloud detach. The administrator must separately
 verify normal Pod/VM cleanup and all three cloud disk attachments before approving
 a replacement. Initializer ordering and complete storage enrollment remain
 required. No force deletion or metadata reset is a permitted substitute.
+
+
+### Closed storage boundary and native admission
+
+The experimental storage launch component uses schema 3. This is a storage
+boundary component, not a switch that enables schema 3 in the shared runtime
+compiler or reconciler. The ordinary schema-2 path still rejects privileged
+storage helpers. Keep `confidentialStorage.enabled: false` until a separate
+canary deployment review approves all rendered enforcement resources.
+
+The boundary pins the owner subject, registration, namespace UID, slot, exact
+three-disk snapshot, transport Node UID and RuntimeClass UID and placement
+hash. It also pins the authority ConfigMap UID, named reviewers, native policy
+and binding UIDs, parent-policy spec hashes, helper/application images, complete
+admitted Pod specs, public bundle and Trustee configuration. The launch command
+derives authority from this boundary. A separate conflicting authority fails.
+A metadata-only snapshot cannot bypass these checks.
+
+The initializer and workload use the disk helper and API wrapper as native
+sidecar init containers with `restartPolicy: Always`. The application remains
+non-root. The initializer has a 300-second Pod deadline. Its sidecars can stop
+when its main process completes. The workload runs a non-root read-only volume
+check before OpenShell bootstrap. It verifies the existing bundle and audit
+file without creating or rewriting them. Mount polling stops after 240 seconds;
+the process has a separate 300-second alarm. The read-only path reports fixed
+errors and has no provider credential input.
+
+Native admission checks the whole enrolled spec against a pinned Kubernetes
+1.35 field inventory. It denies additional fields, changed commands, images,
+mounts, API token scope and privileges. Separate checks bind the actual Pod UID,
+target mount paths, creator identity, exact init-data and administrator gate
+release. Old role and service-account values remain in scope during updates.
+Only the default-off parent-policy exception delegates to this exact policy.
+The launch checker verifies both policies and bindings before changing a Pod.
+Missing enforcement, API type warnings or changed specs block launch.
+
+Generate the public enforcement artifact without applying it:
+
+```sh
+uv run --locked python scripts/confidential-artifacts.py storage-admission \
+  --storage-boundary reviewed-storage-boundary.json \
+  --output reviewed-storage-admission.yaml
+```
+
+The output file must not exist. The command creates it with mode 0600. It does
+not read credentials or contact the cluster. The artifact contains only a
+ValidatingAdmissionPolicy and its binding. Check them with server dry-run and
+review their exact scope before any installation.
+
+Offline CEL decisions cover reservation, target binding, approved staging and
+release, plus denied actor, identity, Pod and measurement changes. This is an
+offline engine, not an API admission test. Server dry-run checks API schema and
+CEL typing; it does not prove live policy enforcement or image compatibility.
+
+Still required: native-sidecar guest-policy generation, full driver and
+reconciler integration, sequential initializer teardown with cloud attachment
+checks, workload startup failure reporting, image rebuilds and the concrete
+canary review. Do not publish a qualification record or use a real provider
+credential from these component results.

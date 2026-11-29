@@ -12,6 +12,7 @@ import signal
 import stat
 import sys
 import uuid
+import time
 
 from . import prepare_gate
 from .core import shared
@@ -65,10 +66,11 @@ def configuration(owner, subject, workspace, sandbox):
     return value
 
 
-def verify_mounts(roots=ROOTS, mountinfo=Path("/proc/self/mountinfo")):
+def verify_mounts(roots=ROOTS, mountinfo=Path("/proc/self/mountinfo"), *, read_only_gate=False):
     """Require three distinct writable ext4 roots initialized by the helper."""
     try:
-        if os.geteuid() != 65534 or os.getegid() != 65534 or set(roots) != set(ROOTS):
+        if (type(read_only_gate) is not bool or os.geteuid() != 65534
+                or os.getegid() != 65534 or set(roots) != set(ROOTS)):
             raise ValueError()
         with mountinfo.open("rb") as stream:
             raw = stream.read(1024 * 1024 + 1)
@@ -76,7 +78,7 @@ def verify_mounts(roots=ROOTS, mountinfo=Path("/proc/self/mountinfo")):
             raise ValueError()
         rows = [line.split() for line in raw.decode("ascii").splitlines()]
         seen = set()
-        for root in roots.values():
+        for role, root in roots.items():
             info = root.lstat()
             if (not stat.S_ISDIR(info.st_mode) or info.st_ino != 2
                     or info.st_uid != 0 or info.st_gid != 65534
@@ -89,45 +91,51 @@ def verify_mounts(roots=ROOTS, mountinfo=Path("/proc/self/mountinfo")):
             row = matches[0]
             separator = row.index("-")
             device = str(os.major(info.st_dev)) + ":" + str(os.minor(info.st_dev))
-            if (row[2] != device or row[3] != "/" or "rw" not in row[5].split(",")
-                    or row[separator + 1] != "ext4" or "rw" not in row[separator + 3].split(",")):
+            mode = "ro" if read_only_gate and role == "gate" else "rw"
+            if (row[2] != device or row[3] != "/" or mode not in row[5].split(",")
+                    or row[separator + 1] != "ext4"
+                    or (mode == "rw" and "rw" not in row[separator + 3].split(","))):
                 raise ValueError()
     except (ValueError, TypeError, IndexError, OSError, UnicodeError):
         raise InitializationError("ConfidentialInitializerMountRejected") from None
 
 
-def _audit(root):
+def _audit(root, *, create=True):
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        try:
-            os.mkdir("log", 0o700, dir_fd=directory)
-        except FileExistsError:
-            pass
+        if create:
+            try:
+                os.mkdir("log", 0o700, dir_fd=directory)
+            except FileExistsError:
+                pass
         log = os.open("log", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
         try:
             info = os.fstat(log)
             if (info.st_uid != os.geteuid() or info.st_gid != os.getegid()
                     or stat.S_IMODE(info.st_mode) not in {0o700, 0o2700}):
                 raise InitializationError("ConfidentialInitializerAuditRejected")
-            flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+            flags = ((os.O_WRONLY | os.O_APPEND | os.O_CREAT) if create else os.O_RDONLY) | os.O_NOFOLLOW | os.O_NONBLOCK
             fd = os.open("tool-actions.jsonl", flags, 0o600, dir_fd=log)
             try:
                 info = os.fstat(fd)
                 if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
                         or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
                     raise InitializationError("ConfidentialInitializerAuditRejected")
-                os.fsync(fd)
+                if create:
+                    os.fsync(fd)
             finally:
                 os.close(fd)
-            os.fsync(log)
+            if create:
+                os.fsync(log)
         finally:
             os.close(log)
-        os.fsync(directory)
+        if create:
+            os.fsync(directory)
     finally:
         os.close(directory)
 
 
-def initialize(raw, *, roots=ROOTS):
+def _bundle(raw):
     value = public_input(raw)
     identity = shared.tool_gate_identity(value["owner"], value["subject"], value["workspace"], value["sandbox"])
     assets = Path(shared.__file__).parent
@@ -137,7 +145,31 @@ def initialize(raw, *, roots=ROOTS):
         raise InitializationError("ConfidentialInitializerBundleUnavailable") from None
     if digest != value["gateDigest"]:
         raise InitializationError("ConfidentialInitializerBundleMismatch")
-    verify_mounts(roots)
+    return value, files, digest
+
+
+def wait_mounts(roots=ROOTS, *, read_only_gate=False, timeout=240, clock=time.monotonic, sleep=time.sleep):
+    """Wait for CSI mounts without changing ownership or weakening their checks."""
+    if type(timeout) is not int or not 1 <= timeout <= 240:
+        raise InitializationError("ConfidentialInitializerInputRejected")
+    deadline = clock() + timeout
+    while True:
+        try:
+            verify_mounts(roots, read_only_gate=read_only_gate)
+            return
+        except InitializationError:
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise InitializationError("ConfidentialInitializerMountUnavailable") from None
+            sleep(min(1, remaining))
+
+
+def initialize(raw, *, roots=ROOTS, wait=False):
+    value, files, digest = _bundle(raw)
+    if wait:
+        wait_mounts(roots)
+    else:
+        verify_mounts(roots)
     try:
         # A retry can observe the completed gate after an earlier audit failure.
         # Preserve standard local audit data and publish the identical tree.
@@ -152,25 +184,56 @@ def initialize(raw, *, roots=ROOTS):
     return digest
 
 
+def verify_ready(raw, *, roots=ROOTS, wait=False):
+    """Read-only gate and audit verification before the workload bootstrap."""
+    _, files, digest = _bundle(raw)
+    if wait:
+        wait_mounts(roots, read_only_gate=True)
+    else:
+        verify_mounts(roots, read_only_gate=True)
+    try:
+        _audit(roots["audit"], create=False)
+        prepare_gate.verify(roots["gate"] / "bundle", files)
+        verify_mounts(roots, read_only_gate=True)
+    except InitializationError:
+        raise
+    except (OSError, ValueError):
+        raise InitializationError("ConfidentialTrustedBundleMismatch") from None
+    return digest
+
+
 def _timed_out(signum, frame):
     raise InitializationError("ConfidentialInitializerTimedOut")
 
 
-def main():
+def main(argv=()):
+    if not isinstance(argv, (tuple, list)) or tuple(argv) not in ((), ("--verify-only",)):
+        print("ConfidentialInitializerInputRejected", file=sys.stderr)
+        return 64
+    verify_only = bool(argv)
     os.umask(0o077)
     previous = signal.signal(signal.SIGALRM, _timed_out)
     signal.alarm(300)
     try:
-        initialize(os.environ.get(ENVIRONMENT))
-        print("ConfidentialGuestInitialized")
+        raw = os.environ.get(ENVIRONMENT)
+        if verify_only:
+            verify_ready(raw, wait=True)
+            print("ConfidentialVolumesReady")
+        else:
+            initialize(raw, wait=True)
+            print("ConfidentialGuestInitialized")
         return 0
     except InitializationError as error:
         print(str(error), file=sys.stderr)
-        return 1
+        return {"ConfidentialInitializerInputRejected":64, "ConfidentialInitializerBundleMismatch":65,
+                "ConfidentialTrustedBundleMismatch":65, "ConfidentialInitializerBundleUnavailable":69,
+                "ConfidentialInitializerMountRejected":69, "ConfidentialInitializerMountUnavailable":69,
+                "ConfidentialInitializerPublicationFailed":74, "ConfidentialInitializerAuditRejected":74,
+                "ConfidentialInitializerTimedOut":75}.get(str(error), 70)
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

@@ -21,6 +21,10 @@ confidentialInstanceApproval:
   registration: ''
   slot: ''
   boundarySHA256: ''
+# Source-generated storage admission must be installed and enrolled separately.
+confidentialStorage:
+  enabled: false
+  serviceAccount: ''
 confidentialReviewSlots:
   supervisor: []
   workload: []

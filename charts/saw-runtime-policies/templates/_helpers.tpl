@@ -39,6 +39,11 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- if .Values.confidentialStorage.enabled -}}
+{{- $account := .Values.confidentialStorage.serviceAccount -}}
+{{- if or (not .Values.confidentialMode) (not .Values.confidentialInstanceApproval.enabled) (ne (len .Values.slots) 1) -}}{{- fail "ConfidentialStorageAuthorityRequired" -}}{{- end -}}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $account)) (gt (len $account) 63) (has $account (list "default" .Values.gatewayServiceAccount .Values.sandboxServiceAccount "saw-gate-preparation")) -}}{{- fail "ConfidentialStorageAccountRejected" -}}{{- end -}}
+{{- end -}}
 {{- if eq .Values.network.priority nil -}}{{- fail "network.priority must be explicitly allocated by the administrator" -}}{{- end -}}
 {{- $priority := toString .Values.network.priority -}}
 {{- if or (not (regexMatch "^[0-9]+$" $priority)) (gt (int $priority) 99) -}}{{- fail "network.priority must be an integer from 0 to 99" -}}{{- end -}}
@@ -65,4 +70,8 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{- define "saw-runtime-policies.storageScope" -}}
+(has(object.metadata.labels) && 'openshell.ai/boundary-role' in object.metadata.labels && object.metadata.labels['openshell.ai/boundary-role'] in ['initializer','workload']) || (has(object.spec.serviceAccountName) && object.spec.serviceAccountName == {{ .Values.confidentialStorage.serviceAccount | toJson }}) || (oldObject != null && ((has(oldObject.metadata.labels) && 'openshell.ai/boundary-role' in oldObject.metadata.labels && oldObject.metadata.labels['openshell.ai/boundary-role'] in ['initializer','workload']) || (has(oldObject.spec.serviceAccountName) && oldObject.spec.serviceAccountName == {{ .Values.confidentialStorage.serviceAccount | toJson }})))
 {{- end -}}

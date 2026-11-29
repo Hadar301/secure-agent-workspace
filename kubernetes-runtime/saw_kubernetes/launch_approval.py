@@ -85,6 +85,11 @@ def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, rea
         encoded = meta["annotations"][attestation.ANNOTATION]
         initdata_sha = initdata_sha256(encoded)
         placement = {k: runtime_class.get(k) for k in ("handler", "scheduling", "overhead")}
+        if isinstance(storage, dict) and storage.get("schemaVersion") == 3:
+            if attestation.digest(storage) != boundary_sha256:
+                raise LaunchError("ConfidentialStorageBoundaryChanged")
+            if authority is None or authority != storage.get("authority"):
+                raise LaunchError("ConfidentialLaunchAuthorityChanged")
         storage_fields = _storage_check(pod, storage, read)
         result = {**storage_fields, "schemaVersion": 1, "boundarySHA256": _sha(boundary_sha256),
                 "namespace": {"name": ns["name"], "uid": _uid(ns["uid"])},
@@ -173,6 +178,12 @@ def verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
         if type(measurement_only) is not bool or (measurement_only and authority is None):
             raise ValueError()
         observed = _references(read, approval["references"], instance=authority is not None and not measurement_only)
+        if isinstance(storage, dict) and storage.get("schemaVersion") == 3:
+            from . import storage_contract
+            try:
+                storage_contract.verify_release_references(storage, approval["references"], observed)
+            except storage_contract.StorageContractError as error:
+                raise LaunchError(str(error)) from None
         if authority is not None and not measurement_only:
             from . import launch_authority
             config = launch_authority.configuration(authority)
@@ -265,11 +276,12 @@ def storage_binding_patch(pod, namespace, runtime_class, boundary_sha256,
                           expected_pod_uid, expected_pod_sha256, *, storage, read, authority):
     """Bind actual Pod UID targets while keeping every scheduling gate."""
     try:
-        if (authority is None or not isinstance(storage, dict) or "workspaceBinding" not in storage
+        binding = storage_snapshot(pod, storage)
+        if (authority is None or not isinstance(binding, dict) or "workspaceBinding" not in binding
                 or pod["metadata"]["uid"] != _uid(expected_pod_uid)
                 or pod_digest(pod) != _sha(expected_pod_sha256)):
             raise LaunchError("ConfidentialStorageBindingRejected")
-        target = storage_approval.target_paths(pod, storage)
+        target = storage_approval.target_paths(pod, binding)
         annotations = pod["metadata"].get("annotations", {})
         key = storage_approval.TARGET_PATH_ANNOTATION
         if key in annotations and annotations[key] != target:
@@ -308,19 +320,30 @@ def reservation_manifest(pod, namespace, runtime_class, boundary_sha256, *, stor
         probe["metadata"].update(uid="00000000-0000-4000-8000-000000000000", resourceVersion="preview")
         probe["metadata"].setdefault("annotations", {})[attestation.ANNOTATION] = base64.b64encode(
             gzip.compress(b"unscheduled-reservation", mtime=0)).decode()
-        if storage is not None and "workspaceBinding" in storage:
+        binding = storage_snapshot(probe, storage)
+        if binding is not None and "workspaceBinding" in binding:
             key = storage_approval.TARGET_PATH_ANNOTATION
             if key in meta.get("annotations", {}):
                 raise LaunchError("ConfidentialStorageReservationTargetRejected")
             # The API has not assigned a UID. Only this validation copy uses a
             # synthetic target. The real reservation has none and stays gated.
-            probe["metadata"]["annotations"][key] = storage_approval.target_paths(probe, storage)
+            probe["metadata"]["annotations"][key] = storage_approval.target_paths(probe, binding)
         capture(probe, namespace, runtime_class, boundary_sha256, storage=storage, read=read, authority=authority)
         return result
     except LaunchError:
         raise
     except (ValueError, KeyError, TypeError, AttributeError):
         raise LaunchError("ConfidentialLaunchReservationRejected") from None
+
+
+def storage_snapshot(pod, storage):
+    if isinstance(storage, dict) and storage.get("schemaVersion") == 3:
+        from . import storage_contract
+        try:
+            return storage_contract.snapshot(storage, pod["metadata"]["labels"]["openshell.ai/boundary-role"])
+        except (ValueError, KeyError, TypeError):
+            raise LaunchError("ConfidentialStorageBoundaryRejected") from None
+    return storage
 
 
 def _storage_check(pod, storage, read):
@@ -334,6 +357,14 @@ def _storage_check(pod, storage, read):
         return {}
     if not callable(read):
         raise LaunchError("ConfidentialStorageDependencyUnavailable")
+    if isinstance(storage, dict) and storage.get("schemaVersion") == 3:
+        from . import storage_contract
+        try:
+            return storage_contract.verify(pod, storage, read)
+        except (storage_contract.StorageContractError, storage_approval.StorageError) as error:
+            raise LaunchError(str(error)) from None
+    if required:
+        raise LaunchError("ConfidentialStorageBoundaryRequired")
     try:
         return {"storageSHA256": storage_approval.verify(pod, storage, read)}
     except storage_approval.StorageError as error:

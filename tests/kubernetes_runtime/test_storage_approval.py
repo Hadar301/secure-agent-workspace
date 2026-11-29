@@ -206,7 +206,8 @@ def bound_setup(setup):
 def test_launch_storage_snapshot_binds_native_api_identity(bound_setup):
     pod, approval, objects = bound_setup
     assert m.verify(pod, approval, objects.__getitem__) == a.digest(approval)
-    assert launch._storage_check(pod, approval, objects.__getitem__) == {'storageSHA256': a.digest(approval)}
+    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageBoundaryRequired$'):
+        launch._storage_check(pod, approval, objects.__getitem__)
 
 
 @pytest.mark.parametrize('change', ['no-binding', 'wrong-account', 'changed-account', 'changed-ca', 'foreign-endpoint',
@@ -301,23 +302,9 @@ def bind_reserved(values):
         read=objects.__getitem__, authority=config)
 
 
-def test_storage_binding_uses_actual_uid_and_preserves_all_gates(reserved_storage):
-    pod, namespace, runtime, approval, objects, config = reserved_storage
-    original = copy.deepcopy(reserved_storage)
-    patch, request = bind_reserved(reserved_storage)
-    assert reserved_storage == original
-    assert patch[:3] == [
-        {'op': 'test', 'path': '/metadata/uid', 'value': uid(100)},
-        {'op': 'test', 'path': '/metadata/resourceVersion', 'value': '1'},
-        {'op': 'test', 'path': '/spec/schedulingGates', 'value': [{'name': launch.GATE}]}]
-    assert patch[-1]['path'] == '/metadata/annotations'
-    assert patch[-1]['value'][m.TARGET_PATH_ANNOTATION] == m.target_paths(pod, approval)
-    pod['metadata']['annotations'] = patch[-1]['value']
-    assert launch.reservation_request(pod, namespace, runtime, 'a' * 64, storage=approval,
-                          read=objects.__getitem__, authority=config) == request
-    assert request['initdataPending'] is True and 'initdataSHA256' not in request
-    assert a.ANNOTATION not in pod['metadata']['annotations']
-    assert pod['spec']['schedulingGates'] == [{'name': launch.GATE}]
+def test_metadata_only_snapshot_cannot_authorize_helper_binding(reserved_storage):
+    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageBoundaryRequired$'):
+        bind_reserved(reserved_storage)
 
 
 @pytest.mark.parametrize('change', ['foreign-target', 'scheduled', 'no-gate', 'authority-missing', 'changed-pv', 'foreign-registration'])
@@ -339,23 +326,17 @@ def test_storage_capture_is_blocked_until_targets_are_bound(reserved_storage):
     import gzip
     pod, namespace, runtime, approval, objects, config = reserved_storage
     pod['metadata']['annotations'][a.ANNOTATION] = base64.b64encode(gzip.compress(b'public-policy')).decode()
-    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageTargetRejected$'):
+    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageBoundaryRequired$'):
         launch.capture(pod, namespace, runtime, 'a' * 64, storage=approval,
                        read=objects.__getitem__, authority=config)
 
 
-def test_create_reservation_defers_targets_until_api_assigns_uid(reserved_storage):
+def test_metadata_only_snapshot_cannot_authorize_helper_creation(reserved_storage):
     pod, namespace, runtime, approval, objects, config = reserved_storage
     manifest = copy.deepcopy(pod)
     for key in ['uid', 'resourceVersion']:
         del manifest['metadata'][key]
-    result = launch.reservation_manifest(manifest, namespace, runtime, 'a' * 64,
-        storage=approval, read=objects.__getitem__, authority=config)
-    assert m.TARGET_PATH_ANNOTATION not in result['metadata']['annotations']
-    assert 'uid' not in result['metadata']
-    assert result['spec']['schedulingGates'] == [{'name': launch.GATE}]
-    manifest['metadata']['annotations'][m.TARGET_PATH_ANNOTATION] = m.target_paths(pod, approval)
-    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageReservationTargetRejected$'):
+    with pytest.raises(launch.LaunchError, match='^ConfidentialStorageBoundaryRequired$'):
         launch.reservation_manifest(manifest, namespace, runtime, 'a' * 64,
             storage=approval, read=objects.__getitem__, authority=config)
 

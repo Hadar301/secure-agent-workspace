@@ -19,6 +19,12 @@ spec:
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
         resources: [pods]
+{{- if .Values.confidentialStorage.enabled }}
+  matchConditions:
+    - name: confidential-storage-contract
+      expression: >-
+        !({{ include "saw-runtime-policies.storageScope" . }})
+{{- end }}
   variables:
     - name: role
       expression: >-

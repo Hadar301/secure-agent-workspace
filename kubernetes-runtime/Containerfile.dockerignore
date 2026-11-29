@@ -22,3 +22,5 @@
 !charts/saw-users/
 !charts/saw-users/files/
 !charts/saw-users/files/workspace.py
+
+!kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json

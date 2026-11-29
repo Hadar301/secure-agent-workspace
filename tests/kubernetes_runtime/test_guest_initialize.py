@@ -103,10 +103,10 @@ def test_initializer_timeout_has_a_safe_status_and_clears_alarm(monkeypatch, cap
     alarms = []
     monkeypatch.setattr(m.os, 'umask', lambda _: None)
     monkeypatch.setattr(m.signal, 'alarm', alarms.append)
-    def blocked(raw):
+    def blocked(raw, **kwargs):
         m._timed_out(None, None)
     monkeypatch.setattr(m, 'initialize', blocked)
-    assert m.main() == 1
+    assert m.main() == 75
     assert alarms == [300, 0]
     assert capsys.readouterr().err.strip() == 'ConfidentialInitializerTimedOut'
 
@@ -139,3 +139,76 @@ def test_foreign_owner_cannot_replace_an_initialized_gate(public, roots, monkeyp
     with pytest.raises(m.InitializationError, match='^ConfidentialInitializerPublicationFailed$'):
         m.initialize(json.dumps(other), roots=roots)
     m.prepare_gate.verify(roots['gate'] / 'bundle', files)
+
+
+def test_ready_check_preserves_existing_files(public, roots, monkeypatch):
+    value, _ = public
+    monkeypatch.setattr(m, 'verify_mounts', lambda roots, **kwargs: None)
+    m.initialize(json.dumps(value), roots=roots)
+    log = roots['audit'] / 'log/tool-actions.jsonl'
+    log.write_text('retained audit record\n')
+    before = {str(p.relative_to(root)): (p.stat().st_ino, p.stat().st_mtime_ns)
+              for root in roots.values() for p in root.rglob('*')}
+    def denied(*args, **kwargs):
+        raise AssertionError('readiness must not write')
+    monkeypatch.setattr(m.os, 'mkdir', denied)
+    monkeypatch.setattr(m.os, 'fsync', denied)
+    monkeypatch.setattr(m.prepare_gate, 'publish_tree', denied)
+    original = m.os.open
+    def read_only(path, flags, *args, **kwargs):
+        assert not flags & (m.os.O_WRONLY | m.os.O_RDWR | m.os.O_CREAT | m.os.O_TRUNC)
+        return original(path, flags, *args, **kwargs)
+    monkeypatch.setattr(m.os, 'open', read_only)
+    assert m.verify_ready(json.dumps(value), roots=roots) == value['gateDigest']
+    after = {str(p.relative_to(root)): (p.stat().st_ino, p.stat().st_mtime_ns)
+             for root in roots.values() for p in root.rglob('*')}
+    assert before == after
+    assert log.read_text() == 'retained audit record\n'
+
+
+def test_ready_check_never_initializes_missing_data(public, roots, monkeypatch):
+    value, _ = public
+    monkeypatch.setattr(m, 'verify_mounts', lambda roots, **kwargs: None)
+    with pytest.raises(m.InitializationError, match='^ConfidentialTrustedBundleMismatch$'):
+        m.verify_ready(json.dumps(value), roots=roots)
+    assert all(not list(root.iterdir()) for root in roots.values())
+
+
+@pytest.mark.parametrize('available', [True, False])
+def test_mount_wait_has_a_fixed_deadline(monkeypatch, available):
+    elapsed, calls = [0], []
+    def mounts(roots, **kwargs):
+        calls.append(kwargs)
+        if not available or len(calls) < 3:
+            raise m.InitializationError('ConfidentialInitializerMountRejected')
+    monkeypatch.setattr(m, 'verify_mounts', mounts)
+    def advance(seconds):
+        elapsed[0] += seconds
+    if available:
+        m.wait_mounts(read_only_gate=True, timeout=3, clock=lambda: elapsed[0], sleep=advance)
+        assert elapsed[0] == 2 and len(calls) == 3
+    else:
+        with pytest.raises(m.InitializationError, match='^ConfidentialInitializerMountUnavailable$'):
+            m.wait_mounts(read_only_gate=True, timeout=3, clock=lambda: elapsed[0], sleep=advance)
+        assert elapsed[0] == 3 and len(calls) == 4
+    assert all(call == {'read_only_gate': True} for call in calls)
+
+
+@pytest.mark.parametrize('args', [['--private-value'], ['--verify-only', '--private-value'], 'private-value'])
+def test_main_rejects_unknown_arguments_without_exposing_them(args, capsys):
+    assert m.main(args) == 64
+    output = capsys.readouterr()
+    assert output.out == ''
+    assert output.err == 'ConfidentialInitializerInputRejected\n'
+
+
+def test_main_verify_path_uses_the_bounded_read_only_check(monkeypatch, capsys):
+    calls, alarms = [], []
+    monkeypatch.setattr(m.os, 'umask', lambda _: None)
+    monkeypatch.setattr(m.signal, 'alarm', alarms.append)
+    monkeypatch.setenv(m.ENVIRONMENT, 'public-input')
+    monkeypatch.setattr(m, 'verify_ready', lambda raw, **kw: calls.append((raw, kw)))
+    assert m.main(['--verify-only']) == 0
+    assert calls == [('public-input', {'wait': True})]
+    assert alarms == [300, 0]
+    assert capsys.readouterr().out == 'ConfidentialVolumesReady\n'

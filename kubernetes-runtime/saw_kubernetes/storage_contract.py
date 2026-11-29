@@ -1,0 +1,446 @@
+"""Closed, experimental schema-3 storage launch boundary.
+
+This validates administrator-enrolled inputs and exact Pod shapes. It does not
+qualify a platform, publish measurements or enable the schema-2 reconciler.
+"""
+import copy
+import re
+import shlex
+import uuid
+
+from . import attestation, guest_initialize, storage_approval
+
+ROLES = ('initializer', 'workload')
+FIELDS = {'schemaVersion', 'identity', 'namespace', 'runtimeClass', 'attestation',
+          'authority', 'storage', 'helperImage', 'bundle', 'pods', 'transportNode', 'admission'}
+HELPERS = {'azure-disk-helper', 'volume-wrapper'}
+TOKEN_PATH = '/var/run/secrets/kubernetes.io/serviceaccount'
+SPEC_FIELDS = {'containers', 'initContainers', 'volumes', 'runtimeClassName', 'serviceAccountName',
+               'serviceAccount', 'automountServiceAccountToken', 'enableServiceLinks', 'restartPolicy',
+               'activeDeadlineSeconds', 'terminationGracePeriodSeconds', 'schedulingGates', 'securityContext',
+               'nodeSelector', 'affinity', 'tolerations', 'overhead', 'dnsPolicy', 'schedulerName',
+               'priority', 'preemptionPolicy', 'imagePullSecrets'}
+CONTAINER_FIELDS = {'name', 'image', 'imagePullPolicy', 'command', 'args', 'env', 'securityContext',
+                    'resources', 'volumeMounts', 'terminationMessagePath', 'terminationMessagePolicy',
+                    'ports', 'workingDir', 'restartPolicy'}
+
+
+class StorageContractError(ValueError):
+    """Fixed reasons only. Never include a Pod or provider input."""
+
+
+def _uid(value):
+    if not isinstance(value, str) or str(uuid.UUID(value)) != value or uuid.UUID(value).int == 0:
+        raise ValueError()
+
+
+def _sha(value):
+    if not isinstance(value, str) or not attestation.SHA.fullmatch(value):
+        raise ValueError()
+
+
+def _name(value, maximum=63):
+    if not isinstance(value, str) or len(value) > maximum or not attestation.LABEL.fullmatch(value):
+        raise ValueError()
+
+
+def _equal(left, right):
+    # JSON comparison keeps booleans distinct from integers.
+    return attestation.canonical(left) == attestation.canonical(right)
+
+
+def snapshot(config, role):
+    if role not in ROLES:
+        raise StorageContractError('ConfidentialStorageRoleRejected')
+    result = copy.deepcopy(config['storage'])
+    result['role'] = role
+    return result
+
+
+def volume_plan(config, role):
+    return [{k: v[k] for k in ('role', 'pvName', 'pvUID', 'claimName', 'claimUID', 'recordUID', 'volumeID')}
+            | {'readOnly': v['role'] == 'gate' and role == 'workload'} for v in config['storage']['volumes']]
+
+
+def _security(privileged=False, uid=0):
+    return {'runAsUser': uid, 'runAsGroup': uid, 'runAsNonRoot': uid != 0,
+            'privileged': privileged, 'allowPrivilegeEscalation': privileged,
+            'readOnlyRootFilesystem': True,
+            'seccompProfile': {'type': 'Unconfined' if privileged else 'RuntimeDefault'},
+            **({} if privileged else {'capabilities': {'drop': ['ALL']}})}
+
+
+def _field(name, path):
+    return {'name': name, 'valueFrom': {'fieldRef': {'fieldPath': path}}}
+
+
+def helper_containers(config, role):
+    """Render only the two fixed helper roles. No free-form helper settings."""
+    from urllib.parse import urlsplit
+    binding = config['storage']['workspaceBinding']
+    plan = attestation.canonical(volume_plan(config, role))
+    endpoint = urlsplit(binding['apiServer'])
+    driver = config['storage']['transport']['driver']
+    command = ('mount -t devtmpfs none /dev && exec /usr/local/bin/saw-azure-disk-links '
+               '--serve-ownership --registration=' + binding['transportNamespace'].removeprefix('saw-ppvc-')
+               + ' --pod-uid=$POD_UID --driver=' + driver + ' --volume-plan-json=' + shlex.quote(plan))
+    common = {'image': config['helperImage'], 'imagePullPolicy': 'Always', 'restartPolicy':'Always'}
+    return [
+        {**common, 'name': 'azure-disk-helper', 'command': ['/bin/sh', '-ec'], 'args': [command],
+         'env': [_field('KUBE_NODE_NAME', 'spec.nodeName'), _field('POD_UID', 'metadata.uid')],
+         'securityContext': _security(True), 'volumeMounts': [
+             {'name': 'guest-kubelet', 'mountPath': '/var/lib/kubelet', 'mountPropagation': 'Bidirectional'},
+             {'name': 'socket', 'mountPath': '/csi'}, {'name': 'tmp', 'mountPath': '/tmp'}]},
+        {**common, 'name': 'volume-wrapper', 'command': ['/usr/local/bin/csi-podvm-wrapper'],
+         'args': ['--endpoint=/csi/guest.sock', '--target-endpoint=/csi/backend.sock',
+                  '--ownership-socket=/csi/ownership.sock', '--namespace=' + binding['transportNamespace'],
+                  '--v=0', '--volume-plan-json=' + plan,
+                  '--workspace-binding-json=' + attestation.canonical(binding)],
+         'env': [_field(name, path) for name, path in (
+             ('POD_NAME', 'metadata.name'), ('POD_NAME_SPACE', 'metadata.namespace'),
+             ('POD_UID', 'metadata.uid'), ('POD_NODE_NAME', 'spec.nodeName'))] + [
+             {'name': 'KUBERNETES_SERVICE_HOST', 'value': endpoint.hostname},
+             {'name': 'KUBERNETES_SERVICE_PORT', 'value': str(endpoint.port or 443)}],
+         'securityContext': _security(), 'volumeMounts': [
+             {'name': 'socket', 'mountPath': '/csi'},
+             {'name': 'api-identity', 'mountPath': TOKEN_PATH, 'readOnly': True}]}]
+
+
+def _api_defaults(container):
+    """Normalize only equivalent API defaults, without modifying the enrolled Pod."""
+    result = copy.deepcopy(container)
+    for key, expected in (('terminationMessagePath', '/dev/termination-log'), ('terminationMessagePolicy', 'File')):
+        if key in result:
+            if result.pop(key) != expected:
+                raise ValueError()
+    if 'securityContext' in result:
+        attestation._host_mcs_label(result['securityContext'])
+    for env in result.get('env', []):
+        field = env.get('valueFrom', {}).get('fieldRef', {})
+        if 'apiVersion' in field and field.pop('apiVersion') != 'v1':
+            raise ValueError()
+    return result
+
+
+def _pod_shape(config, role, pod):
+    spec = pod['spec']
+    binding = config['storage']['workspaceBinding']
+    if (set(pod) != {'apiVersion', 'kind', 'metadata', 'spec'} or pod['apiVersion'] != 'v1' or pod['kind'] != 'Pod'
+            or set(pod['metadata']) != {'namespace', 'labels', 'annotations'}
+            or pod['metadata']['namespace'] != config['namespace']['name']
+            or pod['metadata']['labels'].get('openshell.ai/boundary-role') != role
+            or not isinstance(pod['metadata']['annotations'], dict)
+            or attestation.ANNOTATION in pod['metadata']['annotations']
+            or storage_approval.TARGET_PATH_ANNOTATION in pod['metadata']['annotations']
+            or set(spec) - SPEC_FIELDS or spec.get('runtimeClassName') != config['runtimeClass']['name']
+            or spec.get('serviceAccountName') != binding['serviceAccount']
+            or spec.get('serviceAccount', binding['serviceAccount']) != binding['serviceAccount']
+            or spec.get('automountServiceAccountToken') is not False or spec.get('enableServiceLinks') is not False
+            or spec.get('restartPolicy') != 'Never'
+            or spec.get('securityContext', {}).get('fsGroup') != 65534
+            or type(spec['securityContext']['fsGroup']) is not int
+            or spec['securityContext'].get('supplementalGroupsPolicy') != 'Strict'
+            or not _equal(spec.get('schedulingGates'), [{'name': attestation.MANUAL_LAUNCH_GATE}])
+               and not _equal(spec.get('schedulingGates'), [{'name': 'openshell.ai/bootstrap'}, {'name': attestation.MANUAL_LAUNCH_GATE}])):
+        raise ValueError()
+    if role == 'initializer' and (type(spec.get('activeDeadlineSeconds')) is not int or not 1 <= spec['activeDeadlineSeconds'] <= 300):
+        raise ValueError()
+    if role == 'workload' and 'activeDeadlineSeconds' in spec:
+        raise ValueError()
+    if type(spec.get('terminationGracePeriodSeconds')) is not int or not 1 <= spec['terminationGracePeriodSeconds'] <= 30:
+        raise ValueError()
+    pod_security = copy.deepcopy(spec['securityContext'])
+    attestation._host_mcs_label(pod_security)
+    if set(pod_security) - {'fsGroup','supplementalGroupsPolicy','runAsUser','runAsGroup','runAsNonRoot','seccompProfile','sysctls'}:
+        raise ValueError()
+    for key in ('runAsUser','runAsGroup'):
+        if key in pod_security and (type(pod_security[key]) is not int or pod_security[key] != 65534):
+            raise ValueError()
+    if 'runAsNonRoot' in pod_security and pod_security['runAsNonRoot'] is not True:
+        raise ValueError()
+    if 'seccompProfile' in pod_security and pod_security['seccompProfile'] != {'type':'RuntimeDefault'}:
+        raise ValueError()
+    if 'sysctls' in pod_security and pod_security['sysctls'] != [{'name':'net.ipv4.ip_unprivileged_port_start','value':'0'}]:
+        raise ValueError()
+    required_scc = config['storage']['transport']['namespace'] + '-guest'
+    if pod['metadata']['annotations'].get('openshift.io/required-scc') != required_scc:
+        raise ValueError()
+    if pod['metadata']['annotations'].get('openshift.io/scc',required_scc) != required_scc:
+        raise ValueError()
+    if spec.get('nodeSelector',{}).get('kubernetes.io/hostname') != config['transportNode']['name']:
+        raise ValueError()
+    containers = spec['containers']
+    app_name = 'initializer' if role == 'initializer' else 'agent'
+    init = spec.get('initContainers', [])
+    expected_names = ['azure-disk-helper', 'volume-wrapper']
+    if role == 'workload':
+        expected_names += ['saw-volume-readiness', 'openshell-sandbox-bootstrap']
+    if [c['name'] for c in containers] != [app_name] or [c['name'] for c in init] != expected_names:
+        raise ValueError()
+    expected = helper_containers(config, role)
+    for actual, fixed in zip(init[:2], expected):
+        actual = _api_defaults(actual)
+        # Resources stay sealed by the complete enrolled spec, including the
+        # exact peer-pod webhook allocation. They grant no free-form authority.
+        actual.pop('resources', None)
+        if not _equal(actual, fixed):
+            raise ValueError()
+    all_containers = containers + init
+    for container in all_containers:
+        if set(container) - CONTAINER_FIELDS or not attestation.IMAGE.fullmatch(container['image']):
+            raise ValueError()
+        if container['name'] in HELPERS:
+            continue
+        if 'restartPolicy' in container:
+            raise ValueError()
+        security = copy.deepcopy(container['securityContext'])
+        attestation._host_mcs_label(security)
+        if not _equal(security, _security(uid=65534)):
+            raise ValueError()
+        if container.get('envFrom') or any('valueFrom' in env for env in container.get('env', [])):
+            raise ValueError()
+        if role == 'workload' and container['name'] == 'agent':
+            environment = container.get('env', [])
+            if len({e['name'] for e in environment}) != len(environment):
+                raise ValueError()
+            for entry in environment:
+                if set(entry) != {'name', 'value'} or not isinstance(entry['value'], str):
+                    raise ValueError()
+                name, value = entry['name'], entry['value']
+                if ((name == 'TMPDIR' and value == '/tmp')
+                        or (name == 'OPENSHELL_TELEMETRY_ENABLED' and value in {'true','false'})
+                        or (name == 'OPENSHELL_OCI_IMAGE_USER' and re.fullmatch(r'[0-9]{1,10}(?::[0-9]{1,10})?', value))
+                        or (name in {'OPENSHELL_SANDBOX_UID','OPENSHELL_SANDBOX_GID'} and value == '65534')):
+                    continue
+                raise ValueError()
+        if container['name'] in {'initializer', 'saw-volume-readiness'}:
+            expected_args = ['--verify-only'] if container['name'] == 'saw-volume-readiness' else []
+            if (container['command'] != ['python3', '-m', 'saw_kubernetes.guest_initialize']
+                    or container.get('args', []) != expected_args or container.get('env') != [
+                        {'name': guest_initialize.ENVIRONMENT, 'value': attestation.canonical(config['bundle'])}]):
+                raise ValueError()
+            if container['name'] == 'saw-volume-readiness' and container['image'] != config['pods']['initializer']['spec']['containers'][0]['image']:
+                raise ValueError()
+        elif container['name'] == 'agent':
+            if container.get('command') != ['/.openshell/runtime/openshell-sandbox', '--bootstrap', '/.openshell/state/bootstrap/boundary.json'] or container.get('args'):
+                raise ValueError()
+        elif (container['name'] != 'openshell-sandbox-bootstrap'
+              or container.get('command') != ['/openshell-sandbox', 'bootstrap'] or container.get('args') or container.get('env')):
+            raise ValueError()
+    volumes = spec['volumes']
+    if len({v['name'] for v in volumes}) != len(volumes):
+        raise ValueError()
+    expected_aux = {'guest-kubelet': {'name': 'guest-kubelet', 'hostPath': {'path': '/var/lib/kubelet', 'type': 'Directory'}},
+                    'socket': {'name': 'socket', 'emptyDir': {}}, 'tmp': {'name': 'tmp', 'emptyDir': {}}}
+    for volume in volumes:
+        name = volume['name']
+        if name in expected_aux:
+            if not _equal(volume, expected_aux[name]):
+                raise ValueError()
+        elif name == 'api-identity':
+            if set(volume) != {'name', 'projected'}:
+                raise ValueError()
+        elif 'persistentVolumeClaim' in volume:
+            if set(volume) != {'name', 'persistentVolumeClaim'}:
+                raise ValueError()
+        elif role == 'workload' and name in {'openshell-runtime', 'openshell-runtime-state', 'openshell-run'}:
+            if not _equal(volume, {'name': name, 'emptyDir': {}}):
+                raise ValueError()
+        elif role == 'workload' and name == 'openshell-pod-identity':
+            if set(volume) != {'name', 'downwardAPI'}:
+                raise ValueError()
+        elif role == 'workload' and name == 'openshell-sandbox-bootstrap':
+            if set(volume) != {'name', 'secret'} or set(volume['secret']) - {'secretName', 'defaultMode'}:
+                raise ValueError()
+            if not re.fullmatch(r'os-sandbox-[a-f0-9-]+-[a-f0-9]{12}', volume['secret']['secretName']):
+                raise ValueError()
+        else:
+            raise ValueError()
+    for name in expected_aux:
+        if not any(v['name'] == name for v in volumes):
+            raise ValueError()
+    data_names = {v['name'] for v in volumes if 'persistentVolumeClaim' in v}
+    runtime_mounts = {
+        'openshell-runtime': {'name':'openshell-runtime','mountPath':'/.openshell/runtime','readOnly':True},
+        'openshell-runtime-state': {'name':'openshell-runtime-state','mountPath':'/.openshell/state'},
+        'openshell-pod-identity': {'name':'openshell-pod-identity','mountPath':'/.openshell/pod-identity','readOnly':True},
+        'openshell-run': {'name':'openshell-run','mountPath':'/run'},
+    }
+    for container in all_containers:
+        if container['name'] == 'saw-volume-readiness':
+            mounts = container.get('volumeMounts', [])
+            if len(mounts) != 3 or {m['name'] for m in mounts} != data_names:
+                raise ValueError()
+        for mount in container.get('volumeMounts', []):
+            if container['name'] == app_name:
+                if mount['name'] in data_names:
+                    if mount.get('mountPropagation') != 'HostToContainer':
+                        raise ValueError()
+                elif role != 'workload' or mount['name'] not in runtime_mounts or not _equal(mount, runtime_mounts[mount['name']]):
+                    raise ValueError()
+            elif container['name'] == 'saw-volume-readiness':
+                by_name = {v['name']:v['persistentVolumeClaim']['claimName'] for v in volumes if 'persistentVolumeClaim' in v}
+                by_claim = {v['claimName']:v['role'] for v in config['storage']['volumes']}
+                if mount['name'] not in by_name:
+                    raise ValueError()
+                data_role = by_claim[by_name[mount['name']]]
+                fixed = {'name':mount['name'],'mountPath':'/'+data_role,'mountPropagation':'HostToContainer','readOnly':data_role=='gate'}
+                if not _equal(mount, fixed):
+                    raise ValueError()
+            elif container['name'] == 'openshell-sandbox-bootstrap':
+                if mount['name'] not in {'openshell-sandbox-bootstrap','openshell-runtime','openshell-runtime-state'}:
+                    raise ValueError()
+            if 'subPath' in mount or 'subPathExpr' in mount or 'volumeDevices' in container:
+                raise ValueError()
+            if mount['name'] == 'guest-kubelet' and container['name'] != 'azure-disk-helper':
+                raise ValueError()
+            if mount['name'] in {'socket', 'tmp'} and container['name'] not in HELPERS:
+                raise ValueError()
+            if mount['name'] == 'api-identity' and container['name'] != 'volume-wrapper':
+                raise ValueError()
+
+
+def validate(value):
+    """Validate enrolled authority and helper shape, with no API or key reads."""
+    try:
+        from . import launch_authority
+        if (not isinstance(value, dict) or set(value) != FIELDS
+                or type(value['schemaVersion']) is not int or value['schemaVersion'] != 3
+                or len(attestation.canonical(value).encode()) > 1024 * 1024):
+            raise ValueError()
+        identity = value['identity']
+        if set(identity) != {'owner', 'subject', 'registration', 'installation', 'workspace', 'sandbox'}:
+            raise ValueError()
+        for field in ('owner', 'workspace', 'sandbox'):
+            _name(identity[field], 19 if field == 'owner' else 63)
+        for field in ('subject', 'installation'):
+            _uid(identity[field])
+        if not re.fullmatch(r'[a-f0-9]{16}', identity['registration']):
+            raise ValueError()
+        node = value['transportNode']
+        if set(node) != {'name', 'uid'}:
+            raise ValueError()
+        _name(node['name'], 253); _uid(node['uid'])
+        namespace = value['namespace']
+        if set(namespace) != {'name', 'uid'} or namespace['name'] != 'saw-' + identity['owner']:
+            raise ValueError()
+        _uid(namespace['uid'])
+        authority = launch_authority.configuration(value['authority'])
+        if (authority['namespace'] != namespace or authority['registration'] != identity['registration']
+                or authority['slot'] != identity['workspace'] + '--' + identity['sandbox']):
+            raise ValueError()
+        admission = value['admission']
+        if set(admission) != {'policyUID','bindingUID','parentPolicyUID','parentBindingUID','parentPolicySHA256','parentBindingSHA256'}:
+            raise ValueError()
+        for key in ('policyUID','bindingUID','parentPolicyUID','parentBindingUID'):
+            _uid(admission[key])
+        if len({admission[key] for key in ('policyUID','bindingUID','parentPolicyUID','parentBindingUID')}) != 4:
+            raise ValueError()
+        for key in ('parentPolicySHA256','parentBindingSHA256'):
+            _sha(admission[key])
+        runtime = value['runtimeClass']
+        if set(runtime) != {'name', 'uid', 'sha256'}:
+            raise ValueError()
+        _name(runtime['name']); _uid(runtime['uid']); _sha(runtime['sha256'])
+        settings = attestation.validate({'attestation': value['attestation']})
+        if settings is None or settings['schemaVersion'] != 2 or set(settings['launchPolicies']) != {identity['workspace'] + '/' + identity['sandbox']}:
+            raise ValueError()
+        if not attestation.IMAGE.fullmatch(value['helperImage']):
+            raise ValueError()
+        bundle = guest_initialize.public_input(attestation.canonical(value['bundle']))
+        if any(bundle[key] != identity[key] for key in ('owner', 'subject', 'workspace', 'sandbox')):
+            raise ValueError()
+        storage = value['storage']
+        if (set(storage) != {'schemaVersion', 'role', 'namespace', 'transport', 'volumes', 'workspaceBinding'}
+                or type(storage['schemaVersion']) is not int or storage['schemaVersion'] != 1
+                or storage['role'] != 'workload' or storage['namespace'] != namespace
+                or storage['workspaceBinding']['registration'] != identity['registration']
+                or storage['workspaceBinding']['namespace'] != namespace['name']
+                or storage['workspaceBinding']['namespaceUID'] != namespace['uid']
+                or storage['workspaceBinding']['transportNamespace'] != storage['transport']['namespace']
+                or storage['workspaceBinding']['transportNamespaceUID'] != storage['transport']['namespaceUID']):
+            raise ValueError()
+        if set(value['pods']) != set(ROLES):
+            raise ValueError()
+        for role in ROLES:
+            _pod_shape(value, role, value['pods'][role])
+        baseline = settings['launchPolicies'][identity['workspace'] + '/' + identity['sandbox']]
+        for role, entry in baseline.items():
+            if entry['pod']['metadata']['namespace'] != namespace['name']:
+                raise ValueError()
+        workload, = [c for c in baseline['workload']['pod']['spec']['containers'] if c['name'] == 'agent']
+        if workload['image'] != value['pods']['workload']['spec']['containers'][-1]['image']:
+            raise ValueError()
+        return copy.deepcopy(value)
+    except Exception:
+        raise StorageContractError('ConfidentialStorageBoundaryRejected') from None
+
+
+def verify(pod, value, read):
+    """Check the exact enrolled Pod and current public storage identities."""
+    from . import storage_admission
+    config = validate(value)
+    try:
+        role = pod['metadata']['labels']['openshell.ai/boundary-role']
+        if role not in ROLES or pod['metadata']['namespace'] != config['namespace']['name']:
+            raise ValueError()
+        expected = config['pods'][role]
+        actual_spec, expected_spec = copy.deepcopy((pod['spec'], expected['spec']))
+        for spec in (actual_spec, expected_spec):
+            spec['schedulingGates'] = [g for g in spec.get('schedulingGates', []) if g.get('name') != 'openshell.ai/bootstrap']
+        if not _equal(actual_spec, expected_spec):
+            raise StorageContractError('ConfidentialStoragePodChanged')
+        if any(pod['metadata'].get('labels', {}).get(k) != v for k, v in expected['metadata']['labels'].items()):
+            raise ValueError()
+        annotations = pod['metadata'].get('annotations', {})
+        if any(annotations.get(k) != v for k, v in expected['metadata']['annotations'].items()):
+            raise ValueError()
+        if annotations.get('openshift.io/scc', expected['metadata']['annotations']['openshift.io/required-scc']) != expected['metadata']['annotations']['openshift.io/required-scc']:
+            raise ValueError()
+        if any(k.startswith('io.katacontainers.config.') and k not in expected['metadata']['annotations']
+               and k != attestation.ANNOTATION for k in annotations):
+            raise ValueError()
+        runtime = read('/apis/node.k8s.io/v1/runtimeclasses/' + config['runtimeClass']['name'])
+        namespace = read('/api/v1/namespaces/' + config['namespace']['name'])
+        if (namespace['metadata']['uid'] != config['namespace']['uid'] or namespace['metadata'].get('deletionTimestamp')
+                or runtime['metadata']['uid'] != config['runtimeClass']['uid'] or runtime['metadata'].get('deletionTimestamp')
+                or runtime.get('handler') != 'kata-remote'
+                or attestation.digest({k: runtime.get(k) for k in ('handler', 'scheduling', 'overhead')}) != config['runtimeClass']['sha256']):
+            raise StorageContractError('ConfidentialStorageBoundaryChanged')
+        node = read('/api/v1/nodes/' + config['transportNode']['name'])
+        if (node['metadata']['uid'] != config['transportNode']['uid'] or node['metadata'].get('deletionTimestamp')
+                or node.get('spec', {}).get('unschedulable') is True
+                or not any(c.get('type') == 'Ready' and c.get('status') == 'True' for c in node.get('status', {}).get('conditions', []))
+                or node['metadata'].get('labels', {}).get('kubernetes.io/hostname') != config['transportNode']['name']
+                or any(node['metadata'].get('labels', {}).get(k) != v for k,v in runtime.get('scheduling', {}).get('nodeSelector', {}).items())):
+            raise StorageContractError('ConfidentialStorageBoundaryChanged')
+        storage_admission.verify(config, read)
+        result = storage_approval.verify(pod, snapshot(config, role), read)
+        return {'storageSHA256': result, 'storageBoundarySHA256': attestation.digest(config)}
+    except (StorageContractError, storage_approval.StorageError):
+        raise
+    except storage_admission.AdmissionError as error:
+        raise StorageContractError(str(error)) from None
+    except Exception:
+        raise StorageContractError('ConfidentialStorageBoundaryChanged') from None
+
+
+def verify_release_references(config, references, observed):
+    """Bind the fresh administrator receipt to the enrolled Trustee objects.
+
+    Receipt deployment hashes include the complete live spec. The enrolled
+    deployment hash excludes only the documented rollout bookkeeping. Check
+    each format rather than treating them as interchangeable.
+    """
+    try:
+        for name in ('trustee', 'resourcePolicy', 'referenceValues'):
+            expected = config['attestation']['references'][name]
+            reference, obj = references[name], observed[name]
+            if reference['path'] != expected['path'] or reference['uid'] != expected['uid']:
+                raise ValueError()
+            digest = (attestation.trustee_deployment_digest(obj['spec']) if name == 'trustee'
+                      else attestation.digest(obj['data']))
+            if digest != expected['sha256']:
+                raise ValueError()
+    except Exception:
+        raise StorageContractError('ConfidentialStorageTrusteeApprovalChanged') from None
