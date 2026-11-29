@@ -191,6 +191,9 @@ def verify_confidential_driver(config, plan, context, driver, gateway, provider_
                 "bootstrap_json": bootstrap,
             }
             expected_workload = {key: workload[key] for key in ("runtime_class_name", "init_data")}
+            for role, expected in (("supervisor", expected_supervisor), ("workload", expected_workload)):
+                if placement[role].get("manual_launch_review") is True:
+                    expected["manual_launch_review"] = True
             if settings["schemaVersion"] == 2:
                 pod = settings["launchPolicies"][slot]["supervisor"]["pod"]
                 measured = [e.get("value") for e in pod["spec"]["containers"][0].get("env", [])

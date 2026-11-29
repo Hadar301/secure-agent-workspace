@@ -563,7 +563,8 @@ def test_enrolled_controller_receives_the_approved_confidential_identity(tmp_pat
         "installation": user()["installationID"]}
 
 
-def test_confidential_stack_pins_both_runtime_pod_classes_and_init_data(tmp_path):
+@pytest.mark.parametrize("manual_review", [False, True])
+def test_confidential_stack_pins_both_runtime_pod_classes_and_init_data(tmp_path, manual_review):
     site = copy.deepcopy(SITE)
     site["kataRuntimeClass"] = {"name": "kata-remote", "uid": "11111111-1111-4111-8111-111111111111",
                                 "sha256": "a" * 64}
@@ -573,6 +574,10 @@ def test_confidential_stack_pins_both_runtime_pod_classes_and_init_data(tmp_path
         "web-search": f"secret/data/hub/saw-{U}/credentials/web-search",
     }
     confidential_site(site, structural=True)
+    if manual_review:
+        for role in ("supervisor", "workload"):
+            site["preparedConfidential"]["placements"]["default/notebook"][role]["manual_launch_review"] = True
+            site["enrollment"]["intent"]["bindings"]["confidentialAttestation"]["placements"]["default/notebook"][role]["manual_launch_review"] = True
     site["automaticEnrollment"]["reference"]["sandboxPlacement"] = "a" * 64
     site["automaticEnrollment"]["reference"]["sandboxPlacementBinding"] = "a" * 64
     chart_copy = tmp_path / "saw-portal-container"
@@ -640,6 +645,10 @@ def test_confidential_stack_pins_both_runtime_pod_classes_and_init_data(tmp_path
     driver = tomllib.loads(gateway_config["data"]["gateway.toml"])["openshell"]["drivers"]["kubernetes"]
     assert driver["confidential_supervisors"]["default/notebook"]["bootstrap_json"] == bootstrap_json
     assert all("value" not in binding for binding in bootstrap["policy"]["bindings"])
+
+    for key in ("confidential_supervisors", "confidential_workloads"):
+        assert driver[key]["default/notebook"].get("manual_launch_review", False) is manual_review
+        assert policy["confidentialSupervisors" if key == "confidential_supervisors" else "confidentialWorkloads"]["default--notebook"].get("manual_launch_review", False) is manual_review
 
 
 def test_static_mixed_backends_keep_vm_resolution_in_the_root():

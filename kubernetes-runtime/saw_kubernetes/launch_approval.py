@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 from . import attestation
 
-GATE = "saw.redhat.com/confidential-launch"
+GATE = attestation.MANUAL_LAUNCH_GATE
 CHECKS = {"referenceValuesVerified", "trusteeLoadedHashesMatch", "previousInstanceRevoked",
           "storageBindingsVerified", "admittedPodValidated"}
 
@@ -59,8 +59,9 @@ def capture(pod, namespace, runtime_class, boundary_sha256):
                 or GATE not in names or len(names) != len(set(names))
                 or any(set(g) != {"name"} for g in gates)
                 or set(names) - {GATE, "openshell.ai/bootstrap"}
-                or type(spec.get("activeDeadlineSeconds")) is not int
-                or not 1 <= spec["activeDeadlineSeconds"] <= 300
+                or ("activeDeadlineSeconds" in spec and (
+                    type(spec["activeDeadlineSeconds"]) is not int
+                    or not 1 <= spec["activeDeadlineSeconds"] <= 300))
                 or not isinstance(meta["resourceVersion"], str) or not meta["resourceVersion"]):
             raise ValueError()
         ns, rc = namespace["metadata"], runtime_class["metadata"]

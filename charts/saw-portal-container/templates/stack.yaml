@@ -48,6 +48,8 @@
 {{- if or (ne $supervisor.runtime_class_name $site.kataRuntimeClass.name) (ne $workload.runtime_class_name $site.kataRuntimeClass.name) }}{{ fail "confidential placement RuntimeClass differs from the site approval" }}{{ end }}
 {{- $supervisorPlacement := dict "runtime_class_name" $supervisor.runtime_class_name "init_data" $supervisor.init_data "bootstrap_json" $bootstrapJSON }}
 {{- $workloadPlacement := dict "runtime_class_name" $workload.runtime_class_name "init_data" $workload.init_data }}
+{{- if $supervisor.manual_launch_review }}{{- $_ := set $supervisorPlacement "manual_launch_review" true }}{{- end }}
+{{- if $workload.manual_launch_review }}{{- $_ := set $workloadPlacement "manual_launch_review" true }}{{- end }}
 {{- $_ := set $confidentialSupervisors $slotKey $supervisorPlacement }}
 {{- $_ := set $confidentialWorkloads $slotKey $workloadPlacement }}
 {{- $_ := set $policyConfidentialSupervisors $resourceName $supervisorPlacement }}

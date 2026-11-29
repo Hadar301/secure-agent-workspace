@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
 
 CAPABILITY = "saw-confidential-v1"
+MANUAL_LAUNCH_GATE = "saw.redhat.com/confidential-launch"
 ANNOTATION = "io.katacontainers.config.hypervisor.cc_init_data"
 IDENTITY_MARKER = "__SAW_IDENTITY_JSON__"
 SHA = re.compile(r"[a-f0-9]{64}\Z")
@@ -862,6 +863,10 @@ def placement_contract(site, owner, registration, installation, slots, runtime_c
                 "init_data_sha256": generated["sha256"],
                 "identity": generated["identity"],
             }
+            if cfg["schemaVersion"] == 2:
+                gates = cfg["launchPolicies"][slot][role]["pod"]["spec"].get("schedulingGates", [])
+                if {"name": MANUAL_LAUNCH_GATE} in gates:
+                    roles[role]["manual_launch_review"] = True
         placements[slot] = roles
     return {
         "settings_sha256": digest(cfg),
@@ -969,7 +974,12 @@ def launch_policy_input(pod):
             del spec["activeDeadlineSeconds"]
         # The driver removes this API scheduling gate before guest startup.
         if "schedulingGates" in spec:
-            if spec["schedulingGates"] != [{"name": "openshell.ai/bootstrap"}]:
+            gates = spec["schedulingGates"]
+            if (not isinstance(gates, list) or not gates
+                    or any(not isinstance(gate, dict) or set(gate) != {"name"}
+                           or gate["name"] not in {"openshell.ai/bootstrap", MANUAL_LAUNCH_GATE}
+                           for gate in gates)
+                    or len({gate["name"] for gate in gates}) != len(gates)):
                 raise ValueError()
             del spec["schedulingGates"]
         if (spec.get("automountServiceAccountToken") is not False

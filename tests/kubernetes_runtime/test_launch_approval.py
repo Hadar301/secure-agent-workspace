@@ -307,3 +307,9 @@ def test_cli_stage_outputs_request_without_releasing_gate(cli, tmp_path, inputs,
     assert pod["metadata"]["annotations"][a.ANNOTATION] == encoded
     assert any(g["name"] == m.GATE for g in pod["spec"]["schedulingGates"])
     assert len([c for c in calls if c[0] == "patch"]) == 2
+
+
+def test_workspace_reservation_has_no_implicit_lifetime_limit(inputs):
+    del inputs[0]["spec"]["activeDeadlineSeconds"]
+    assert m.capture(*inputs, "a" * 64)["pod"]["uid"] == UID
+    assert "activeDeadlineSeconds" not in inputs[0]["spec"]

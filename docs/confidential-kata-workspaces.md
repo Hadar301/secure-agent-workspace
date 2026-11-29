@@ -1365,8 +1365,9 @@ from the administrator-reviewed enrollment input.
 
 1. `reserve --manifest <rendered-pod.yaml>` creates the reviewed Pod after a
    server dry-run. Its manifest must include the scheduling gate
-   `saw.redhat.com/confidential-launch` and an `activeDeadlineSeconds` value
-   from 1 to 300. An existing `openshell.ai/bootstrap` gate is permitted.
+   `saw.redhat.com/confidential-launch`. A diagnostic canary can set an
+   `activeDeadlineSeconds` value from 1 to 300. Long-running workspace Pods
+   omit that field. An existing `openshell.ai/bootstrap` gate is permitted.
    The command returns the actual Pod UID and admitted Pod digest. A name
    collision fails. It does not adopt or replace an existing Pod.
 2. Generate and verify the exact policy and guest reference values from the
@@ -1406,11 +1407,45 @@ Deployment readiness. Guest measurement verification and loaded-policy checks
 must complete before signing off on the receipt. A replacement requires a new
 capture and approval. Release does not approve measurements in Trustee.
 
-These commands form an experimental manual launch interface. Integration with
-OpenShell's Pod creation, the workspace initializer, enrollment, Make and RHDH
-remains pending. Public reference checks and the final Pod patch span separate
+These commands form an experimental manual launch interface. The driver,
+enrollment placement and gateway charts carry the review gate as described
+below. Workspace storage helpers, the initializer, the new storage boundary,
+and the Make and RHDH acceptance paths remain pending. Public reference checks and the final Pod patch span separate
 API operations. Cluster admission and administrator control must protect those
 public policies from concurrent changes. The offline command tests cover the
 reservation and release sequence, input changes, expiry, dependency failures,
 admission changes and a Pod replacement after dry-run. Live qualification is
 pending.
+
+### Driver and enrollment launch integration
+
+An approved launch Pod can include `saw.redhat.com/confidential-launch` in
+`schedulingGates`. The canonical attestation contract preserves that declaration
+in the enrolled Pod and derives `manual_launch_review: true` for its role.
+The portal stack passes the flag through the gateway and policy chart values.
+The gateway TOML renders it for the exact supervisor or workload slot. Runtime
+boundary verification requires the flag to match the approved placement.
+Existing placements omit it and the driver defaults it to false.
+
+The pinned OpenShell patch adds the confidential launch gate during Pod
+construction when the role requires manual review. Driver bootstrap removes
+only `openshell.ai/bootstrap`. Its patch includes the expected generation's
+Pod UID and current resourceVersion. It retains other administrator/admission
+gates. A conflict stops that bootstrap pass. A replaced or deleting Pod is
+rejected. Repeated release of an already removed bootstrap gate is a no-op.
+
+The policy generator adapter removes only the two recognized scheduling gates
+from generator input. The enrolled original retains both. Unknown gates,
+duplicate gates and extra gate fields fail validation. This conversion does
+not grant a privileged storage helper or API token to an ordinary launch Pod.
+
+Long-running workspace Pods retain their normal lifetime. The review option
+adds no Pod deadline. An explicit diagnostic deadline must stay within 300
+seconds. Startup retry/status integration remains a separate lifecycle task.
+
+The driver library passed all 356 tests on the local host. The source patch
+passed a reverse-application check against the pinned checkout. Python tests
+cover the enrolled review flag, rejection of an unapproved flag, unchanged
+existing placement, gateway TOML rendering and portable chart packaging. These
+changes require a rebuilt gateway image before live use. No live workspace
+has used this driver revision.

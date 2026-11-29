@@ -23,7 +23,7 @@ index 4b7659ffdd5df751477efb5eb68c9bc6e1ef4db1..3f5e3903fb617db1e1107e48617e9f06
  [dev-dependencies]
  openshell-otel-test-support = { path = "../openshell-otel-test-support" }
 diff --git a/crates/openshell-driver-kubernetes/src/config.rs b/crates/openshell-driver-kubernetes/src/config.rs
-index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c6482950e9a4735 100644
+index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245dfc24a8de6 100644
 --- a/crates/openshell-driver-kubernetes/src/config.rs
 +++ b/crates/openshell-driver-kubernetes/src/config.rs
 @@ -1,12 +1,11 @@
@@ -56,7 +56,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
      /// Lifetime (seconds) of the projected `ServiceAccount` token kubelet
      /// writes into each sandbox pod. Used only for the one-shot
      /// `IssueSandboxToken` bootstrap exchange — the gateway-minted JWT
-@@ -503,6 +510,24 @@ pub const ANNOTATION_SCC_MCS: &str = "openshift.io/sa.scc.mcs";
+@@ -503,6 +510,30 @@ pub const ANNOTATION_SCC_MCS: &str = "openshift.io/sa.scc.mcs";
  /// Format: `<start>/<size>` (e.g. `1000000000/10000`).
  pub const ANNOTATION_SCC_SUPPLEMENTAL_GROUPS: &str = "openshift.io/sa.scc.supplemental-groups";
 
@@ -65,6 +65,9 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
 +#[derive(Debug, Clone, Deserialize, Serialize)]
 +#[serde(deny_unknown_fields)]
 +pub struct ConfidentialSupervisorPlacement {
++    /// Hold this generation for an administrator-approved measured launch.
++    #[serde(default)]
++    pub manual_launch_review: bool,
 +    pub runtime_class_name: String,
 +    pub init_data: String,
 +    /// Public JSON pinned by the measured Kata launch policy. Never credentials.
@@ -74,6 +77,9 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
 +#[derive(Debug, Clone, Deserialize, Serialize)]
 +#[serde(deny_unknown_fields)]
 +pub struct ConfidentialWorkloadPlacement {
++    /// Hold this generation for an administrator-approved measured launch.
++    #[serde(default)]
++    pub manual_launch_review: bool,
 +    pub runtime_class_name: String,
 +    pub init_data: String,
 +}
@@ -81,7 +87,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
  impl Default for KubernetesComputeConfig {
      fn default() -> Self {
          Self {
-@@ -554,6 +579,9 @@ impl Default for KubernetesComputeConfig {
+@@ -554,6 +585,9 @@ impl Default for KubernetesComputeConfig {
              supervisor_runtime_class_name: String::new(),
              allowed_pod_annotations: Vec::new(),
              allowed_pod_labels: Vec::new(),
@@ -91,7 +97,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
              sa_token_ttl_secs: 3600,
              provider_spiffe_workload_api_socket_path: String::new(),
              sandbox_uid: None,
-@@ -574,7 +602,8 @@ impl KubernetesComputeConfig {
+@@ -574,7 +608,8 @@ impl KubernetesComputeConfig {
          self.validate_upstream_proxy_config()?;
          self.validate_allowed_pod_annotations()?;
          self.validate_allowed_pod_labels()?;
@@ -101,7 +107,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
      }
 
      fn validate_bootstrap_windows(&self) -> Result<(), String> {
-@@ -662,6 +691,52 @@ impl KubernetesComputeConfig {
+@@ -662,6 +697,52 @@ impl KubernetesComputeConfig {
          }
      }
 
@@ -154,7 +160,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
      /// Clamp `sa_token_ttl_secs` into the `[MIN_SA_TOKEN_TTL_SECS,
      /// MAX_SA_TOKEN_TTL_SECS]` range used by the projected-volume spec.
      /// Invalid (≤0) values fall back to the default 3600.
-@@ -1042,6 +1117,50 @@ pub fn is_dns_1123_label(s: &str) -> bool {
+@@ -1042,6 +1123,50 @@ pub fn is_dns_1123_label(s: &str) -> bool {
          .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
  }
 
@@ -205,7 +211,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
  /// Validate that a workspace name produces a valid K8s namespace name in
  /// managed mode (combined length <= 63, DNS-1123 compliant).
  pub fn validate_managed_namespace_name(gateway_id: &str, workspace: &str) -> Result<(), String> {
-@@ -1533,6 +1652,117 @@ mod tests {
+@@ -1533,6 +1658,122 @@ mod tests {
          assert!(cfg.default_runtime_class_name.is_empty());
      }
 
@@ -244,11 +250,13 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
 +    fn confidential_placement_requires_matching_slots_and_runtime_classes() {
 +        let slot = "default/notebook".to_string();
 +        let supervisor = ConfidentialSupervisorPlacement {
++            manual_launch_review: false,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
 +            bootstrap_json: CONFIDENTIAL_BOOTSTRAP_FIXTURE.into(),
 +        };
 +        let workload = ConfidentialWorkloadPlacement {
++            manual_launch_review: false,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
 +        };
@@ -278,6 +286,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
 +        cfg.confidential_workloads = BTreeMap::from([(
 +            slot,
 +            ConfidentialWorkloadPlacement {
++                manual_launch_review: false,
 +                runtime_class_name: "kata-ordinary".into(),
 +                ..workload
 +            },
@@ -299,6 +308,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
 +            confidential_supervisors: BTreeMap::from([(
 +                slot.clone(),
 +                ConfidentialSupervisorPlacement {
++                    manual_launch_review: false,
 +                    runtime_class_name: "kata-remote".into(),
 +                    init_data: "not-base64".into(),
 +                    bootstrap_json: CONFIDENTIAL_BOOTSTRAP_FIXTURE.into(),
@@ -307,6 +317,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
 +            confidential_workloads: BTreeMap::from([(
 +                slot,
 +                ConfidentialWorkloadPlacement {
++                    manual_launch_review: false,
 +                    runtime_class_name: "kata-remote".into(),
 +                    init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
 +                },
@@ -324,7 +335,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..be97e66d3887f75f910d42238c648295
      fn serde_accepts_absolute_provider_spiffe_socket_path() {
          let json = serde_json::json!({
 diff --git a/crates/openshell-driver-kubernetes/src/driver.rs b/crates/openshell-driver-kubernetes/src/driver.rs
-index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..dfbd838846ff0fa8505e0ff41c92eca9c71e2092 100644
+index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..acb88efc6d73099ffcf279a76016084ef8965f78 100644
 --- a/crates/openshell-driver-kubernetes/src/driver.rs
 +++ b/crates/openshell-driver-kubernetes/src/driver.rs
 @@ -1213,6 +1213,9 @@ impl KubernetesComputeDriver {
@@ -468,7 +479,37 @@ index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..dfbd838846ff0fa8505e0ff41c92eca9
                  .map_err(KubernetesDriverError::Message)?,
                  &self.config.sandbox_runtime.app_listener,
              ),
-@@ -4436,6 +4486,11 @@ impl KubernetesComputeDriver {
+@@ -4007,13 +4057,7 @@ impl KubernetesComputeDriver {
+                 // the gateway refuses that combination fail-closed.
+                 self.ensure_network_additional_ca_config_map(namespace)
+                     .await?;
+-                pods.patch(
+-                    &names.supervisor_pod,
+-                    &PatchParams::default(),
+-                    &Patch::Merge(&serde_json::json!({"spec": {"schedulingGates": []}})),
+-                )
+-                .await
+-                .map_err(KubernetesDriverError::from_kube)?;
++                release_runtime_bootstrap_gate(&pods, &names.supervisor_pod, pod_uid).await?;
+             }
+             GenerationLaunchTarget::Shared { shared, route, .. } => {
+                 self.create_generation_image_pull_secrets(
+@@ -4072,13 +4116,7 @@ impl KubernetesComputeDriver {
+                     })?;
+             }
+         }
+-        pods.patch(
+-            &workload_pod_name,
+-            &PatchParams::default(),
+-            &Patch::Merge(&serde_json::json!({"spec": {"schedulingGates": []}})),
+-        )
+-        .await
+-        .map_err(KubernetesDriverError::from_kube)?;
++        release_runtime_bootstrap_gate(&pods, &workload_pod_name, &workload_pod_uid).await?;
+         patch_dynamic_object_with_resource_version_retry(&sandbox_api.api, cr_name, |version| {
+             sandbox_runtime_bootstrap_phase_patch(version, SandboxRuntimeBootstrapPhase::Released)
+         })
+@@ -4436,6 +4474,11 @@ impl KubernetesComputeDriver {
                  "Sandbox resource is missing its OpenShell sandbox name".to_string(),
              )
          })?;
@@ -480,7 +521,7 @@ index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..dfbd838846ff0fa8505e0ff41c92eca9
          let (agent_uid, agent_gid, _) =
              self.resolve_sandbox_identity_in_namespace(&namespace).await;
          let mut init_containers = object
-@@ -4461,6 +4516,7 @@ impl KubernetesComputeDriver {
+@@ -4461,6 +4504,7 @@ impl KubernetesComputeDriver {
                          &names,
                          sandbox_id,
                          &sandbox_name,
@@ -488,6 +529,160 @@ index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..dfbd838846ff0fa8505e0ff41c92eca9
                          sandbox_runtime_sandbox_owner_reference(
                              cr_name,
                              cr_uid,
+@@ -7391,6 +7435,68 @@ const SANDBOX_PROXY_CA_VOLUME_NAME: &str = "openshell-run";
+ const SANDBOX_PROXY_CA_MOUNT_PATH: &str = "/run";
+ const SANDBOX_BOOTSTRAP_SCHEDULING_GATE: &str = "openshell.ai/bootstrap";
+
++/// Remove only the gate owned by this driver. Keep administrator and admission
++/// gates on the exact generation, including a confidential launch review gate.
++fn runtime_bootstrap_gate_patch(
++    pod: &Pod,
++    expected_uid: &str,
++) -> Result<Option<serde_json::Value>, KubernetesDriverError> {
++    let fail = || {
++        KubernetesDriverError::Precondition(
++            "bootstrap Pod identity is missing, changed or deleting".to_string(),
++        )
++    };
++    if expected_uid.is_empty()
++        || pod.metadata.uid.as_deref() != Some(expected_uid)
++        || pod.metadata.deletion_timestamp.is_some()
++    {
++        return Err(fail());
++    }
++    let version = pod
++        .metadata
++        .resource_version
++        .as_deref()
++        .filter(|value| !value.is_empty())
++        .ok_or_else(fail)?;
++    let gates = pod
++        .spec
++        .as_ref()
++        .ok_or_else(fail)?
++        .scheduling_gates
++        .as_deref()
++        .unwrap_or_default();
++    let retained: Vec<_> = gates
++        .iter()
++        .filter(|gate| gate.name != SANDBOX_BOOTSTRAP_SCHEDULING_GATE)
++        .collect();
++    if retained.len() == gates.len() {
++        return Ok(None);
++    }
++    Ok(Some(serde_json::json!({
++        "metadata": {"uid": expected_uid, "resourceVersion": version},
++        "spec": {"schedulingGates": retained},
++    })))
++}
++
++async fn release_runtime_bootstrap_gate(
++    pods: &Api<Pod>,
++    name: &str,
++    expected_uid: &str,
++) -> Result<(), KubernetesDriverError> {
++    // A conflict must stop this pass. A later driver pass can observe the new
++    // state. Never replace a concurrent administrator gate update.
++    let current = pods
++        .get(name)
++        .await
++        .map_err(KubernetesDriverError::from_kube)?;
++    if let Some(patch) = runtime_bootstrap_gate_patch(&current, expected_uid)? {
++        pods.patch(name, &PatchParams::default(), &Patch::Merge(&patch))
++            .await
++            .map_err(KubernetesDriverError::from_kube)?;
++    }
++    Ok(())
++}
++
+ fn sandbox_bootstrap_secret_name(spec: &serde_json::Value) -> Option<&str> {
+     spec["volumes"]
+         .as_array()?
+@@ -14803,3 +14909,84 @@ mod tests {
+
+     include!("lifecycle_tests.rs");
+ }
++
++#[cfg(test)]
++mod confidential_bootstrap_gate_tests {
++    use super::*;
++    use k8s_openapi::api::core::v1::{PodSchedulingGate, PodSpec};
++
++    fn reserved(gates: &[&str]) -> Pod {
++        Pod {
++            metadata: ObjectMeta {
++                uid: Some("generation-one".into()),
++                resource_version: Some("resource-version-one".into()),
++                ..Default::default()
++            },
++            spec: Some(PodSpec {
++                scheduling_gates: Some(
++                    gates
++                        .iter()
++                        .map(|name| PodSchedulingGate {
++                            name: (*name).into(),
++                        })
++                        .collect(),
++                ),
++                ..Default::default()
++            }),
++            ..Default::default()
++        }
++    }
++
++    #[test]
++    fn bootstrap_preserves_administrator_and_admission_gates() {
++        let pod = reserved(&[
++            "saw.redhat.com/confidential-launch",
++            SANDBOX_BOOTSTRAP_SCHEDULING_GATE,
++            "example.test/admission",
++        ]);
++        let patch = runtime_bootstrap_gate_patch(&pod, "generation-one")
++            .unwrap()
++            .unwrap();
++        assert_eq!(
++            patch["spec"]["schedulingGates"],
++            serde_json::json!([
++                {"name": "saw.redhat.com/confidential-launch"},
++                {"name": "example.test/admission"},
++            ])
++        );
++        assert_eq!(patch["metadata"]["uid"], "generation-one");
++        assert_eq!(patch["metadata"]["resourceVersion"], "resource-version-one");
++        assert_eq!(pod.spec.unwrap().scheduling_gates.unwrap().len(), 3);
++    }
++
++    #[test]
++    fn bootstrap_with_only_its_own_gate_releases_normally() {
++        let patch = runtime_bootstrap_gate_patch(
++            &reserved(&[SANDBOX_BOOTSTRAP_SCHEDULING_GATE]),
++            "generation-one",
++        )
++        .unwrap()
++        .unwrap();
++        assert_eq!(patch["spec"]["schedulingGates"], serde_json::json!([]));
++    }
++
++    #[test]
++    fn bootstrap_release_is_idempotent_and_keeps_foreign_gates() {
++        for gates in [vec![], vec!["saw.redhat.com/confidential-launch"]] {
++            assert!(
++                runtime_bootstrap_gate_patch(&reserved(&gates), "generation-one")
++                    .unwrap()
++                    .is_none()
++            );
++        }
++    }
++
++    #[test]
++    fn bootstrap_rejects_replacement_and_missing_resource_version() {
++        let pod = reserved(&[SANDBOX_BOOTSTRAP_SCHEDULING_GATE]);
++        assert!(runtime_bootstrap_gate_patch(&pod, "generation-two").is_err());
++        let mut missing = pod;
++        missing.metadata.resource_version = None;
++        assert!(runtime_bootstrap_gate_patch(&missing, "generation-one").is_err());
++    }
++}
 diff --git a/crates/openshell-driver-kubernetes/src/lib.rs b/crates/openshell-driver-kubernetes/src/lib.rs
 index f3a1e419ec23e1eda05d95913fad8580c5ada53f..b10b9b61a7aec2aaa71b396cb1049913fdc7128a 100644
 --- a/crates/openshell-driver-kubernetes/src/lib.rs
@@ -559,13 +754,15 @@ index 9f2b18068ae49f64d7ce908f1d6740b54eb74554..0a37753dd74240a9bd7c1ad3a3e176cb
              provider_spiffe_workload_api_socket_path: args
                  .provider_spiffe_workload_api_socket_path
 diff --git a/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs b/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
-index 807a021fc2c259816b13609d9ef4348e2e5cd65f..e4701c7d755049b52523a581495019b4c20a06d9 100644
+index 807a021fc2c259816b13609d9ef4348e2e5cd65f..2c5b55b00c1d714f74e2961c00581658059ae6d2 100644
 --- a/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
 +++ b/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
-@@ -1831,3 +1831,272 @@ mod tests {
+@@ -1831,3 +1831,386 @@ mod tests {
          assert!(material.private_key_pem.contains("PRIVATE KEY"));
      }
  }
++
++pub const CONFIDENTIAL_LAUNCH_GATE: &str = "saw.redhat.com/confidential-launch";
 +
 +/// Add confidential placement after normal OpenShell bootstrap generation.
 +/// The guest image must provide SAW's memory-only credential proxy wrapper.
@@ -649,6 +846,23 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..e4701c7d755049b52523a581495019b4
 +        &cfg.bootstrap_json,
 +    ));
 +    spec.runtime_class_name = Some(cfg.runtime_class_name.clone());
++    if cfg.manual_launch_review {
++        if spec
++            .active_deadline_seconds
++            .is_some_and(|value| !(1..=300).contains(&value))
++        {
++            return Err("confidential launch deadline is outside the approved bound".into());
++        }
++        let gates = spec.scheduling_gates.get_or_insert_default();
++        if !gates
++            .iter()
++            .any(|gate| gate.name == CONFIDENTIAL_LAUNCH_GATE)
++        {
++            gates.push(PodSchedulingGate {
++                name: CONFIDENTIAL_LAUNCH_GATE.into(),
++            });
++        }
++    }
 +    pod.metadata.annotations.get_or_insert_default().insert(
 +        "io.katacontainers.config.hypervisor.cc_init_data".to_string(),
 +        cfg.init_data.clone(),
@@ -699,6 +913,26 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..e4701c7d755049b52523a581495019b4
 +        "runtimeClassName".to_string(),
 +        serde_json::Value::String(cfg.runtime_class_name.clone()),
 +    );
++    if cfg.manual_launch_review {
++        if spec.get("activeDeadlineSeconds").is_some_and(|value| {
++            !value
++                .as_i64()
++                .is_some_and(|seconds| (1..=300).contains(&seconds))
++        }) {
++            return Err("confidential launch deadline is outside the approved bound".into());
++        }
++        let gates = spec
++            .entry("schedulingGates")
++            .or_insert_with(|| serde_json::json!([]))
++            .as_array_mut()
++            .ok_or("confidential launch gates are invalid")?;
++        if !gates
++            .iter()
++            .any(|gate| gate == &serde_json::json!({"name": CONFIDENTIAL_LAUNCH_GATE}))
++        {
++            gates.push(serde_json::json!({"name": CONFIDENTIAL_LAUNCH_GATE}));
++        }
++    }
 +    let template = resource
 +        .pointer_mut("/spec/podTemplate/metadata")
 +        .and_then(serde_json::Value::as_object_mut)
@@ -743,6 +977,7 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..e4701c7d755049b52523a581495019b4
 +            ..Default::default()
 +        };
 +        let cfg = crate::config::ConfidentialSupervisorPlacement {
++            manual_launch_review: false,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
 +            bootstrap_json: crate::config::CONFIDENTIAL_BOOTSTRAP_FIXTURE.into(),
@@ -799,6 +1034,7 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..e4701c7d755049b52523a581495019b4
 +    fn confidential_workload_sets_class_and_measured_init_data() {
 +        let resource = serde_json::json!({"spec":{"podTemplate":{"metadata":{},"spec":{}}}});
 +        let placement = crate::config::ConfidentialWorkloadPlacement {
++            manual_launch_review: false,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
 +        };
@@ -825,6 +1061,7 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..e4701c7d755049b52523a581495019b4
 +                .contains("placement is missing")
 +        );
 +        let placement = crate::config::ConfidentialWorkloadPlacement {
++            manual_launch_review: false,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
 +        };
@@ -833,5 +1070,77 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..e4701c7d755049b52523a581495019b4
 +                .unwrap_err()
 +                .contains("invalid")
 +        );
++    }
++
++    #[test]
++    fn review_mode_keeps_bootstrap_gate_without_limiting_workspace_lifetime() {
++        let resource = serde_json::json!({"spec":{"podTemplate":{"metadata":{},"spec":{
++            "schedulingGates":[{"name":"openshell.ai/bootstrap"}]
++        }}}});
++        let placement = crate::config::ConfidentialWorkloadPlacement {
++            manual_launch_review: true,
++            runtime_class_name: "kata-remote".into(),
++            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
++        };
++        let result =
++            confidential_workload_spec(resource, true, "kata-remote", Some(&placement)).unwrap();
++        assert_eq!(
++            result
++                .pointer("/spec/podTemplate/spec/schedulingGates")
++                .unwrap(),
++            &serde_json::json!([{"name":"openshell.ai/bootstrap"},{"name":CONFIDENTIAL_LAUNCH_GATE}])
++        );
++        assert!(
++            result
++                .pointer("/spec/podTemplate/spec/activeDeadlineSeconds")
++                .is_none()
++        );
++    }
++
++    #[test]
++    fn old_placement_configuration_defaults_to_automatic_bootstrap() {
++        let placement: crate::config::ConfidentialWorkloadPlacement = serde_json::from_value(
++            serde_json::json!({"runtime_class_name":"kata-remote", "init_data":"reviewed"}),
++        )
++        .unwrap();
++        assert!(!placement.manual_launch_review);
++    }
++
++    #[test]
++    fn supervisor_review_mode_preserves_bootstrap_and_default_lifetime() {
++        let pod = Pod {
++            spec: Some(PodSpec {
++                containers: vec![Container {
++                    name: "supervisor".into(),
++                    command: Some(vec!["/openshell-supervisor".into()]),
++                    ..Default::default()
++                }],
++                scheduling_gates: Some(vec![PodSchedulingGate {
++                    name: "openshell.ai/bootstrap".into(),
++                }]),
++                ..Default::default()
++            }),
++            ..Default::default()
++        };
++        let placement = crate::config::ConfidentialSupervisorPlacement {
++            manual_launch_review: true,
++            runtime_class_name: "kata-remote".into(),
++            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
++            bootstrap_json: crate::config::CONFIDENTIAL_BOOTSTRAP_FIXTURE.into(),
++        };
++        let result =
++            confidential_supervisor_pod(pod, true, "kata-remote", Some(&placement)).unwrap();
++        let spec = result.spec.unwrap();
++        let gates: Vec<_> = spec
++            .scheduling_gates
++            .unwrap()
++            .into_iter()
++            .map(|gate| gate.name)
++            .collect();
++        assert_eq!(
++            gates,
++            vec!["openshell.ai/bootstrap", CONFIDENTIAL_LAUNCH_GATE]
++        );
++        assert!(spec.active_deadline_seconds.is_none());
 +    }
 +}

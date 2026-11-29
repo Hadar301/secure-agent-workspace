@@ -1928,3 +1928,41 @@ def test_custom_selinux_conversion_is_rejected(launch_pod, value):
     launch_pod["spec"]["securityContext"]["seLinuxOptions"] = value
     with pytest.raises(a.AttestationError, match="^LaunchPolicyInputRejected$"):
         a.launch_policy_input(launch_pod)
+
+
+@pytest.mark.parametrize('role', ['supervisor', 'workload'])
+def test_manual_launch_gate_is_part_of_the_enrolled_placement(launch_site, role):
+    cfg = launch_site['attestation']
+    entry = cfg['launchPolicies']['default/notebook'][role]
+    original_template = entry['template']
+    entry['pod']['spec']['schedulingGates'] = [
+        {'name': 'openshell.ai/bootstrap'}, {'name': a.MANUAL_LAUNCH_GATE}]
+    cfg['policyDigest'] = a.digest(cfg['launchPolicies'])
+    result = a.placement_contract(launch_site, 'alice', '0123456789abcdef', UID,
+                                 ['default/notebook'], 'kata-remote')
+    assert result['placements']['default/notebook'][role]['manual_launch_review'] is True
+    other = 'workload' if role == 'supervisor' else 'supervisor'
+    assert 'manual_launch_review' not in result['placements']['default/notebook'][other]
+    assert entry['template'] == original_template
+    assert 'schedulingGates' not in a.launch_policy_input(entry['pod'])['spec']
+
+
+@pytest.mark.parametrize('gates', [[], [{'name': a.MANUAL_LAUNCH_GATE}] * 2,
+    [{'name': a.MANUAL_LAUNCH_GATE, 'unapproved': True}], [{'name': 'foreign.example/gate'}]])
+def test_manual_launch_gate_adapter_rejects_unknown_authority(launch_pod, gates):
+    launch_pod['spec']['schedulingGates'] = gates
+    with pytest.raises(a.AttestationError, match='^LaunchPolicyInputRejected$'):
+        a.launch_policy_input(launch_pod)
+
+
+@pytest.mark.parametrize('role', ['supervisor', 'workload'])
+def test_driver_manual_review_flag_must_match_the_approved_plan(confidential_driver, role):
+    from saw_kubernetes.boundary import verify_confidential_driver
+    config, plan, context, driver, gateway, provider_policy = confidential_driver
+    key = 'confidential_supervisors' if role == 'supervisor' else 'confidential_workloads'
+    slot = next(iter(driver[key]))
+    driver[key][slot]['manual_launch_review'] = True
+    with pytest.raises(BoundaryError, match='^ConfidentialDriverMismatch$'):
+        verify_confidential_driver(config, plan, context, driver, gateway, provider_policy)
+    plan['attestation']['placements'][slot][role]['manual_launch_review'] = True
+    verify_confidential_driver(config, plan, context, driver, gateway, provider_policy)
