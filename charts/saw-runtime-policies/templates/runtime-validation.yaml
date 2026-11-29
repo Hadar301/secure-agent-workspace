@@ -329,7 +329,12 @@ spec:
         variables.role != 'supervisor' || (variables.slot in {{ $confidentialSupervisors }} &&
         has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }} &&
         has(object.metadata.annotations) &&
+        {{- if .Values.confidentialInstanceApproval.enabled }}
+        (variables.slot == {{ .Values.confidentialInstanceApproval.slot | toJson }} ||
+         object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialSupervisors }}[variables.slot].init_data))
+{{- else }}
         object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialSupervisors }}[variables.slot].init_data)
+{{- end }}
       message: Confidential supervisor placement must match the approved slot.
 {{- else if eq .Values.mode "kata" }}
         variables.role != 'supervisor' || (has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }})
@@ -344,7 +349,12 @@ spec:
         variables.role != 'workload' || (variables.slot in {{ $confidentialWorkloads }} &&
         has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }} &&
         has(object.metadata.annotations) &&
+        {{- if .Values.confidentialInstanceApproval.enabled }}
+        (variables.slot == {{ .Values.confidentialInstanceApproval.slot | toJson }} ||
+         object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialWorkloads }}[variables.slot].init_data))
+{{- else }}
         object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialWorkloads }}[variables.slot].init_data)
+{{- end }}
       message: Confidential workload placement must match the approved slot.
 {{- else if eq .Values.mode "kata" }}
         variables.role != 'workload' || (has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }})

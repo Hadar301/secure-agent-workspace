@@ -1,6 +1,7 @@
 #!/usr/bin/env -S uv run --script
-"""Capture or release one experimental confidential launch reservation."""
+"""Review and release experimental confidential launches. Never read provider keys."""
 import argparse
+import copy
 import json
 from pathlib import Path
 import re
@@ -10,7 +11,11 @@ import sys
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kubernetes-runtime"))
-from saw_kubernetes import launch_approval as launch
+from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority
+
+
+OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
+              "plan-instance", "approve-instance", "revoke-instance"]
 
 
 def unique(pairs):
@@ -22,120 +27,235 @@ def unique(pairs):
     return result
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["reserve", "capture", "stage", "release"])
-    parser.add_argument("--context", required=True)
-    parser.add_argument("--namespace", required=True)
-    parser.add_argument("--pod", required=True)
-    parser.add_argument("--boundary-sha256", required=True)
-    parser.add_argument("--storage-approval")
-    parser.add_argument("--manifest")
-    parser.add_argument("--approval")
-    parser.add_argument("--approved-sha256")
-    parser.add_argument("--initdata-annotation")
-    parser.add_argument("--pod-uid")
-    parser.add_argument("--pod-sha256")
-    args = parser.parse_args(argv)
-    try:
-        for name in (args.namespace, args.pod):
-            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", name) or ".." in name:
-                raise launch.LaunchError("ConfidentialLaunchNameRejected")
-        storage = (json.loads(Path(args.storage_approval).read_text(), object_pairs_hook=unique)
-                   if args.storage_approval else None)
-        base = ["oc", "--context=" + args.context, "--request-timeout=20s"]
-        def command(arguments, value=None):
-            proc = subprocess.run(base + arguments, input=value, capture_output=True,
-                                  text=True, timeout=30)
-            if proc.returncode:
-                raise launch.LaunchError("ConfidentialLaunchApiRejected")
-            return json.loads(proc.stdout, object_pairs_hook=unique)
-        def read(path):
-            return command(["get", "--raw", path])
-        path = "/api/v1/namespaces/" + args.namespace + "/pods/" + args.pod
-        def observed():
-            pod = read(path)
-            namespace = read("/api/v1/namespaces/" + args.namespace)
-            name = pod["spec"]["runtimeClassName"]
-            if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", name) or ".." in name:
-                raise launch.LaunchError("ConfidentialLaunchRuntimeRejected")
-            runtime = read("/apis/node.k8s.io/v1/runtimeclasses/" + name)
-            return pod, namespace, runtime
-        if args.operation == "reserve":
-            if not args.manifest:
-                raise launch.LaunchError("ConfidentialLaunchManifestRequired")
-            manifest = yaml.safe_load(Path(args.manifest).read_text())
-            if manifest["metadata"]["namespace"] != args.namespace or manifest["metadata"]["name"] != args.pod:
-                raise launch.LaunchError("ConfidentialLaunchNameRejected")
-            runtime_name = manifest["spec"]["runtimeClassName"]
-            if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", runtime_name) or ".." in runtime_name:
-                raise launch.LaunchError("ConfidentialLaunchRuntimeRejected")
-            namespace = read("/api/v1/namespaces/" + args.namespace)
-            runtime = read("/apis/node.k8s.io/v1/runtimeclasses/" + runtime_name)
-            manifest = launch.reservation_manifest(manifest, namespace, runtime, args.boundary_sha256, storage=storage, read=read)
-            create = ["create", "-f", "-", "-o", "json"]
-            preview = command(create + ["--dry-run=server"], json.dumps(manifest))
-            # Admission must retain the gate and bounded deadline.
-            for field in ("schedulingGates", "activeDeadlineSeconds", "runtimeClassName"):
-                if preview["spec"].get(field) != manifest["spec"].get(field):
-                    raise launch.LaunchError("ConfidentialLaunchDryRunRejected")
-            created = command(create, json.dumps(manifest))
-            if (created["spec"].get("nodeName") or
-                    created["spec"].get("schedulingGates") != manifest["spec"]["schedulingGates"]):
-                raise launch.LaunchError("ConfidentialLaunchReservationUnconfirmed")
-            print(json.dumps({"reason": "ConfidentialLaunchReserved",
-                              "podUID": created["metadata"]["uid"],
-                              "podSHA256": launch.pod_digest(created)}, sort_keys=True))
-            return 0
-        pod, namespace, runtime = observed()
-        arguments = ["patch", "pod", args.pod, "-n", args.namespace,
-                     "--type=json", "--patch-file=/dev/stdin", "-o", "json"]
-        if args.operation == "stage":
-            if not args.initdata_annotation or not args.pod_uid or not args.pod_sha256:
-                raise launch.LaunchError("ConfidentialLaunchReservationRequired")
-            encoded = Path(args.initdata_annotation).read_text().strip()
-            patch, expected = launch.stage_patch(
-                pod, namespace, runtime, args.boundary_sha256, encoded,
-                args.pod_uid, args.pod_sha256, storage=storage, read=read)
-            preview = command(arguments + ["--dry-run=server"], json.dumps(patch))
-            if launch.capture(preview, namespace, runtime, args.boundary_sha256, storage=storage, read=read) != expected:
+class OcClient:
+    """Use the existing authenticated context. Never expose command errors."""
+    def __init__(self, context):
+        self.base = ["oc", "--context=" + context, "--request-timeout=20s"]
+
+    def command(self, arguments, value=None):
+        proc = subprocess.run(self.base + arguments, input=value, capture_output=True,
+                              text=True, timeout=30)
+        if proc.returncode:
+            raise launch.LaunchError("ConfidentialLaunchApiRejected")
+        return json.loads(proc.stdout, object_pairs_hook=unique)
+
+    def read(self, path):
+        return self.command(["get", "--raw", path])
+
+    def username(self):
+        result = self.command(["create", "--raw", "/apis/authentication.k8s.io/v1/selfsubjectreviews", "-f", "-"],
+            json.dumps({"apiVersion": "authentication.k8s.io/v1", "kind": "SelfSubjectReview"}))
+        return result["status"]["userInfo"]["username"]
+
+
+def load(path):
+    return json.loads(Path(path).read_text(), object_pairs_hook=unique)
+
+
+def execute(args, client):
+    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", args.namespace)
+            or not re.fullmatch(r"[a-f0-9]{64}", args.boundary_sha256)):
+        raise launch.LaunchError("ConfidentialLaunchNameRejected")
+    no_pod = args.operation in {"initialize-authority", "revoke-instance"}
+    if not no_pod and (not args.pod or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", args.pod) or ".." in args.pod):
+        raise launch.LaunchError("ConfidentialLaunchNameRejected")
+    storage = load(args.storage_approval) if args.storage_approval else None
+    config = authority.configuration(load(args.authority)) if args.authority else None
+    if args.operation in {"initialize-authority", "plan-instance", "approve-instance", "revoke-instance"} and config is None:
+        raise launch.LaunchError("ConfidentialLaunchAuthorityRequired")
+    if config is not None and config["namespace"]["name"] != args.namespace:
+        raise launch.LaunchError("ConfidentialLaunchAuthorityChanged")
+    read, command = client.read, client.command
+    namespace_path = "/api/v1/namespaces/" + args.namespace
+
+    def namespace_checked():
+        obj = read(namespace_path)
+        if config is not None and (obj.get("kind") != "Namespace" or obj["metadata"].get("deletionTimestamp")
+                or {k: obj["metadata"][k] for k in ("name", "uid")} != config["namespace"]):
+            raise launch.LaunchError("ConfidentialLaunchNamespaceChanged")
+        return obj
+
+    def actor_checked():
+        if config is not None and client.username() not in config["approvalUsers"]:
+            raise launch.LaunchError("ConfidentialLaunchReviewerRejected")
+
+    def observed():
+        pod = read(namespace_path + "/pods/" + args.pod)
+        namespace = namespace_checked()
+        name = pod["spec"]["runtimeClassName"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", name) or ".." in name:
+            raise launch.LaunchError("ConfidentialLaunchRuntimeRejected")
+        return pod, namespace, read("/apis/node.k8s.io/v1/runtimeclasses/" + name)
+
+    def captured(state):
+        return launch.capture(*state, args.boundary_sha256, storage=storage, read=read, authority=config)
+
+    def planned(state):
+        if not args.initdata_annotation or not args.pod_uid or not args.pod_sha256:
+            raise launch.LaunchError("ConfidentialLaunchReservationRequired")
+        encoded = Path(args.initdata_annotation).read_text().strip()
+        patch, request = launch.stage_patch(*state, args.boundary_sha256, encoded,
+            args.pod_uid, args.pod_sha256, storage=storage, read=read, authority=config)
+        candidate = copy.deepcopy(state[0])
+        candidate["metadata"]["annotations"] = patch[-1]["value"]
+        return patch, request, encoded, (candidate, state[1], state[2])
+
+    def authority_path():
+        return namespace_path + "/configmaps/" + config["configMap"]["name"]
+
+    def verify_active(obj, request, encoded, review_sha):
+        return authority.verify_entry(obj, config, args.boundary_sha256, request,
+                                      encoded, request["instance"]["role"], review_sha)
+
+    def mutate_authority(make_patch):
+        # Repeat all checks after server preview. Each patch also tests UID/RV.
+        for preview in (True, False):
+            actor_checked()
+            namespace_checked()
+            current = read(authority_path())
+            patch = make_patch(current)
+            if not patch:
+                return current
+            arguments = ["patch", "configmap", config["configMap"]["name"], "-n", args.namespace,
+                         "--type=json", "--patch-file=/dev/stdin", "-o", "json"]
+            if preview:
+                arguments.append("--dry-run=server")
+            namespace_checked()
+            result = command(arguments, json.dumps(patch))
+            if (result["metadata"]["uid"] != config["configMap"]["uid"]
+                    or result.get("data") != patch[-1]["value"]):
+                raise launch.LaunchError("ConfidentialInstanceApprovalWriteUnconfirmed")
+        return result
+
+    if args.operation == "initialize-authority":
+        obj = mutate_authority(lambda current: authority.initialize_patch(current, config, args.boundary_sha256))
+        return {"reason": "ConfidentialLaunchAuthorityInitialized", "uid": obj["metadata"]["uid"],
+                "dataSHA256": attestation.digest(obj["data"])}
+    if args.operation == "revoke-instance":
+        if not args.pod_uid or not args.entry_sha256:
+            raise launch.LaunchError("ConfidentialInstanceRevocationRequired")
+        obj = mutate_authority(lambda current: authority.revoke_patch(current, config, args.boundary_sha256,
+                                                                      args.pod_uid, args.entry_sha256))
+        return {"reason": "ConfidentialPublicApprovalRevoked", "podUID": args.pod_uid,
+                "dataSHA256": attestation.digest(obj.get("data", {}))}
+    if args.operation == "reserve":
+        if not args.manifest:
+            raise launch.LaunchError("ConfidentialLaunchManifestRequired")
+        actor_checked()
+        manifest = yaml.safe_load(Path(args.manifest).read_text())
+        if manifest["metadata"]["namespace"] != args.namespace or manifest["metadata"]["name"] != args.pod:
+            raise launch.LaunchError("ConfidentialLaunchNameRejected")
+        runtime_name = manifest["spec"]["runtimeClassName"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", runtime_name) or ".." in runtime_name:
+            raise launch.LaunchError("ConfidentialLaunchRuntimeRejected")
+        namespace = namespace_checked()
+        runtime = read("/apis/node.k8s.io/v1/runtimeclasses/" + runtime_name)
+        manifest = launch.reservation_manifest(manifest, namespace, runtime, args.boundary_sha256,
+                                               storage=storage, read=read, authority=config)
+        create = ["create", "-f", "-", "-o", "json"]
+        preview = command(create + ["--dry-run=server"], json.dumps(manifest))
+        for field in ("schedulingGates", "activeDeadlineSeconds", "runtimeClassName"):
+            if preview["spec"].get(field) != manifest["spec"].get(field):
                 raise launch.LaunchError("ConfidentialLaunchDryRunRejected")
-            changed = command(arguments, json.dumps(patch))
-            result = launch.capture(changed, namespace, runtime, args.boundary_sha256, storage=storage, read=read)
-            if result != expected:
+        namespace_checked()
+        actor_checked()
+        created = command(create, json.dumps(manifest))
+        if (created["spec"].get("nodeName") or
+                created["spec"].get("schedulingGates") != manifest["spec"]["schedulingGates"]):
+            raise launch.LaunchError("ConfidentialLaunchReservationUnconfirmed")
+        return {"reason": "ConfidentialLaunchReserved", "podUID": created["metadata"]["uid"],
+                "podSHA256": launch.pod_digest(created)}
+    state = observed()
+    pod, namespace, runtime = state
+    if args.operation == "plan-instance":
+        return planned(state)[1]
+    if args.operation == "approve-instance":
+        if not args.approval or not args.approved_sha256:
+            raise launch.LaunchError("ConfidentialLaunchApprovalRequired")
+        review = load(args.approval)
+        def publication(current):
+            _, request, encoded, candidate = planned(observed())
+            launch.verify_review(*candidate, args.boundary_sha256, review, args.approved_sha256,
+                read, storage=storage, authority=config, measurement_only=True)
+            return authority.publish_patch(current, config, args.boundary_sha256, request,
+                encoded, request["instance"]["role"], args.approved_sha256)
+        obj = mutate_authority(publication)
+        _, request, encoded, _ = planned(observed())
+        verify_active(obj, request, encoded, args.approved_sha256)
+        return {"reason": "ConfidentialInstanceApproved", "podUID": request["pod"]["uid"],
+                "dataSHA256": attestation.digest(obj["data"])}
+    if args.operation == "capture":
+        request = captured(state)
+        if config is None:
+            return request
+        obj = read(authority_path())
+        review_sha = obj["data"]["pod." + pod["metadata"]["uid"] + ".reviewSHA256"]
+        verify_active(obj, request, pod["metadata"]["annotations"][attestation.ANNOTATION], review_sha)
+        return {"request": request, "instanceApproval": {"path": authority_path(),
+                "uid": config["configMap"]["uid"], "sha256": attestation.digest(obj["data"]), "reviewSHA256": review_sha}}
+    arguments = ["patch", "pod", args.pod, "-n", args.namespace,
+                 "--type=json", "--patch-file=/dev/stdin", "-o", "json"]
+    if args.operation == "stage":
+        if config is not None and not args.measurement_review_sha256:
+            raise launch.LaunchError("ConfidentialInstanceReviewRequired")
+        expected = None
+        for preview in (True, False):
+            actor_checked()
+            current = observed()
+            patch, request, encoded, _ = planned(current)
+            if expected is not None and request != expected:
+                raise launch.LaunchError("ConfidentialLaunchInputsChanged")
+            expected = request
+            if config is not None:
+                verify_active(read(authority_path()), request, encoded, args.measurement_review_sha256)
+            namespace_checked()
+            opts = arguments + (["--dry-run=server"] if preview else [])
+            result = command(opts, json.dumps(patch))
+            if captured((result, current[1], current[2])) != request:
                 raise launch.LaunchError("ConfidentialLaunchStageUnconfirmed")
-        elif args.operation == "capture":
-            result = launch.capture(pod, namespace, runtime, args.boundary_sha256, storage=storage, read=read)
-        else:
-            if not args.approval or not args.approved_sha256:
-                raise launch.LaunchError("ConfidentialLaunchApprovalRequired")
-            approval = json.loads(Path(args.approval).read_text(), object_pairs_hook=unique)
-            def checked_patch():
-                current = observed()
-                return launch.release_patch(*current, args.boundary_sha256, approval,
-                                            args.approved_sha256, read, storage=storage)
-            patch = checked_patch()
-            preview = command(arguments + ["--dry-run=server"], json.dumps(patch))
-            expected = [g for g in pod["spec"]["schedulingGates"] if g["name"] != launch.GATE]
-            if preview["spec"].get("schedulingGates", []) != expected:
-                raise launch.LaunchError("ConfidentialLaunchDryRunRejected")
-            preview["spec"]["schedulingGates"] = pod["spec"]["schedulingGates"]
-            if launch.pod_digest(preview) != approval["request"]["pod"]["sha256"]:
-                raise launch.LaunchError("ConfidentialLaunchDryRunRejected")
-            # Re-read every approval and identity after dry-run. JSON Patch
-            # preconditions close the final Pod replacement/update race.
-            patch = checked_patch()
-            changed = command(arguments, json.dumps(patch))
-            if (changed["metadata"]["uid"] != approval["request"]["pod"]["uid"]
-                    or any(g["name"] == launch.GATE for g in changed["spec"].get("schedulingGates", []))):
-                raise launch.LaunchError("ConfidentialLaunchReleaseUnconfirmed")
-            result = {"reason": "ConfidentialLaunchGateReleased",
-                      "podUID": changed["metadata"]["uid"]}
+        return expected
+    if not args.approval or not args.approved_sha256:
+        raise launch.LaunchError("ConfidentialLaunchApprovalRequired")
+    approval = load(args.approval)
+    def checked_patch():
+        actor_checked()
+        return launch.release_patch(*observed(), args.boundary_sha256, approval,
+                                    args.approved_sha256, read, storage=storage, authority=config)
+    patch = checked_patch()
+    preview = command(arguments + ["--dry-run=server"], json.dumps(patch))
+    expected = [g for g in pod["spec"]["schedulingGates"] if g["name"] != launch.GATE]
+    if preview["spec"].get("schedulingGates", []) != expected:
+        raise launch.LaunchError("ConfidentialLaunchDryRunRejected")
+    preview["spec"]["schedulingGates"] = pod["spec"]["schedulingGates"]
+    if launch.pod_digest(preview) != approval["request"]["pod"]["sha256"]:
+        raise launch.LaunchError("ConfidentialLaunchDryRunRejected")
+    changed = command(arguments, json.dumps(checked_patch()))
+    if (changed["metadata"]["uid"] != approval["request"]["pod"]["uid"] or
+            any(g["name"] == launch.GATE for g in changed["spec"].get("schedulingGates", []))):
+        raise launch.LaunchError("ConfidentialLaunchReleaseUnconfirmed")
+    return {"reason": "ConfidentialLaunchGateReleased", "podUID": changed["metadata"]["uid"]}
+
+
+def parser():
+    result = argparse.ArgumentParser(description=__doc__)
+    result.add_argument("operation", choices=OPERATIONS)
+    for field in ("context", "namespace", "boundary-sha256"):
+        result.add_argument("--" + field, required=True)
+    for field in ("pod", "storage-approval", "manifest", "approval", "approved-sha256", "authority",
+                  "initdata-annotation", "pod-uid", "pod-sha256", "measurement-review-sha256", "entry-sha256"):
+        result.add_argument("--" + field)
+    return result
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        result = execute(args, OcClient(args.context))
         print(json.dumps(result, sort_keys=True))
         return 0
-    except launch.LaunchError as exc:
+    except (launch.LaunchError, authority.AuthorityError) as exc:
         print(str(exc), file=sys.stderr)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired, yaml.YAMLError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired, yaml.YAMLError):
         print("ConfidentialLaunchInputOrApiRejected", file=sys.stderr)
     return 1
 

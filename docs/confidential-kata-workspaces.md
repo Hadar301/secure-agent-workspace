@@ -1597,3 +1597,44 @@ registration. The final release path requires a fresh receipt with the exact
 approval ConfigMap UID and data hash. It rechecks the current namespace UID.
 A measurement-only review returns a request and cannot produce a release patch.
 Initializing a public authority header creates no Pod approval.
+
+### Experimental administrator command sequence
+
+The command interface implements the public approval protocol. The new storage
+boundary, complete helper Pod validation and live qualification remain pending.
+It does not enable real SAW provisioning by itself.
+
+Use `uv run --locked python scripts/saw-confidential-launch.py`. Every operation
+needs an explicit context, namespace and boundary SHA-256. Per-instance operations
+also need `--authority` with the immutable enrolled authority JSON. Never put
+provider keys in this file, the review receipt or init-data.
+
+1. `initialize-authority` initializes only the header of an existing ConfigMap.
+   The command verifies its enrolled UID and the actual namespace UID. It does
+   not create the ConfigMap, approve a Pod or grant RBAC.
+2. `plan-instance` returns the expected request for generated init-data. Supply
+   the reserved Pod UID and current Pod digest. This command writes nothing.
+3. After the administrator verifies the image, measurements, storage and loaded
+   Trustee references, prepare the measurement review receipt. Its request is
+   the plan from step 2. Its references contain Trustee, resource policy and
+   reference values. It does not yet reference the approval ConfigMap.
+4. `approve-instance` requires that receipt and its explicitly approved digest.
+   It verifies the review again after server preview, then publishes only the
+   exact Pod entry. The actual Pod remains gated with its reservation init-data.
+5. `stage` requires the measurement review digest and matching public entry.
+   It attaches the generated init-data while preserving every scheduling gate.
+6. `capture` returns the staged request and `instanceApproval` reference. Add
+   that reference to a fresh final release receipt. Its data hash includes the
+   published entry and the separate measurement review digest.
+7. `release` requires the final receipt and its approved digest. It rechecks the
+   namespace UID after reference reads and after server preview. It removes only
+   the manual gate with Pod UID and resourceVersion preconditions.
+
+The namespace UID check uses verified API reads. CEL checks the namespace name,
+exact ConfigMap UID, Pod UID, approved record and named reviewer. The namespaceUID
+header is bound public data; it is not a live namespace UID query from CEL.
+
+`revoke-instance` removes only an exact public entry. It does not revoke Trustee
+release or stop a VM. Revoke the old Trustee release and complete normal runtime
+and disk cleanup before approving a replacement. Keep the same retained claims.
+No command supplies an API-key fallback or grants itself measurement approval.

@@ -328,6 +328,7 @@ def instance(inputs, approved):
     request = m.capture(*inputs, 'a' * 64, authority=config)
     receipt['request'] = request
     review_sha = a.digest(receipt)
+    objects['/api/v1/namespaces/' + ns['metadata']['name']] = copy.deepcopy(ns)
     assert m.verify_review(*inputs, 'a' * 64, receipt, review_sha, objects.__getitem__,
                                 now=NOW, authority=config, measurement_only=True) == request
     obj = {'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'namespace': ns['metadata']['name'],

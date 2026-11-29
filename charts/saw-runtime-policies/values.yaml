@@ -12,6 +12,16 @@ confidentialWorkloads: {}
 # Admission permission only. These exact users still need scoped Pod patch RBAC.
 # Service accounts cannot approve a new measurement.
 confidentialLaunchApprovalUsers: []
+# Experimental per-Pod admission parameter. The authority object must exist.
+confidentialInstanceApproval:
+  enabled: false
+  configMapName: ''
+  configMapUID: ''
+  namespaceUID: ''
+  registration: ''
+  slot: ''
+  boundarySHA256: ''
+  reservationInitData: ''
 confidentialReviewSlots:
   supervisor: []
   workload: []

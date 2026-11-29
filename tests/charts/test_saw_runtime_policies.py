@@ -414,3 +414,74 @@ def test_exact_administrator_user_names_are_supported(tmp_path, user):
     path.write_text(yaml.safe_dump(config))
     result = helm_template('-f', str(path))
     assert result.returncode == 0, result.stderr
+
+
+def instance_authority_values():
+    config = manual_review_values()
+    config['slots'] = {'default--notebook': {'base': 'notebook', 'image': 'registry.example.test/agent@sha256:' + 'a' * 64}}
+    config['confidentialInstanceApproval'] = {'enabled': True, 'configMapName': 'saw-confidential-launch-approvals',
+        'configMapUID': '11111111-1111-4111-8111-111111111111', 'namespaceUID': '22222222-2222-4222-8222-222222222222',
+        'registration': '0123456789abcdef', 'slot': 'default--notebook', 'boundarySHA256': 'a' * 64,
+        'reservationInitData': 'eA=='}
+    return config
+
+
+def instance_resources(tmp_path):
+    path = tmp_path / 'instance.yaml'
+    path.write_text(yaml.safe_dump(instance_authority_values()))
+    result = helm_template('-f', str(path))
+    assert result.returncode == 0, result.stderr
+    return [obj for obj in yaml.safe_load_all(result.stdout) if obj]
+
+
+def test_instance_policy_pins_exact_parameter_and_namespace(tmp_path):
+    objects = instance_resources(tmp_path)
+    policy = next(obj for obj in objects if obj['kind'] == 'ValidatingAdmissionPolicy' and obj['metadata']['name'].endswith('-launch'))
+    assert policy['spec']['failurePolicy'] == 'Fail'
+    assert policy['spec']['paramKind'] == {'apiVersion': 'v1', 'kind': 'ConfigMap'}
+    scope = policy['spec']['matchConditions'][0]['expression']
+    assert 'oldObject' in scope and "['supervisor','workload']" in scope
+    checks = ' '.join(v['expression'] for v in policy['spec']['validations'])
+    assert 'params.metadata.uid == "11111111-1111-4111-8111-111111111111"' in checks
+    assert 'namespaceObject.metadata.name == "saw-alice"' in checks
+    assert 'namespaceObject.metadata.uid' not in checks
+    assert 'params.data[\'namespaceUID\'] == "22222222-2222-4222-8222-222222222222"' in checks
+    assert "request.operation != 'CREATE' || (variables.gated" in checks
+    assert 'variables.initdata == variables.previousInitdata' in checks
+    assert 'variables.approved' in checks
+    binding = next(obj for obj in objects if obj['kind'] == 'ValidatingAdmissionPolicyBinding' and obj['metadata']['name'] == policy['metadata']['name'])
+    assert binding['spec']['paramRef'] == {'name': 'saw-confidential-launch-approvals', 'namespace': 'saw-alice', 'parameterNotFoundAction': 'Deny'}
+    assert binding['spec']['validationActions'] == ['Deny']
+
+
+def test_parameter_readers_get_no_write_or_secret_permission(tmp_path):
+    objects = instance_resources(tmp_path)
+    reader = next(obj for obj in objects if obj['kind'] == 'Role' and obj['metadata']['name'].endswith('-launch-reader'))
+    assert reader['metadata']['namespace'] == 'saw-alice'
+    assert reader['rules'] == [{'apiGroups': [''], 'resources': ['configmaps'],
+        'resourceNames': ['saw-confidential-launch-approvals'], 'verbs': ['get']}]
+    assert not any(obj['kind'] in {'ConfigMap', 'Secret', 'ClusterRole', 'ClusterRoleBinding'} for obj in objects)
+    grant = next(obj for obj in objects if obj['kind'] == 'RoleBinding' and obj['metadata']['name'] == reader['metadata']['name'])
+    assert {'kind': 'ServiceAccount', 'name': 'saw-alice-gateway', 'namespace': 'saw-alice'} in grant['subjects']
+    assert {'kind': 'ServiceAccount', 'name': 'agent-sandbox-controller', 'namespace': 'agent-sandbox-system'} in grant['subjects']
+    writer = next(obj for obj in objects if obj['kind'] == 'ValidatingAdmissionPolicy' and obj['metadata']['name'].endswith('-launch-writer'))
+    expression = writer['spec']['validations'][0]['expression']
+    assert 'object.data == oldObject.data' in expression
+    assert 'request.userInfo.username in ["admin@example.test"]' in expression
+    # Namespace cleanup can delete the authority. Its old UID cannot authorize
+    # a replacement namespace or ConfigMap afterward.
+    assert writer['spec']['matchConstraints']['resourceRules'][0]['operations'] == ['UPDATE']
+
+
+@pytest.mark.parametrize('field,bad', [('configMapUID', 'private-input'), ('namespaceUID', '11111111-1111-4111-8111-111111111111'),
+    ('registration', '*'), ('slot', 'foreign-slot'), ('boundarySHA256', ''), ('configMapName', '../foreign')])
+def test_instance_policy_rejects_unbound_authority(tmp_path, field, bad):
+    config = instance_authority_values()
+    config['confidentialInstanceApproval'][field] = bad
+    rejected(tmp_path, config, 'ConfidentialInstanceAuthorityRejected')
+
+
+def test_instance_reservation_must_match_both_driver_placements(tmp_path):
+    config = instance_authority_values()
+    config['confidentialSupervisors']['default--notebook']['init_data'] = 'eQ=='
+    rejected(tmp_path, config, 'ConfidentialReservationMismatch')

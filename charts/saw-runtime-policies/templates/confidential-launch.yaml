@@ -1,0 +1,162 @@
+{{- if and .Values.enabled .Values.confidentialInstanceApproval.enabled }}
+{{- $authority := .Values.confidentialInstanceApproval }}
+{{- $name := printf "%s-launch" (include "saw-runtime-policies.name" .) }}
+{{- $annotation := "io.katacontainers.config.hypervisor.cc_init_data" }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: '-10', argocd.argoproj.io/sync-options: Prune=false}
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: v1, kind: ConfigMap}
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: {{ .Values.targetNamespace | quote }}}
+    resourceRules:
+    - apiGroups: ['']
+      apiVersions: [v1]
+      operations: [CREATE, UPDATE]
+      resources: [pods]
+  matchConditions:
+  - name: reviewed-runtime
+    expression: >-
+      (has(object.metadata.labels) && 'openshell.ai/boundary-role' in object.metadata.labels &&
+       object.metadata.labels['openshell.ai/boundary-role'] in ['supervisor','workload'] &&
+       has(object.metadata.ownerReferences) && object.metadata.ownerReferences.size() == 1 &&
+       object.metadata.ownerReferences[0].name == {{ $authority.slot | toJson }}) ||
+      (oldObject != null && has(oldObject.metadata.labels) &&
+       'openshell.ai/boundary-role' in oldObject.metadata.labels &&
+       oldObject.metadata.labels['openshell.ai/boundary-role'] in ['supervisor','workload'] &&
+       has(oldObject.metadata.ownerReferences) && oldObject.metadata.ownerReferences.size() == 1 &&
+       oldObject.metadata.ownerReferences[0].name == {{ $authority.slot | toJson }})
+  variables:
+  - name: role
+    expression: "has(object.metadata.labels) && 'openshell.ai/boundary-role' in object.metadata.labels ? object.metadata.labels['openshell.ai/boundary-role'] : ''"
+  - name: slot
+    expression: "has(object.metadata.ownerReferences) && object.metadata.ownerReferences.size() == 1 ? object.metadata.ownerReferences[0].name : ''"
+  - name: key
+    expression: "has(object.metadata.uid) ? 'pod.' + object.metadata.uid + '.' : 'missing.'"
+  - name: gated
+    expression: "has(object.spec.schedulingGates) && object.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch')"
+  - name: initdata
+    expression: "has(object.metadata.annotations) && '{{ $annotation }}' in object.metadata.annotations ? object.metadata.annotations['{{ $annotation }}'] : ''"
+  - name: previousInitdata
+    expression: "oldObject != null && has(oldObject.metadata.annotations) && '{{ $annotation }}' in oldObject.metadata.annotations ? oldObject.metadata.annotations['{{ $annotation }}'] : ''"
+  - name: approved
+    expression: >-
+      ['role','podName','slot','registration','boundarySHA256','podSHA256','initdata','initdataSHA256','requestSHA256','reviewSHA256'].all(f, variables.key + f in params.data) &&
+      params.data[variables.key + 'role'] == variables.role &&
+      params.data[variables.key + 'podName'] == object.metadata.name &&
+      params.data[variables.key + 'slot'] == {{ $authority.slot | toJson }} &&
+      params.data[variables.key + 'registration'] == {{ $authority.registration | toJson }} &&
+      params.data[variables.key + 'boundarySHA256'] == {{ $authority.boundarySHA256 | toJson }} &&
+      params.data[variables.key + 'initdata'] == variables.initdata &&
+      variables.initdata != {{ $authority.reservationInitData | toJson }} &&
+      ['podSHA256','initdataSHA256','requestSHA256','reviewSHA256'].all(f, params.data[variables.key + f].matches('^[a-f0-9]{64}$'))
+  validations:
+  - expression: >-
+      params != null && params.metadata.uid == {{ $authority.configMapUID | toJson }} &&
+      !has(params.metadata.deletionTimestamp) && namespaceObject != null &&
+      namespaceObject.metadata.name == {{ .Values.targetNamespace | toJson }} && has(params.data) &&
+      params.data['schemaVersion'] == '1' && params.data['namespaceUID'] == {{ $authority.namespaceUID | toJson }} &&
+      params.data['registration'] == {{ $authority.registration | toJson }} &&
+      params.data['slot'] == {{ $authority.slot | toJson }} &&
+      params.data['boundarySHA256'] == {{ $authority.boundarySHA256 | toJson }}
+    message: ConfidentialLaunchAuthorityChanged
+    reason: Forbidden
+  - expression: >-
+      variables.role in ['supervisor','workload'] && variables.slot == {{ $authority.slot | toJson }}
+    message: ConfidentialInstanceIdentityChanged
+    reason: Forbidden
+  - expression: >-
+      request.operation != 'UPDATE' ||
+      (has(oldObject.metadata.labels) && 'openshell.ai/boundary-role' in oldObject.metadata.labels &&
+       oldObject.metadata.labels['openshell.ai/boundary-role'] == variables.role &&
+       has(oldObject.metadata.ownerReferences) && oldObject.metadata.ownerReferences.size() == 1 &&
+       oldObject.metadata.ownerReferences[0].name == variables.slot)
+    message: ConfidentialInstanceIdentityChanged
+    reason: Forbidden
+  - expression: >-
+      request.operation != 'CREATE' || (variables.gated && variables.initdata == {{ $authority.reservationInitData | toJson }})
+    message: ConfidentialReservationRequired
+    reason: Forbidden
+  - expression: >-
+      request.operation != 'UPDATE' || variables.initdata == variables.previousInitdata ||
+      request.userInfo.username in {{ toJson .Values.confidentialLaunchApprovalUsers }}
+    message: ConfidentialInstanceStagingRequiresAdministrator
+    reason: Forbidden
+  - expression: >-
+      request.operation != 'UPDATE' ||
+      (variables.gated && variables.initdata == {{ $authority.reservationInitData | toJson }} && variables.previousInitdata == variables.initdata) ||
+      variables.approved
+    message: ConfidentialInstanceApprovalMissing
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}
+  annotations: {argocd.argoproj.io/sync-wave: '-9', argocd.argoproj.io/sync-options: Prune=false}
+spec:
+  policyName: {{ $name }}
+  validationActions: [Deny]
+  paramRef:
+    name: {{ $authority.configMapName }}
+    namespace: {{ .Values.targetNamespace }}
+    parameterNotFoundAction: Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-writer
+  annotations: {argocd.argoproj.io/sync-wave: '-10', argocd.argoproj.io/sync-options: Prune=false}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: {{ .Values.targetNamespace | quote }}}
+    resourceRules:
+    - apiGroups: ['']
+      apiVersions: [v1]
+      operations: [UPDATE]
+      resources: [configmaps]
+  matchConditions:
+  - name: exact-authority
+    expression: "object.metadata.name == '{{ $authority.configMapName }}'"
+  validations:
+  - expression: >-
+      object.metadata.uid == {{ $authority.configMapUID | toJson }} && !has(object.binaryData) &&
+      ((has(object.data) == has(oldObject.data) && (!has(object.data) || object.data == oldObject.data)) ||
+       request.userInfo.username in {{ toJson .Values.confidentialLaunchApprovalUsers }})
+    message: ConfidentialLaunchAuthorityWriterRejected
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-writer
+  annotations: {argocd.argoproj.io/sync-wave: '-9', argocd.argoproj.io/sync-options: Prune=false}
+spec: {policyName: {{ $name }}-writer, validationActions: [Deny]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ $name }}-reader, namespace: {{ .Values.targetNamespace }}}
+rules:
+- apiGroups: ['']
+  resources: [configmaps]
+  resourceNames: [{{ $authority.configMapName | quote }}]
+  verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ $name }}-reader, namespace: {{ .Values.targetNamespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-reader}
+subjects:
+- {kind: ServiceAccount, name: {{ .Values.gatewayServiceAccount }}, namespace: {{ .Values.targetNamespace }}}
+{{- $controller := splitList ":" .Values.sandboxControllerUsername }}
+- {kind: ServiceAccount, name: {{ index $controller 3 }}, namespace: {{ index $controller 2 }}}
+{{- range .Values.confidentialLaunchApprovalUsers }}
+- {kind: User, name: {{ . | quote }}, apiGroup: rbac.authorization.k8s.io}
+{{- end }}
+{{- end }}

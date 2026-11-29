@@ -178,6 +178,16 @@ def verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
                 raise ValueError()
             launch_authority.verify_entry(observed["instanceApproval"], config, boundary_sha256, request,
                 pod["metadata"]["annotations"][attestation.ANNOTATION], request["instance"]["role"], ref["reviewSHA256"])
+        if authority is not None:
+            from . import launch_authority
+            config = launch_authority.configuration(authority)
+            try:
+                current_namespace = read("/api/v1/namespaces/" + config["namespace"]["name"])
+            except Exception:
+                raise LaunchError("ConfidentialLaunchDependencyUnavailable") from None
+            if (current_namespace.get("kind") != "Namespace" or current_namespace["metadata"].get("deletionTimestamp")
+                    or {k: current_namespace["metadata"][k] for k in ("name", "uid")} != config["namespace"]):
+                raise LaunchError("ConfidentialLaunchNamespaceChanged")
         # Public API reads can take time. Recheck expiry after them.
         current_time = supplied_now if supplied_now is not None else datetime.now(timezone.utc)
         if current_time >= expires:

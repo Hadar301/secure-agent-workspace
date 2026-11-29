@@ -240,6 +240,46 @@
           }
         }
       }
+    },
+    "confidentialInstanceApproval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "configMapName",
+        "configMapUID",
+        "namespaceUID",
+        "registration",
+        "slot",
+        "boundarySHA256",
+        "reservationInitData",
+        "enabled"
+      ],
+      "properties": {
+        "configMapName": {
+          "type": "string"
+        },
+        "configMapUID": {
+          "type": "string"
+        },
+        "namespaceUID": {
+          "type": "string"
+        },
+        "registration": {
+          "type": "string"
+        },
+        "slot": {
+          "type": "string"
+        },
+        "boundarySHA256": {
+          "type": "string"
+        },
+        "reservationInitData": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "required": [
