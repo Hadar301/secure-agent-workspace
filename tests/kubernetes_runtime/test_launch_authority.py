@@ -24,17 +24,19 @@ def setup():
         'namespace': 'saw-alice', 'uid': uid(2), 'resourceVersion': '1'}, 'data': {}}
     encoded = base64.b64encode(gzip.compress(b'public-policy')).decode()
     pod = {'apiVersion': 'v1', 'kind': 'Pod', 'metadata': {'namespace': 'saw-alice', 'name': 'notebook',
-        'uid': uid(3), 'resourceVersion': '1', 'annotations': {a.ANNOTATION: encoded}},
+        'uid': uid(3), 'resourceVersion': '1', 'annotations': {a.ANNOTATION: encoded},
+        'labels': {'openshell.ai/boundary-role': 'workload'}, 'ownerReferences': [{'name': config['slot'], 'kind': 'Sandbox', 'apiVersion': 'agents.x-k8s.io/v1beta1', 'uid': uid(5)}]},
         'spec': {'runtimeClassName': 'kata-remote', 'schedulingGates': [{'name': launch.GATE}], 'containers': []}}
     ns = {'kind': 'Namespace', 'metadata': config['namespace']}
     rc = {'kind': 'RuntimeClass', 'metadata': {'name': 'kata-remote', 'uid': uid(4)}, 'handler': 'kata-remote'}
-    request = launch.capture(pod, ns, rc, BOUNDARY)
+    request = launch.capture(pod, ns, rc, BOUNDARY, authority=config)
     return config, obj, request, encoded
 
 
 def published(setup, *, role='workload', number=3):
     config, obj, request, encoded = copy.deepcopy(setup)
     request['pod']['uid'] = uid(number)
+    request['instance']['role'] = role
     patch = m.publish_patch(obj, config, BOUNDARY, request, encoded, role, REVIEW)
     result = copy.deepcopy(obj)
     result['data'] = patch[-1]['value']
@@ -90,7 +92,7 @@ def test_old_instance_must_be_revoked_before_replacement(setup):
     replacement['pod']['uid'] = uid(5)
     with pytest.raises(m.AuthorityError, match='^ConfidentialPreviousInstanceApprovalPresent$'):
         m.publish_patch(obj, config, BOUNDARY, replacement, encoded, 'workload', REVIEW)
-    with pytest.raises(m.AuthorityError, match='^ConfidentialInstanceApprovalConflict$'):
+    with pytest.raises(m.AuthorityError, match='^ConfidentialInstanceReviewRejected$'):
         m.publish_patch(obj, config, BOUNDARY, request, encoded, 'supervisor', REVIEW)
 
 
@@ -99,6 +101,7 @@ def test_other_roles_remain_bound_and_revocation_is_exact(setup):
     for role, number in [('supervisor', 5), ('initializer', 6)]:
         next_request = copy.deepcopy(request)
         next_request['pod']['uid'] = uid(number)
+        next_request['instance']['role'] = role
         patch = m.publish_patch(obj, config, BOUNDARY, next_request, encoded, role, REVIEW)
         obj['data'] = patch[-1]['value']
         obj['metadata']['resourceVersion'] = str(int(obj['metadata']['resourceVersion']) + 1)
@@ -144,3 +147,26 @@ def test_publication_does_not_release_a_gate_or_grant_review(setup):
     assert m.verify_entry(obj, config, BOUNDARY, request, encoded, 'workload', REVIEW)
     with pytest.raises(m.AuthorityError, match='^ConfidentialInstanceApprovalChanged$'):
         m.verify_entry(obj, config, BOUNDARY, request, encoded, 'workload', 'c' * 64)
+
+
+def test_initialization_has_no_instance_or_gate_authority(setup):
+    config, obj, request, encoded = setup
+    patch = m.initialize_patch(obj, config, BOUNDARY)
+    assert set(patch[-1]['value']) == {'schemaVersion', 'registration', 'slot', 'namespaceUID', 'boundarySHA256'}
+    obj['data'] = patch[-1]['value']
+    assert m.initialize_patch(obj, config, BOUNDARY) == []
+    with pytest.raises(m.AuthorityError, match='^ConfidentialInstanceApprovalMissing$'):
+        m.verify_entry(obj, config, BOUNDARY, request, encoded, 'workload', REVIEW)
+
+
+def test_review_identity_rechecks_current_namespace_uid(setup):
+    config = setup[0]
+    pod = {'metadata': {'namespace': 'saw-alice', 'labels': {'openshell.ai/boundary-role': 'workload'},
+        'ownerReferences': [{'kind': 'Sandbox', 'apiVersion': 'agents.x-k8s.io/v1beta1', 'name': config['slot'], 'uid': uid(9)}]}}
+    identity = m.review_identity(pod, config['namespace'], config)
+    assert identity['authoritySHA256'] == a.digest(config)
+    with pytest.raises(m.AuthorityError, match='^ConfidentialInstanceIdentityRejected$'):
+        m.review_identity(pod, {'name': 'saw-alice', 'uid': uid(999)}, config)
+    pod['metadata']['ownerReferences'][0]['apiVersion'] = 'foreign.example.test/v1'
+    with pytest.raises(m.AuthorityError, match='^ConfidentialInstanceIdentityRejected$'):
+        m.review_identity(pod, config['namespace'], config)

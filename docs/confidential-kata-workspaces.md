@@ -1591,3 +1591,9 @@ The component performs no API writes or attestation. A caller must verify the
 administrator's measurement review first. The final release receipt binds the
 resulting object separately. The native parameter policy, command integration
 and new storage enrollment boundary must pass before live use.
+
+Per-instance requests also seal the authority configuration, role, slot and
+registration. The final release path requires a fresh receipt with the exact
+approval ConfigMap UID and data hash. It rechecks the current namespace UID.
+A measurement-only review returns a request and cannot produce a release patch.
+Initializing a public authority header creates no Pod approval.

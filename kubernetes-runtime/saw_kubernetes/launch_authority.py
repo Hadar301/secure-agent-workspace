@@ -66,6 +66,35 @@ def configuration(value):
         raise AuthorityError("ConfidentialLaunchAuthorityRejected") from None
 
 
+def review_identity(pod, namespace, config):
+    """Seal role and authority inputs into the administrator's captured request.
+
+    These API metadata fields are not attestation claims. The complete Pod
+    digest seals them for review; Trustee still uses measured evidence.
+    """
+    try:
+        config = configuration(config)
+        meta = pod["metadata"]
+        role = meta["labels"]["openshell.ai/boundary-role"]
+        owner, = meta["ownerReferences"]
+        _uid(owner["uid"])
+        if namespace != config["namespace"] or meta["namespace"] != namespace["name"] or role not in ROLES:
+            raise ValueError()
+        if role == "initializer":
+            if (owner["kind"] != "Job" or owner.get("apiVersion") != "batch/v1"
+                    or meta["labels"].get("saw.redhat.com/slot") != config["slot"]):
+                raise ValueError()
+        elif (owner["kind"] != "Sandbox" or owner.get("apiVersion") not in {"agents.x-k8s.io/v1alpha1", "agents.x-k8s.io/v1beta1"}
+              or owner["name"] != config["slot"]):
+            raise ValueError()
+        return {"authoritySHA256": attestation.digest(config), "role": role,
+                "slot": config["slot"], "registration": config["registration"]}
+    except AuthorityError:
+        raise
+    except Exception:
+        raise AuthorityError("ConfidentialInstanceIdentityRejected") from None
+
+
 def _headers(config, boundary_sha256):
     return {"schemaVersion": "1", "registration": config["registration"], "slot": config["slot"],
             "namespaceUID": config["namespace"]["uid"], "boundarySHA256": _sha(boundary_sha256)}
@@ -127,7 +156,7 @@ def entry_from_request(config, boundary_sha256, request, encoded, role, review_s
     """
     try:
         config = configuration(config)
-        required = {"schemaVersion", "boundarySHA256", "namespace", "pod", "runtimeClass", "initdataSHA256"}
+        required = {"schemaVersion", "boundarySHA256", "namespace", "pod", "runtimeClass", "initdataSHA256", "instance"}
         if (not isinstance(request, dict) or set(request) not in (required, required | {"storageSHA256"})
                 or type(request["schemaVersion"]) is not int or request["schemaVersion"] != 1
                 or not isinstance(request["pod"], dict) or set(request["pod"]) != {"name", "uid", "sha256"}
@@ -138,7 +167,9 @@ def entry_from_request(config, boundary_sha256, request, encoded, role, review_s
         _sha(request["runtimeClass"]["sha256"])
         if "storageSHA256" in request:
             _sha(request["storageSHA256"])
-        if (role not in ROLES or request["namespace"] != config["namespace"]
+        expected_identity = {"authoritySHA256": attestation.digest(config), "role": role,
+                             "slot": config["slot"], "registration": config["registration"]}
+        if (request["instance"] != expected_identity or role not in ROLES or request["namespace"] != config["namespace"]
                 or request["boundarySHA256"] != _sha(boundary_sha256)
                 or request["initdataSHA256"] != launch_approval.initdata_sha256(encoded)):
             raise ValueError()
@@ -158,6 +189,20 @@ def _patch(obj, data):
     return [{"op": "test", "path": "/metadata/uid", "value": obj["metadata"]["uid"]},
             {"op": "test", "path": "/metadata/resourceVersion", "value": obj["metadata"]["resourceVersion"]},
             {"op": "add", "path": "/data", "value": data}]
+
+
+def initialize_patch(obj, config, boundary_sha256):
+    """Initialize only the public header of an existing enrolled object."""
+    try:
+        config = configuration(config)
+        _entries(obj, config, boundary_sha256)
+        if obj.get("data"):
+            return []
+        return _patch(obj, _headers(config, boundary_sha256))
+    except AuthorityError:
+        raise
+    except Exception:
+        raise AuthorityError("ConfidentialInstanceApprovalRejected") from None
 
 
 def publish_patch(obj, config, boundary_sha256, request, encoded, role, review_sha256):

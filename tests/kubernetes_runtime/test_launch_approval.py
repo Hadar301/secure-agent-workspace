@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from saw_kubernetes import attestation as a, launch_approval as m
+from saw_kubernetes import attestation as a, launch_approval as m, launch_authority as authority
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 UID = "11111111-1111-4111-8111-111111111111"
@@ -313,3 +313,62 @@ def test_workspace_reservation_has_no_implicit_lifetime_limit(inputs):
     del inputs[0]["spec"]["activeDeadlineSeconds"]
     assert m.capture(*inputs, "a" * 64)["pod"]["uid"] == UID
     assert "activeDeadlineSeconds" not in inputs[0]["spec"]
+
+
+@pytest.fixture
+def instance(inputs, approved):
+    receipt, objects = copy.deepcopy(approved)
+    pod, ns, runtime = inputs
+    config = {'schemaVersion': 1, 'namespace': copy.deepcopy(ns['metadata']),
+        'configMap': {'name': 'saw-confidential-launch-approvals', 'uid': '33333333-3333-4333-8333-333333333333'},
+        'registration': '0123456789abcdef', 'slot': 'default--notebook', 'approvalUsers': ['admin@example.test']}
+    pod['metadata']['labels'] = {'openshell.ai/boundary-role': 'workload'}
+    pod['metadata']['ownerReferences'] = [{'name': config['slot'], 'kind': 'Sandbox',
+        'apiVersion': 'agents.x-k8s.io/v1beta1', 'uid': '44444444-4444-4444-8444-444444444444'}]
+    request = m.capture(*inputs, 'a' * 64, authority=config)
+    receipt['request'] = request
+    review_sha = a.digest(receipt)
+    assert m.verify_review(*inputs, 'a' * 64, receipt, review_sha, objects.__getitem__,
+                                now=NOW, authority=config, measurement_only=True) == request
+    obj = {'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'namespace': ns['metadata']['name'],
+        'name': config['configMap']['name'], 'uid': config['configMap']['uid'], 'resourceVersion': '1'}, 'data': {}}
+    encoded = pod['metadata']['annotations'][a.ANNOTATION]
+    patch = authority.publish_patch(obj, config, 'a' * 64, request, encoded, 'workload', review_sha)
+    obj['data'] = patch[-1]['value']
+    path = '/api/v1/namespaces/' + ns['metadata']['name'] + '/configmaps/' + config['configMap']['name']
+    objects[path] = obj
+    final = copy.deepcopy(receipt)
+    final['references']['instanceApproval'] = {'path': path, 'uid': obj['metadata']['uid'],
+        'sha256': a.digest(obj['data']), 'reviewSHA256': review_sha}
+    return config, final, objects, path
+
+
+def test_release_requires_final_receipt_with_exact_instance_record(inputs, instance):
+    config, final, objects, _ = instance
+    patch = m.release_patch(*inputs, 'a' * 64, final, a.digest(final), objects.__getitem__, now=NOW, authority=config)
+    assert patch[-1] == {'op': 'remove', 'path': '/spec/schedulingGates/1'}
+    assert a.digest(final) != final['references']['instanceApproval']['reviewSHA256']
+
+
+@pytest.mark.parametrize('change', ['missing-ref', 'replaced-authority', 'revoked', 'namespace', 'role', 'review'])
+def test_changed_instance_authority_blocks_final_release(inputs, instance, change):
+    config, final, objects, path = instance
+    if change == 'missing-ref': final['references'].pop('instanceApproval')
+    elif change == 'replaced-authority': objects[path]['metadata']['uid'] = '55555555-5555-4555-8555-555555555555'
+    elif change == 'revoked': objects[path]['data'] = {k:v for k,v in objects[path]['data'].items() if not k.startswith('pod.')}
+    elif change == 'namespace': inputs[1]['metadata']['uid'] = '55555555-5555-4555-8555-555555555555'
+    elif change == 'role': inputs[0]['metadata']['labels']['openshell.ai/boundary-role'] = 'supervisor'
+    else: final['references']['instanceApproval']['reviewSHA256'] = 'c' * 64
+    with pytest.raises(m.LaunchError):
+        m.release_patch(*inputs, 'a' * 64, final, a.digest(final), objects.__getitem__, now=NOW, authority=config)
+
+
+def test_measurement_review_cannot_release_an_instance_without_public_approval(inputs, instance):
+    config, final, objects, _ = instance
+    measurement = copy.deepcopy(final)
+    measurement['references'].pop('instanceApproval')
+    # The measurement-only validator returns a request, never a gate patch.
+    assert m.verify_review(*inputs, 'a' * 64, measurement, a.digest(measurement), objects.__getitem__,
+                                now=NOW, authority=config, measurement_only=True) == measurement['request']
+    with pytest.raises(m.LaunchError):
+        m.release_patch(*inputs, 'a' * 64, measurement, a.digest(measurement), objects.__getitem__, now=NOW, authority=config)

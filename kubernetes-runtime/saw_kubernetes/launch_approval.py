@@ -59,7 +59,7 @@ def initdata_sha256(encoded):
     return hashlib.sha256(raw).hexdigest()
 
 
-def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None):
+def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None, authority=None):
     """Capture an admitted, unscheduled Pod after its exact policy is attached."""
     try:
         meta, spec = pod["metadata"], pod["spec"]
@@ -86,26 +86,37 @@ def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, rea
         initdata_sha = initdata_sha256(encoded)
         placement = {k: runtime_class.get(k) for k in ("handler", "scheduling", "overhead")}
         storage_fields = _storage_check(pod, storage, read)
-        return {**storage_fields, "schemaVersion": 1, "boundarySHA256": _sha(boundary_sha256),
+        result = {**storage_fields, "schemaVersion": 1, "boundarySHA256": _sha(boundary_sha256),
                 "namespace": {"name": ns["name"], "uid": _uid(ns["uid"])},
                 "pod": {"name": meta["name"], "uid": _uid(meta["uid"]), "sha256": pod_digest(pod)},
                 "runtimeClass": {"name": rc["name"], "uid": _uid(rc["uid"]),
                                  "sha256": attestation.digest(placement)},
                 "initdataSHA256": initdata_sha}
+        if authority is not None:
+            from . import launch_authority
+            try:
+                result["instance"] = launch_authority.review_identity(pod, result["namespace"], authority)
+            except launch_authority.AuthorityError as error:
+                raise LaunchError(str(error)) from None
+        return result
     except LaunchError:
         raise
     except (ValueError, KeyError, TypeError, AttributeError, OSError, EOFError):
         raise LaunchError("ConfidentialLaunchReservationRejected") from None
 
 
-def _references(read, references):
+def _references(read, references, *, instance=False):
     """Read only the public policy and RVPS objects reviewed by the administrator."""
-    expected = {"trustee", "resourcePolicy", "referenceValues"}
+    expected = {"trustee", "resourcePolicy", "referenceValues"} | ({"instanceApproval"} if instance else set())
+    observed = {}
     if not isinstance(references, dict) or set(references) != expected:
         raise ValueError()
     for name, ref in references.items():
-        if not isinstance(ref, dict) or set(ref) != {"path", "uid", "sha256"}:
+        fields = {"path", "uid", "sha256"} | ({"reviewSHA256"} if name == "instanceApproval" else set())
+        if not isinstance(ref, dict) or set(ref) != fields:
             raise ValueError()
+        if name == "instanceApproval":
+            _sha(ref["reviewSHA256"])
         pattern = (r"/apis/apps/v1/namespaces/[a-z0-9-]+/deployments/[a-z0-9-]+" if name == "trustee"
                    else r"/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+")
         if not isinstance(ref["path"], str) or not re.fullmatch(pattern, ref["path"]):
@@ -120,6 +131,7 @@ def _references(read, references):
         field = "spec" if name == "trustee" else "data"
         if attestation.digest(obj[field]) != _sha(ref["sha256"]):
             raise ValueError()
+        observed[name] = obj
         if name == "trustee":
             status = obj.get("status", {})
             replicas = obj["spec"].get("replicas", 1)
@@ -127,10 +139,11 @@ def _references(read, references):
                     or status.get("observedGeneration") != meta.get("generation")
                     or any(status.get(k) != replicas for k in ("readyReplicas", "updatedReplicas", "availableReplicas"))):
                 raise ValueError()
+    return observed
 
 
 def verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
-                  approved_sha256, read, *, now=None, storage=None):
+                  approved_sha256, read, *, now=None, storage=None, authority=None, measurement_only=False):
     """Verify the exact admin receipt and live inputs without changing a gate.
 
     A receipt asserts completed reference verification and Trustee reload.
@@ -150,10 +163,21 @@ def verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
                             for k in ("checkedAt", "expiresAt")]
         if not checked <= now < expires or (expires - checked).total_seconds() > 600:
             raise LaunchError("ConfidentialLaunchApprovalExpired")
-        request = capture(pod, namespace, runtime_class, boundary_sha256, storage=storage, read=read)
+        request = capture(pod, namespace, runtime_class, boundary_sha256, storage=storage, read=read, authority=authority)
         if request != approval["request"]:
             raise LaunchError("ConfidentialLaunchInputsChanged")
-        _references(read, approval["references"])
+        if type(measurement_only) is not bool or (measurement_only and authority is None):
+            raise ValueError()
+        observed = _references(read, approval["references"], instance=authority is not None and not measurement_only)
+        if authority is not None and not measurement_only:
+            from . import launch_authority
+            config = launch_authority.configuration(authority)
+            ref = approval["references"]["instanceApproval"]
+            path = "/api/v1/namespaces/" + config["namespace"]["name"] + "/configmaps/" + config["configMap"]["name"]
+            if ref["path"] != path or ref["uid"] != config["configMap"]["uid"]:
+                raise ValueError()
+            launch_authority.verify_entry(observed["instanceApproval"], config, boundary_sha256, request,
+                pod["metadata"]["annotations"][attestation.ANNOTATION], request["instance"]["role"], ref["reviewSHA256"])
         # Public API reads can take time. Recheck expiry after them.
         current_time = supplied_now if supplied_now is not None else datetime.now(timezone.utc)
         if current_time >= expires:
@@ -166,10 +190,10 @@ def verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
 
 
 def release_patch(pod, namespace, runtime_class, boundary_sha256, approval,
-                  approved_sha256, read, *, now=None, storage=None):
+                  approved_sha256, read, *, now=None, storage=None, authority=None):
     """Validate the review, then remove only this Pod's manual launch gate."""
     request = verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
-                            approved_sha256, read, now=now, storage=storage)
+                            approved_sha256, read, now=now, storage=storage, authority=authority)
     gates = pod["spec"]["schedulingGates"]
     index = next(i for i, gate in enumerate(gates) if gate["name"] == GATE)
     return [{"op": "test", "path": "/metadata/uid", "value": request["pod"]["uid"]},
@@ -179,7 +203,7 @@ def release_patch(pod, namespace, runtime_class, boundary_sha256, approval,
 
 
 def stage_patch(pod, namespace, runtime_class, boundary_sha256, encoded,
-                expected_pod_uid, expected_pod_sha256, *, storage=None, read=None):
+                expected_pod_uid, expected_pod_sha256, *, storage=None, read=None, authority=None):
     """Attach generated init-data to the exact reservation while retaining gates."""
     try:
         if (pod["metadata"]["uid"] != _uid(expected_pod_uid)
@@ -187,7 +211,7 @@ def stage_patch(pod, namespace, runtime_class, boundary_sha256, encoded,
             raise LaunchError("ConfidentialLaunchInputsChanged")
         candidate = copy.deepcopy(pod)
         candidate["metadata"].setdefault("annotations", {})[attestation.ANNOTATION] = encoded
-        request = capture(candidate, namespace, runtime_class, boundary_sha256, storage=storage, read=read)
+        request = capture(candidate, namespace, runtime_class, boundary_sha256, storage=storage, read=read, authority=authority)
         annotations = pod["metadata"].get("annotations", {})
         updated = dict(annotations, **{attestation.ANNOTATION: encoded})
         patch = [{"op": "test", "path": "/metadata/uid", "value": expected_pod_uid},
@@ -201,7 +225,7 @@ def stage_patch(pod, namespace, runtime_class, boundary_sha256, encoded,
         raise LaunchError("ConfidentialLaunchStageRejected") from None
 
 
-def reservation_manifest(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None):
+def reservation_manifest(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None, authority=None):
     """Validate an administrator-rendered create manifest before reservation."""
     try:
         result = copy.deepcopy(pod)
@@ -215,7 +239,7 @@ def reservation_manifest(pod, namespace, runtime_class, boundary_sha256, *, stor
         probe["metadata"].update(uid="00000000-0000-4000-8000-000000000000", resourceVersion="preview")
         probe["metadata"].setdefault("annotations", {})[attestation.ANNOTATION] = base64.b64encode(
             gzip.compress(b"unscheduled-reservation", mtime=0)).decode()
-        capture(probe, namespace, runtime_class, boundary_sha256, storage=storage, read=read)
+        capture(probe, namespace, runtime_class, boundary_sha256, storage=storage, read=read, authority=authority)
         return result
     except LaunchError:
         raise
