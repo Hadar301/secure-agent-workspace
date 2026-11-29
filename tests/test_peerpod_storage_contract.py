@@ -543,7 +543,7 @@ def three_generated(three_site, generated):
         oci["Process"]["Args"] = declared[name]["command"] + declared[name]["args"]
         if name == "mount-check":
             assert oci["Mounts"][-1]["destination"] == "/work"
-            oci["Mounts"][-1:] = [{"destination": "/" + v["role"], "source": "$(sfprefix)" + v["role"] + "$", "type_": "bind", "options": ["rbind", "rprivate", "ro" if v["readOnly"] else "rw"]} for v in M.volume_plan(three_site)]
+            oci["Mounts"][-1:] = [{"destination": "/" + v["role"], "source": "$(sfprefix)" + v["role"] + "$", "type_": "bind", "options": ["rbind", "rprivate", "rw"]} for v in M.volume_plan(three_site)]
     return prefix, data
 
 
@@ -608,3 +608,15 @@ def test_three_volume_parser_adapter_preserves_readonly_authority(three_site):
     assert normalized["spec"]["containers"][2]["volumeMounts"][1]["readOnly"] is True
     assert '"readOnly":true' in normalized["spec"]["containers"][1]["args"][-1]
     assert M.validate(pod, three_site) == pod
+
+
+def test_known_generator_rw_gate_artifact_is_tightened(three_site, three_generated):
+    import json
+    _, raw = three_generated
+    app = next(c for c in raw["containers"] if c["OCI"]["Annotations"].get("io.kubernetes.cri.container-name") == "mount-check")
+    assert next(m for m in app["OCI"]["Mounts"] if m["destination"] == "/gate")["options"] == ["rbind", "rprivate", "rw"]
+    policy = compiled(three_site, three_generated)
+    data = json.loads(policy.split("\n\npolicy_data := ", 1)[1].replace("__SAW_IDENTITY_JSON__", "null"))
+    gate = next(m for m in data["saw_storage_lab"]["directMounts"]["mount-check"] if m["destination"] == "/gate")
+    assert gate["options"] == ["rbind", "rslave", "ro", "bind"]
+    assert next(m for m in app["OCI"]["Mounts"] if m["destination"] == "/gate")["options"][2] == "rw"

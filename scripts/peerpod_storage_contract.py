@@ -175,7 +175,9 @@ def _checked_generator_layout(oci, name, site):
     if name != "mount-check" or "volumes" not in site:
         return result
     plan = volume_plan(site)
-    expected = [{"destination": "/" + v["role"], "source": "$(sfprefix)" + v["role"] + "$", "type_": "bind", "options": ["rbind", "rprivate", "ro" if v["readOnly"] else "rw"]} for v in plan]
+    # This pinned generator emits rw for every PVC, including a read-only
+    # VolumeMount. Accept only that known artifact, then tighten the policy.
+    expected = [{"destination": "/" + v["role"], "source": "$(sfprefix)" + v["role"] + "$", "type_": "bind", "options": ["rbind", "rprivate", "rw"]} for v in plan]
     if result["Mounts"][-3:] != expected:
         raise ValueError()
     result["Mounts"][-3:] = [{"destination": "/work", "source": "$(sfprefix)work$", "type_": "bind", "options": ["rbind", "rprivate", "rw"]}]
@@ -475,6 +477,13 @@ def compile_policy(pod, site, generated, runtime_profile, *, admission_context=N
             layout = _checked_generator_layout(o, name, site)
             if any(a.digest(layout[key]) != value for key, value in FIXED_LAYOUT[name].items()):
                 raise ValueError()
+            if name == "mount-check" and "volumes" in site:
+                for value in volume_plan(site):
+                    if value["readOnly"]:
+                        readonly_mount, = [m for m in o["Mounts"] if m["destination"] == "/" + value["role"]]
+                        if readonly_mount["options"] != ["rbind", "rprivate", "rw"]:
+                            raise ValueError()
+                        readonly_mount["options"] = ["rbind", "rprivate", "ro"]
             declared_env = {entry["name"] for entry in declared["env"]}
             base_env = [v for v in process["Env"] if v.split("=", 1)[0] not in declared_env]
             # OpenShift injects public build labels as image environment. Keep
