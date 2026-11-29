@@ -1355,3 +1355,62 @@ and verifies its policy measurement, obtains the registration-specific Trustee
 approval, and then releases the gate. Replacement must also revoke the obsolete
 instance. The launch authorizer and its approval scope need review before this
 mechanism can enter enrollment. The real SAW workspace test remains pending.
+
+### Experimental administrator launch command
+
+Run local commands through `uv run --locked python scripts/saw-confidential-launch.py`.
+The command has four explicit operations. It requires `--context`, `--namespace`,
+`--pod` and `--boundary-sha256` for every operation. The boundary digest comes
+from the administrator-reviewed enrollment input.
+
+1. `reserve --manifest <rendered-pod.yaml>` creates the reviewed Pod after a
+   server dry-run. Its manifest must include the scheduling gate
+   `saw.redhat.com/confidential-launch` and an `activeDeadlineSeconds` value
+   from 1 to 300. An existing `openshell.ai/bootstrap` gate is permitted.
+   The command returns the actual Pod UID and admitted Pod digest. A name
+   collision fails. It does not adopt or replace an existing Pod.
+2. Generate and verify the exact policy and guest reference values from the
+   admitted reservation. Include its actual UID and protected storage bindings.
+   `stage --initdata-annotation <annotation.txt> --pod-uid <uid>
+   --pod-sha256 <digest>` attaches the generated base64 init-data annotation.
+   Both gates stay in place. Server dry-run and UID/resourceVersion tests
+   protect the exact reserved object. The output is the request to review.
+3. Complete reference-value verification, update the registration-specific
+   Trustee approval, verify loaded policy hashes, and revoke the obsolete
+   instance. These are administrator actions. Capture the final request with
+   `capture` after all admitted inputs are final.
+4. `release --approval <approval.json> --approved-sha256 <digest>` verifies the
+   administrator receipt and live public references. It runs a server dry-run,
+   checks again, then removes only the confidential launch gate with an atomic
+   JSON Patch. The OpenShell bootstrap gate has its own existing lifecycle.
+
+The receipt is a public JSON object with exactly these fields:
+
+- `schemaVersion`, with integer value `1`.
+- `request`, with the exact object returned by `capture` after staging.
+- `checkedAt` and `expiresAt`, in UTC `YYYY-MM-DDTHH:MM:SSZ` format. The window
+  must include the current time and span at most 600 seconds.
+- `checks`, with exactly `referenceValuesVerified`, `trusteeLoadedHashesMatch`,
+  `previousInstanceRevoked`, `storageBindingsVerified` and
+  `admittedPodValidated`, each with boolean value `true`.
+- `references`, with exactly `trustee`, `resourcePolicy` and `referenceValues`.
+  Each reference has `path`, `uid` and `sha256`. Trustee identifies a Deployment
+  and hashes its complete `spec`. The other references identify public
+  ConfigMaps and hash their complete `data`. Use the canonical JSON digest
+  from `saw_kubernetes.attestation.digest` for these objects and the receipt.
+
+The administrator reviews the complete receipt and supplies its digest to
+`release`. The checks record the administrator's verified observations. This
+command checks their integrity, freshness, public object hashes and Trustee
+Deployment readiness. Guest measurement verification and loaded-policy checks
+must complete before signing off on the receipt. A replacement requires a new
+capture and approval. Release does not approve measurements in Trustee.
+
+These commands form an experimental manual launch interface. Integration with
+OpenShell's Pod creation, the workspace initializer, enrollment, Make and RHDH
+remains pending. Public reference checks and the final Pod patch span separate
+API operations. Cluster admission and administrator control must protect those
+public policies from concurrent changes. The offline command tests cover the
+reservation and release sequence, input changes, expiry, dependency failures,
+admission changes and a Pod replacement after dry-run. Live qualification is
+pending.

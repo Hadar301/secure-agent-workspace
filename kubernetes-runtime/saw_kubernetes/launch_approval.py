@@ -1,0 +1,205 @@
+"""Experimental, administrator-approved release of one reserved confidential Pod.
+
+The administrator verifies guest reference values and loaded Trustee policy
+before approving the captured request. This module never grants KBS access.
+"""
+import base64
+import copy
+import gzip
+import hashlib
+import io
+import re
+import uuid
+from datetime import datetime, timezone
+
+from . import attestation
+
+GATE = "saw.redhat.com/confidential-launch"
+CHECKS = {"referenceValuesVerified", "trusteeLoadedHashesMatch", "previousInstanceRevoked",
+          "storageBindingsVerified", "admittedPodValidated"}
+
+
+class LaunchError(ValueError):
+    """A fixed status reason, safe for portal display."""
+
+
+def _uid(value):
+    if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+        raise ValueError()
+    return value
+
+
+def _sha(value):
+    if not isinstance(value, str) or not attestation.SHA.fullmatch(value):
+        raise ValueError()
+    return value
+
+
+def pod_digest(pod):
+    """Bind admitted authority, including init-data, gates and all annotations.
+
+    Ignore only API bookkeeping that can change while a Pod stays gated.
+    """
+    stable = copy.deepcopy(pod)
+    stable.pop("status", None)
+    for key in ("resourceVersion", "managedFields", "creationTimestamp", "generation"):
+        stable["metadata"].pop(key, None)
+    return attestation.digest(stable)
+
+
+def capture(pod, namespace, runtime_class, boundary_sha256):
+    """Capture an admitted, unscheduled Pod after its exact policy is attached."""
+    try:
+        meta, spec = pod["metadata"], pod["spec"]
+        gates = spec["schedulingGates"]
+        names = [g["name"] for g in gates]
+        if (pod.get("apiVersion") != "v1" or pod.get("kind") != "Pod"
+                or meta.get("deletionTimestamp") or spec.get("nodeName")
+                or pod.get("status", {}).get("phase") not in (None, "Pending")
+                or GATE not in names or len(names) != len(set(names))
+                or any(set(g) != {"name"} for g in gates)
+                or set(names) - {GATE, "openshell.ai/bootstrap"}
+                or type(spec.get("activeDeadlineSeconds")) is not int
+                or not 1 <= spec["activeDeadlineSeconds"] <= 300
+                or not isinstance(meta["resourceVersion"], str) or not meta["resourceVersion"]):
+            raise ValueError()
+        ns, rc = namespace["metadata"], runtime_class["metadata"]
+        if (namespace.get("kind") != "Namespace" or ns.get("deletionTimestamp")
+                or ns["name"] != meta["namespace"]
+                or runtime_class.get("kind") != "RuntimeClass" or rc.get("deletionTimestamp")
+                or rc["name"] != spec["runtimeClassName"] or runtime_class["handler"] != "kata-remote"):
+            raise ValueError()
+        encoded = meta["annotations"][attestation.ANNOTATION]
+        if not isinstance(encoded, str) or len(encoded) > 200000:
+            raise ValueError()
+        compressed = base64.b64decode(encoded, validate=True)
+        with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if not raw or len(raw) > 1024 * 1024:
+            raise ValueError()
+        placement = {k: runtime_class.get(k) for k in ("handler", "scheduling", "overhead")}
+        return {"schemaVersion": 1, "boundarySHA256": _sha(boundary_sha256),
+                "namespace": {"name": ns["name"], "uid": _uid(ns["uid"])},
+                "pod": {"name": meta["name"], "uid": _uid(meta["uid"]), "sha256": pod_digest(pod)},
+                "runtimeClass": {"name": rc["name"], "uid": _uid(rc["uid"]),
+                                 "sha256": attestation.digest(placement)},
+                "initdataSHA256": hashlib.sha256(raw).hexdigest()}
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, EOFError):
+        raise LaunchError("ConfidentialLaunchReservationRejected") from None
+
+
+def _references(read, references):
+    """Read only the public policy and RVPS objects reviewed by the administrator."""
+    expected = {"trustee", "resourcePolicy", "referenceValues"}
+    if not isinstance(references, dict) or set(references) != expected:
+        raise ValueError()
+    for name, ref in references.items():
+        if not isinstance(ref, dict) or set(ref) != {"path", "uid", "sha256"}:
+            raise ValueError()
+        pattern = (r"/apis/apps/v1/namespaces/[a-z0-9-]+/deployments/[a-z0-9-]+" if name == "trustee"
+                   else r"/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+")
+        if not isinstance(ref["path"], str) or not re.fullmatch(pattern, ref["path"]):
+            raise ValueError()
+        try:
+            obj = read(ref["path"])
+        except Exception:
+            raise LaunchError("ConfidentialLaunchDependencyUnavailable") from None
+        meta = obj["metadata"]
+        if meta.get("deletionTimestamp") or meta["uid"] != _uid(ref["uid"]):
+            raise ValueError()
+        field = "spec" if name == "trustee" else "data"
+        if attestation.digest(obj[field]) != _sha(ref["sha256"]):
+            raise ValueError()
+        if name == "trustee":
+            status = obj.get("status", {})
+            replicas = obj["spec"].get("replicas", 1)
+            if (type(replicas) is not int or replicas < 1
+                    or status.get("observedGeneration") != meta.get("generation")
+                    or any(status.get(k) != replicas for k in ("readyReplicas", "updatedReplicas", "availableReplicas"))):
+                raise ValueError()
+
+
+def release_patch(pod, namespace, runtime_class, boundary_sha256, approval,
+                  approved_sha256, read, *, now=None):
+    """Verify the exact admin receipt and live inputs. Return one atomic patch.
+
+    A receipt asserts completed reference verification and Trustee reload.
+    Only the administrator supplies its digest through the release command.
+    """
+    supplied_now = now
+    now = now or datetime.now(timezone.utc)
+    try:
+        if (not isinstance(approval, dict)
+                or set(approval) != {"schemaVersion", "request", "checkedAt", "expiresAt", "checks", "references"}
+                or type(approval["schemaVersion"]) is not int or approval["schemaVersion"] != 1
+                or attestation.digest(approval) != _sha(approved_sha256)
+                or not isinstance(approval["checks"], dict) or set(approval["checks"]) != CHECKS
+                or any(v is not True for v in approval["checks"].values())):
+            raise ValueError()
+        checked, expires = [datetime.strptime(approval[k], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                            for k in ("checkedAt", "expiresAt")]
+        if not checked <= now < expires or (expires - checked).total_seconds() > 600:
+            raise LaunchError("ConfidentialLaunchApprovalExpired")
+        request = capture(pod, namespace, runtime_class, boundary_sha256)
+        if request != approval["request"]:
+            raise LaunchError("ConfidentialLaunchInputsChanged")
+        _references(read, approval["references"])
+        # Public API reads can take time. Recheck expiry after them.
+        current_time = supplied_now if supplied_now is not None else datetime.now(timezone.utc)
+        if current_time >= expires:
+            raise LaunchError("ConfidentialLaunchApprovalExpired")
+        gates = pod["spec"]["schedulingGates"]
+        index = next(i for i, gate in enumerate(gates) if gate["name"] == GATE)
+        return [{"op": "test", "path": "/metadata/uid", "value": request["pod"]["uid"]},
+                {"op": "test", "path": "/metadata/resourceVersion", "value": pod["metadata"]["resourceVersion"]},
+                {"op": "test", "path": "/spec/schedulingGates", "value": gates},
+                {"op": "remove", "path": "/spec/schedulingGates/" + str(index)}]
+    except LaunchError:
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+        raise LaunchError("ConfidentialLaunchApprovalRejected") from None
+
+
+def stage_patch(pod, namespace, runtime_class, boundary_sha256, encoded,
+                expected_pod_uid, expected_pod_sha256):
+    """Attach generated init-data to the exact reservation while retaining gates."""
+    try:
+        if (pod["metadata"]["uid"] != _uid(expected_pod_uid)
+                or pod_digest(pod) != _sha(expected_pod_sha256)):
+            raise LaunchError("ConfidentialLaunchInputsChanged")
+        candidate = copy.deepcopy(pod)
+        candidate["metadata"].setdefault("annotations", {})[attestation.ANNOTATION] = encoded
+        request = capture(candidate, namespace, runtime_class, boundary_sha256)
+        annotations = pod["metadata"].get("annotations", {})
+        updated = dict(annotations, **{attestation.ANNOTATION: encoded})
+        patch = [{"op": "test", "path": "/metadata/uid", "value": expected_pod_uid},
+                 {"op": "test", "path": "/metadata/resourceVersion", "value": pod["metadata"]["resourceVersion"]},
+                 {"op": "test", "path": "/spec/schedulingGates", "value": pod["spec"]["schedulingGates"]},
+                 {"op": "add", "path": "/metadata/annotations", "value": updated}]
+        return patch, request
+    except LaunchError:
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise LaunchError("ConfidentialLaunchStageRejected") from None
+
+
+def reservation_manifest(pod, namespace, runtime_class, boundary_sha256):
+    """Validate an administrator-rendered create manifest before reservation."""
+    try:
+        result = copy.deepcopy(pod)
+        meta = result["metadata"]
+        if (set(meta) - {"name", "namespace", "annotations", "labels", "ownerReferences"}
+                or "status" in result):
+            raise ValueError()
+        # Validate through the same gate checks. These temporary values exist
+        # only in this validation copy. The API assigns the real UID later.
+        probe = copy.deepcopy(result)
+        probe["metadata"].update(uid="00000000-0000-4000-8000-000000000000", resourceVersion="preview")
+        probe["metadata"].setdefault("annotations", {})[attestation.ANNOTATION] = base64.b64encode(
+            gzip.compress(b"unscheduled-reservation", mtime=0)).decode()
+        capture(probe, namespace, runtime_class, boundary_sha256)
+        return result
+    except LaunchError:
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise LaunchError("ConfidentialLaunchReservationRejected") from None
