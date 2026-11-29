@@ -1,5 +1,6 @@
 """Public guest initialization reuses the enrolled SAW gate and preserves data."""
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,11 @@ def public():
 @pytest.fixture
 def roots(tmp_path):
     result = {role: tmp_path / role for role in m.ROOTS}
-    for path in result.values(): path.mkdir()
+    for path in result.values():
+        path.mkdir()
+        # macOS inherits /private/tmp's group. Match the test process here;
+        # production still requires the exact guest numeric ownership.
+        os.chown(path, -1, os.getegid())
     return result
 
 

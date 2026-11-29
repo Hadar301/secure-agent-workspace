@@ -123,6 +123,20 @@ def enrolled(bound_setup):
                 'command':['/openshell-sandbox','bootstrap'],'securityContext':m._security(uid=65534)}]
         spec['volumes'] += [{'name': 'guest-kubelet', 'hostPath': {'path': '/var/lib/kubelet', 'type': 'Directory'}},
             {'name': 'socket', 'emptyDir': {}}, {'name': 'tmp', 'emptyDir': {}}]
+        if role == 'workload':
+            spec['volumes'] += [{'name':name,'emptyDir':{'medium':'Memory'}} for name in
+                ('openshell-runtime','openshell-runtime-state','openshell-run')] + [
+                {'name':'openshell-pod-identity','downwardAPI':{'items':[{'path':'uid','fieldRef':{'fieldPath':'metadata.uid'}}]}},
+                {'name':'openshell-sandbox-bootstrap','secret':{'secretName':'os-sandbox-01234567-89ab-4cde-8fab-0123456789ab-abcdef012345','defaultMode':0o440}}]
+            selected['volumeMounts'] += [
+                {'name':'openshell-runtime','mountPath':'/.openshell/runtime','readOnly':True},
+                {'name':'openshell-runtime-state','mountPath':'/.openshell/state'},
+                {'name':'openshell-pod-identity','mountPath':'/.openshell/pod-identity','readOnly':True},
+                {'name':'openshell-run','mountPath':'/run'}]
+            spec['initContainers'][-1]['volumeMounts'] = [
+                {'name':'openshell-sandbox-bootstrap','mountPath':'/.openshell/bootstrap-input','readOnly':True},
+                {'name':'openshell-runtime','mountPath':'/.openshell/runtime'},
+                {'name':'openshell-runtime-state','mountPath':'/.openshell/state'}]
         if role == 'initializer':
             for volume in spec['volumes']:
                 if 'persistentVolumeClaim' in volume: volume['persistentVolumeClaim']['readOnly'] = False
@@ -385,3 +399,219 @@ def test_cli_storage_binding_uses_embedded_authority_and_rechecks_preview(enroll
     assert a.ANNOTATION not in pod['metadata']['annotations']
     assert pod['spec']['schedulingGates'] == [{'name':a.MANUAL_LAUNCH_GATE}]
     assert pod['metadata']['annotations'][storage_approval.TARGET_PATH_ANNOTATION] == storage_approval.target_paths(pod,config['storage'])
+
+
+@pytest.mark.parametrize('role', m.ROLES)
+def test_generator_preserves_sidecars_and_guest_authority(enrolled, role):
+    config, objects = enrolled
+    objects['/api/v1/namespaces/saw-alice'].update(kind='Namespace')
+    objects['/api/v1/namespaces/saw-alice']['metadata']['name'] = 'saw-alice'
+    pod = observed(enrolled, role)
+    del pod['metadata']['annotations'][a.ANNOTATION]
+    original = copy.deepcopy(pod)
+    result, request = m.generator_input(pod, config, objects.__getitem__)
+    assert pod == original
+    assert request['initdataPending'] is True
+    assert request['pod']['uid'] == pod['metadata']['uid']
+    assert request['pod']['sha256'] == launch_approval.pod_digest(pod)
+    assert request['storageBoundarySHA256'] == a.digest(config)
+    assert request['instance']['role'] == role
+    assert set(result['metadata']) == {'name','namespace','labels','annotations'}
+    for generated, actual in zip(result['spec']['initContainers'], pod['spec']['initContainers']):
+        assert generated.get('restartPolicy') == actual.get('restartPolicy')
+        assert generated['command'] == actual['command']
+        assert generated.get('args') == actual.get('args')
+        assert generated.get('volumeMounts') == actual.get('volumeMounts')
+        expected = copy.deepcopy(actual['securityContext']); del expected['runAsNonRoot']
+        assert generated['securityContext'] == expected
+    assert [c['securityContext']['runAsUser'] for c in result['spec']['initContainers'][:2]] == [0,0]
+    assert result['spec']['initContainers'][0]['securityContext']['privileged'] is True
+    assert all('valueFrom' not in env for c in result['spec']['containers']+result['spec']['initContainers'] for env in c.get('env',[]))
+    for env in result['spec']['initContainers'][0]['env']:
+        assert env['value'] == (pod['metadata']['uid'] if env['name']=='POD_UID' else config['transportNode']['name'])
+    assert result['spec']['containers'][0]['volumeMounts'] == pod['spec']['containers'][0]['volumeMounts']
+    assert next(v for v in result['spec']['volumes'] if v['name']=='api-identity')['projected'] == {'defaultMode':0o400}
+
+
+@pytest.mark.parametrize('change', ['staged', 'unknown-field', 'extra-token', 'changed-helper', 'foreign-pod-uid'])
+def test_generator_rejects_unreviewed_or_stale_reservations(enrolled, change):
+    config, objects = enrolled
+    objects['/api/v1/namespaces/saw-alice'].update(kind='Namespace')
+    objects['/api/v1/namespaces/saw-alice']['metadata']['name'] = 'saw-alice'
+    pod = observed(enrolled)
+    if change != 'staged': del pod['metadata']['annotations'][a.ANNOTATION]
+    if change == 'unknown-field': pod['spec']['hostPID'] = True
+    elif change == 'extra-token': next(v for v in pod['spec']['volumes'] if v['name']=='api-identity')['projected']['sources'].append({'secret':{'name':'private-input'}})
+    elif change == 'changed-helper': pod['spec']['initContainers'][0]['args'] = ['private-input']
+    elif change == 'foreign-pod-uid': pod['metadata']['uid'] = uid(999)
+    with pytest.raises(m.StorageContractError) as error:
+        m.generator_input(pod, config, objects.__getitem__)
+    assert 'private-input' not in str(error.value)
+
+
+@pytest.mark.parametrize('change', ['none','stale-uid','stale-spec','existing-output'])
+def test_policy_input_cli_reads_public_objects_without_cluster_writes(enrolled, tmp_path, change):
+    import importlib.util
+    import yaml
+    config, objects = enrolled
+    pod = observed(enrolled)
+    del pod['metadata']['annotations'][a.ANNOTATION]
+    objects['/api/v1/namespaces/saw-alice'] = {'kind':'Namespace','metadata':config['namespace']}
+    objects['/api/v1/namespaces/saw-alice/pods/notebook'] = pod
+    source, output = tmp_path/'storage.json', tmp_path/'generator.yaml'
+    source.write_text(json.dumps(config))
+    expected_uid, expected_sha = pod['metadata']['uid'], launch_approval.pod_digest(pod)
+    if change == 'stale-uid': expected_uid = uid(999)
+    elif change == 'stale-spec': expected_sha = 'f'*64
+    elif change == 'existing-output': output.write_text('retained public data')
+    spec = importlib.util.spec_from_file_location('policy_input_cli', ROOT/'scripts/saw-confidential-launch.py')
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    args = module.parser().parse_args(['policy-input','--context','test-context','--namespace','saw-alice',
+        '--pod','notebook','--boundary-sha256',a.digest(config),'--storage-approval',str(source),
+        '--pod-uid',expected_uid,'--pod-sha256',expected_sha,'--output',str(output)])
+    class Client:
+        def read(self, path):
+            assert '/secrets/' not in path
+            return copy.deepcopy(objects[path])
+        def command(self, *args): pytest.fail('policy input cannot write to the cluster')
+    if change == 'none':
+        result = module.execute(args, Client())
+        assert result['reason'] == 'ConfidentialStorageGeneratorInputPrepared'
+        assert result['request']['pod']['uid'] == expected_uid
+        assert yaml.safe_load(output.read_text())['spec']['initContainers'][0]['restartPolicy'] == 'Always'
+        assert output.stat().st_mode & 0o777 == 0o600
+    elif change == 'existing-output':
+        with pytest.raises(FileExistsError): module.execute(args, Client())
+        assert output.read_text() == 'retained public data'
+    else:
+        with pytest.raises(module.launch.LaunchError, match='^ConfidentialLaunchReservationRequired$'):
+            module.execute(args, Client())
+        assert not output.exists()
+
+
+@pytest.mark.parametrize('annotation,value', [
+    ('io.katacontainers.config.hypervisor.kernel_params','debug'),
+    ('io.katacontainers.config.hypervisor.disable_image_nvdimm','true'),
+    ('io.katacontainers.config.agent.policy','allow-all'),
+    ('io.katacontainers.config.hypervisor.default_memory','0'),
+    ('io.katacontainers.config.hypervisor.default_vcpus','-1')])
+def test_enrollment_rejects_unmodeled_runtime_overrides(enrolled, annotation, value):
+    config, _ = enrolled
+    config['pods']['workload']['metadata']['annotations'][annotation] = value
+    with pytest.raises(m.StorageContractError, match='^ConfidentialStorageBoundaryRejected$'):
+        m.validate(config)
+
+
+def test_upstream_capability_free_workload_defaults_remain_supported(enrolled):
+    config, _ = enrolled
+    spec = config['pods']['workload']['spec']
+    spec.update(hostNetwork=False, hostPID=False, hostIPC=False, shareProcessNamespace=False,
+        dnsPolicy='None', dnsConfig={'nameservers':['127.0.0.53'], 'options':[
+            {'name':'ndots','value':'5'},{'name':'timeout','value':'2'},{'name':'attempts','value':'2'}]})
+    spec['securityContext'].update(runAsUser=65534,runAsGroup=65534,runAsNonRoot=True,
+        fsGroupChangePolicy='OnRootMismatch', supplementalGroups=[],
+        seccompProfile={'type':'RuntimeDefault'}, sysctls=[{'name':'net.ipv4.ip_unprivileged_port_start','value':'0'}])
+    for container in (spec['containers'][0],spec['initContainers'][-1]):
+        container['securityContext'].pop('privileged')
+        container['securityContext'].pop('seccompProfile')
+    spec['containers'][0]['securityContext'].pop('readOnlyRootFilesystem')
+    assert m.validate(config) == config
+
+
+@pytest.mark.parametrize('change', ['runtime-volume-missing','runtime-on-disk','identity-other-field',
+    'bootstrap-writable','bootstrap-wrong-path','app-runtime-writable','host-network','extra-group','unsafe-dns'])
+def test_bootstrap_transport_cannot_change_its_authority(enrolled, change):
+    config, _ = enrolled
+    spec = config['pods']['workload']['spec']
+    if change == 'runtime-volume-missing': spec['volumes'] = [v for v in spec['volumes'] if v['name']!='openshell-runtime']
+    elif change == 'runtime-on-disk': next(v for v in spec['volumes'] if v['name']=='openshell-runtime')['emptyDir'] = {}
+    elif change == 'identity-other-field': next(v for v in spec['volumes'] if v['name']=='openshell-pod-identity')['downwardAPI']['items'][0]['fieldRef']['fieldPath']='metadata.name'
+    elif change == 'bootstrap-writable': spec['initContainers'][-1]['volumeMounts'][0]['readOnly'] = False
+    elif change == 'bootstrap-wrong-path': spec['initContainers'][-1]['volumeMounts'][0]['mountPath'] = '/private-input'
+    elif change == 'app-runtime-writable': next(v for v in spec['containers'][0]['volumeMounts'] if v['name']=='openshell-runtime')['readOnly']=False
+    elif change == 'host-network': spec['hostNetwork'] = True
+    elif change == 'extra-group': spec['securityContext']['supplementalGroups'] = [0]
+    else: spec.update(dnsPolicy='None',dnsConfig={'nameservers':['192.0.2.1']})
+    with pytest.raises(m.StorageContractError, match='^ConfidentialStorageBoundaryRejected$'):
+        m.validate(config)
+
+
+def test_new_bootstrap_generation_needs_a_new_exact_boundary(enrolled):
+    config, objects = enrolled
+    pod = observed(enrolled)
+    next(v for v in pod['spec']['volumes'] if v['name']=='openshell-sandbox-bootstrap')['secret']['secretName']='os-sandbox-01234567-89ab-4cde-8fab-0123456789ab-999999999999'
+    with pytest.raises(m.StorageContractError, match='^ConfidentialStoragePodChanged$'):
+        m.verify(pod,config,objects.__getitem__)
+
+
+@pytest.mark.parametrize('role', m.ROLES)
+def test_complete_schema3_request_can_publish_and_verify_authority(enrolled, role):
+    from saw_kubernetes import launch_authority
+    config, objects = enrolled
+    pod = observed(enrolled, role)
+    namespace = {'kind':'Namespace','metadata':config['namespace']}
+    runtime = objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote']
+    request = launch_approval.capture(pod,namespace,runtime,a.digest(config),storage=config,
+        read=objects.__getitem__,authority=config['authority'])
+    cm = {'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':config['authority']['configMap']['name'],
+        'namespace':'saw-alice','uid':config['authority']['configMap']['uid'],'resourceVersion':'1'},'data':{}}
+    encoded = pod['metadata']['annotations'][a.ANNOTATION]
+    patch = launch_authority.publish_patch(cm,config['authority'],a.digest(config),request,encoded,role,'f'*64)
+    cm['data'] = patch[-1]['value']
+    assert launch_authority.verify_entry(cm,config['authority'],a.digest(config),request,encoded,role,'f'*64) == a.digest(cm['data'])
+    request['storageBoundarySHA256'] = 'e'*64
+    with pytest.raises(launch_authority.AuthorityError, match='^ConfidentialInstanceReviewRejected$'):
+        launch_authority.entry_from_request(config['authority'],a.digest(config),request,encoded,role,'f'*64)
+
+
+@pytest.mark.parametrize('role', m.ROLES)
+def test_schema3_measurement_publication_and_release_form_one_protocol(enrolled, role):
+    from saw_kubernetes import launch_authority
+    config, objects = enrolled
+    refs = {}
+    for key in ('trustee','resourcePolicy','referenceValues'):
+        enrolled_ref = config['attestation']['references'][key]
+        obj = {'metadata':{'uid':enrolled_ref['uid'],'generation':1}}
+        field = 'spec' if key=='trustee' else 'data'
+        obj[field] = ({'replicas':1,'template':{'spec':{'containers':[{'name':'kbs','image':'registry.example.test/kbs@sha256:'+'a'*64}]}}}
+                      if key=='trustee' else {'reviewed':'public-'+key})
+        if key=='trustee':
+            obj['status']={'observedGeneration':1,'readyReplicas':1,'updatedReplicas':1,'availableReplicas':1}
+        enrolled_ref['sha256'] = a.trustee_deployment_digest(obj[field]) if key=='trustee' else a.digest(obj[field])
+        refs[key] = {'path':enrolled_ref['path'],'uid':enrolled_ref['uid'],'sha256':a.digest(obj[field])}
+        objects[enrolled_ref['path']] = obj
+    # Changing an enrolled reference changes the complete boundary and policy.
+    for item in storage_admission.resources(config):
+        resource = 'validatingadmissionpolicies' if item['kind']=='ValidatingAdmissionPolicy' else 'validatingadmissionpolicybindings'
+        path = '/apis/admissionregistration.k8s.io/v1/'+resource+'/'+item['metadata']['name']
+        item['metadata']['uid'] = objects[path]['metadata']['uid']; objects[path] = item
+    namespace = {'kind':'Namespace','metadata':config['namespace']}
+    objects['/api/v1/namespaces/saw-alice'] = namespace
+    pod = observed(enrolled,role)
+    runtime = objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote']
+    boundary = a.digest(config)
+    request = launch_approval.capture(pod,namespace,runtime,boundary,storage=config,read=objects.__getitem__,authority=config['authority'])
+    receipt = {'schemaVersion':1,'request':request,'checkedAt':'2026-01-01T00:00:00Z','expiresAt':'2026-01-01T00:05:00Z',
+        'checks':{key:True for key in launch_approval.CHECKS},'references':refs}
+    now = datetime(2026,1,1,tzinfo=timezone.utc)
+    assert launch_approval.verify_review(pod,namespace,runtime,boundary,receipt,a.digest(receipt),objects.__getitem__,
+        now=now,storage=config,authority=config['authority'],measurement_only=True) == request
+    review_digest = a.digest(receipt)
+    cm = {'apiVersion':'v1','kind':'ConfigMap','metadata':{'namespace':'saw-alice','name':config['authority']['configMap']['name'],
+        'uid':config['authority']['configMap']['uid'],'resourceVersion':'1'},'data':{}}
+    encoded = pod['metadata']['annotations'][a.ANNOTATION]
+    cm['data'] = launch_authority.publish_patch(cm,config['authority'],boundary,request,encoded,role,review_digest)[-1]['value']
+    path = '/api/v1/namespaces/saw-alice/configmaps/'+cm['metadata']['name']; objects[path] = cm
+    final = copy.deepcopy(receipt)
+    final['references']['instanceApproval'] = {'path':path,'uid':cm['metadata']['uid'],'sha256':a.digest(cm['data']),'reviewSHA256':review_digest}
+    patch = launch_approval.release_patch(pod,namespace,runtime,boundary,final,a.digest(final),objects.__getitem__,
+        now=now,storage=config,authority=config['authority'])
+    assert patch[-1] == {'op':'remove','path':'/spec/schedulingGates/0'}
+    assert [op['op'] for op in patch] == ['test','test','test','remove']
+    assert pod['spec']['schedulingGates'] == [{'name':a.MANUAL_LAUNCH_GATE}]
+
+
+def test_schema2_compiler_does_not_accept_the_schema3_helper_path(enrolled):
+    pod = observed(enrolled)
+    with pytest.raises(a.AttestationError, match='^LaunchPolicyInputRejected$'):
+        a.launch_policy_input(pod)

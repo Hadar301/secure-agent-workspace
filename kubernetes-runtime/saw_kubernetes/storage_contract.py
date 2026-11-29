@@ -19,7 +19,8 @@ SPEC_FIELDS = {'containers', 'initContainers', 'volumes', 'runtimeClassName', 's
                'serviceAccount', 'automountServiceAccountToken', 'enableServiceLinks', 'restartPolicy',
                'activeDeadlineSeconds', 'terminationGracePeriodSeconds', 'schedulingGates', 'securityContext',
                'nodeSelector', 'affinity', 'tolerations', 'overhead', 'dnsPolicy', 'schedulerName',
-               'priority', 'preemptionPolicy', 'imagePullSecrets'}
+               'priority', 'preemptionPolicy', 'imagePullSecrets', 'hostNetwork', 'hostPID', 'hostIPC',
+               'shareProcessNamespace', 'dnsConfig'}
 CONTAINER_FIELDS = {'name', 'image', 'imagePullPolicy', 'command', 'args', 'env', 'securityContext',
                     'resources', 'volumeMounts', 'terminationMessagePath', 'terminationMessagePolicy',
                     'ports', 'workingDir', 'restartPolicy'}
@@ -151,17 +152,36 @@ def _pod_shape(config, role, pod):
         raise ValueError()
     pod_security = copy.deepcopy(spec['securityContext'])
     attestation._host_mcs_label(pod_security)
-    if set(pod_security) - {'fsGroup','supplementalGroupsPolicy','runAsUser','runAsGroup','runAsNonRoot','seccompProfile','sysctls'}:
+    if set(pod_security) - {'fsGroup','supplementalGroupsPolicy','runAsUser','runAsGroup','runAsNonRoot','seccompProfile','sysctls','fsGroupChangePolicy','supplementalGroups'}:
         raise ValueError()
     for key in ('runAsUser','runAsGroup'):
         if key in pod_security and (type(pod_security[key]) is not int or pod_security[key] != 65534):
             raise ValueError()
     if 'runAsNonRoot' in pod_security and pod_security['runAsNonRoot'] is not True:
         raise ValueError()
+    for key in ('hostNetwork','hostPID','hostIPC','shareProcessNamespace'):
+        if key in spec and spec[key] is not False:
+            raise ValueError()
+    if 'fsGroupChangePolicy' in pod_security and pod_security['fsGroupChangePolicy'] != 'OnRootMismatch':
+        raise ValueError()
+    if 'supplementalGroups' in pod_security and pod_security['supplementalGroups'] != []:
+        raise ValueError()
+    if 'dnsConfig' in spec and spec['dnsConfig'] != {'nameservers':['127.0.0.53'], 'options':[
+            {'name':'ndots','value':'5'}, {'name':'timeout','value':'2'}, {'name':'attempts','value':'2'}]}:
+        raise ValueError()
+    if 'dnsConfig' in spec and spec.get('dnsPolicy') != 'None':
+        raise ValueError()
     if 'seccompProfile' in pod_security and pod_security['seccompProfile'] != {'type':'RuntimeDefault'}:
         raise ValueError()
     if 'sysctls' in pod_security and pod_security['sysctls'] != [{'name':'net.ipv4.ip_unprivileged_port_start','value':'0'}]:
         raise ValueError()
+    annotations = pod['metadata']['annotations']
+    sizing = {'io.katacontainers.config.hypervisor.default_memory',
+              'io.katacontainers.config.hypervisor.default_vcpus'}
+    for key, value in annotations.items():
+        if key.startswith('io.katacontainers.config.'):
+            if key not in sizing or not isinstance(value, str) or not re.fullmatch(r'[1-9][0-9]{0,8}', value):
+                raise ValueError()
     required_scc = config['storage']['transport']['namespace'] + '-guest'
     if pod['metadata']['annotations'].get('openshift.io/required-scc') != required_scc:
         raise ValueError()
@@ -195,7 +215,16 @@ def _pod_shape(config, role, pod):
             raise ValueError()
         security = copy.deepcopy(container['securityContext'])
         attestation._host_mcs_label(security)
-        if not _equal(security, _security(uid=65534)):
+        security.setdefault('privileged', False)
+        if 'seccompProfile' not in security and pod_security.get('seccompProfile') == {'type':'RuntimeDefault'}:
+            security['seccompProfile'] = {'type':'RuntimeDefault'}
+        expected_security = _security(uid=65534)
+        if container['name'] == 'agent':
+            readonly = security.setdefault('readOnlyRootFilesystem', False)
+            if type(readonly) is not bool:
+                raise ValueError()
+            expected_security['readOnlyRootFilesystem'] = readonly
+        if not _equal(security, expected_security):
             raise ValueError()
         if container.get('envFrom') or any('valueFrom' in env for env in container.get('env', [])):
             raise ValueError()
@@ -244,18 +273,31 @@ def _pod_shape(config, role, pod):
             if set(volume) != {'name', 'persistentVolumeClaim'}:
                 raise ValueError()
         elif role == 'workload' and name in {'openshell-runtime', 'openshell-runtime-state', 'openshell-run'}:
-            if not _equal(volume, {'name': name, 'emptyDir': {}}):
+            if not _equal(volume, {'name': name, 'emptyDir': {'medium':'Memory'}}):
                 raise ValueError()
         elif role == 'workload' and name == 'openshell-pod-identity':
-            if set(volume) != {'name', 'downwardAPI'}:
+            actual_volume = copy.deepcopy(volume)
+            projection = actual_volume['downwardAPI']
+            if 'defaultMode' in projection and projection.pop('defaultMode') != 0o644:
+                raise ValueError()
+            field = projection['items'][0]['fieldRef']
+            if 'apiVersion' in field and field.pop('apiVersion') != 'v1':
+                raise ValueError()
+            if not _equal(actual_volume, {'name':name, 'downwardAPI':{'items':[
+                    {'path':'uid','fieldRef':{'fieldPath':'metadata.uid'}}]}}):
                 raise ValueError()
         elif role == 'workload' and name == 'openshell-sandbox-bootstrap':
-            if set(volume) != {'name', 'secret'} or set(volume['secret']) - {'secretName', 'defaultMode'}:
+            if (set(volume) != {'name', 'secret'} or set(volume['secret']) != {'secretName', 'defaultMode'}
+                    or type(volume['secret']['defaultMode']) is not int or volume['secret']['defaultMode'] != 0o440):
                 raise ValueError()
             if not re.fullmatch(r'os-sandbox-[a-f0-9-]+-[a-f0-9]{12}', volume['secret']['secretName']):
                 raise ValueError()
         else:
             raise ValueError()
+    runtime_names = {'openshell-runtime','openshell-runtime-state','openshell-run',
+                     'openshell-pod-identity','openshell-sandbox-bootstrap'}
+    if role == 'workload' and not runtime_names <= {v['name'] for v in volumes}:
+        raise ValueError()
     for name in expected_aux:
         if not any(v['name'] == name for v in volumes):
             raise ValueError()
@@ -267,6 +309,16 @@ def _pod_shape(config, role, pod):
         'openshell-run': {'name':'openshell-run','mountPath':'/run'},
     }
     for container in all_containers:
+        if role == 'workload' and container['name'] == 'agent':
+            actual_mounts = {m['name']:m for m in container.get('volumeMounts',[])}
+            if any(actual_mounts.get(name) != mount for name,mount in runtime_mounts.items()):
+                raise ValueError()
+        if container['name'] == 'openshell-sandbox-bootstrap':
+            if not _equal(container.get('volumeMounts'), [
+                    {'name':'openshell-sandbox-bootstrap','mountPath':'/.openshell/bootstrap-input','readOnly':True},
+                    {'name':'openshell-runtime','mountPath':'/.openshell/runtime'},
+                    {'name':'openshell-runtime-state','mountPath':'/.openshell/state'}]):
+                raise ValueError()
         if container['name'] == 'saw-volume-readiness':
             mounts = container.get('volumeMounts', [])
             if len(mounts) != 3 or {m['name'] for m in mounts} != data_names:
@@ -444,3 +496,58 @@ def verify_release_references(config, references, observed):
                 raise ValueError()
     except Exception:
         raise StorageContractError('ConfidentialStorageTrusteeApprovalChanged') from None
+
+
+def generator_input(pod, value, read):
+    """Adapt one checked reservation to the pinned generator, without deployment.
+
+    Preserve native sidecar restart policy and all guest commands, privileges
+    and mounts. Remove only API controls checked in the complete boundary.
+    Resolve the downward fields from this actual Pod and pinned worker.
+    """
+    from . import launch_approval
+    config = validate(value)
+    try:
+        if attestation.ANNOTATION in pod['metadata'].get('annotations', {}):
+            raise ValueError()
+        namespace = read('/api/v1/namespaces/' + config['namespace']['name'])
+        runtime = read('/apis/node.k8s.io/v1/runtimeclasses/' + config['runtimeClass']['name'])
+        request = launch_approval.reservation_request(pod, namespace, runtime,
+            attestation.digest(config), storage=config, read=read, authority=config['authority'])
+        if request.get('initdataPending') is not True or 'initdataSHA256' in request:
+            raise ValueError()
+        result = copy.deepcopy(pod)
+        result.pop('status', None)
+        result['metadata'] = {key: result['metadata'][key] for key in ('name','namespace','labels','annotations')
+                              if key in result['metadata']}
+        spec = result['spec']
+        for key in ('schedulingGates','activeDeadlineSeconds','automountServiceAccountToken','enableServiceLinks','overhead','hostPID','hostIPC'):
+            spec.pop(key, None)
+        pod_security = spec['securityContext']
+        pod_security.pop('supplementalGroupsPolicy')
+        pod_security.pop('fsGroupChangePolicy', None)
+        pod_security.pop('seccompProfile', None)
+        pod_security.pop('sysctls', None)
+        pod_security.pop('runAsNonRoot', None)
+        attestation._host_mcs_label(pod_security)
+        resolved = {'metadata.name':pod['metadata']['name'], 'metadata.namespace':config['namespace']['name'],
+                    'metadata.uid':pod['metadata']['uid'], 'spec.nodeName':config['transportNode']['name']}
+        for container in spec['containers'] + spec['initContainers']:
+            container['securityContext'].pop('runAsNonRoot')
+            attestation._host_mcs_label(container['securityContext'])
+            for env in container.get('env', []):
+                if 'valueFrom' in env:
+                    field = env.pop('valueFrom')['fieldRef']['fieldPath']
+                    env['value'] = resolved[field]
+        for volume in spec['volumes']:
+            if 'projected' in volume:
+                # The exact audience, lifetime, CA and namespace projection are
+                # validated by storage_approval. The parser models type only.
+                del volume['projected']['sources']
+            if 'persistentVolumeClaim' in volume:
+                volume['persistentVolumeClaim'].pop('readOnly', None)
+        return result, request
+    except StorageContractError:
+        raise
+    except Exception:
+        raise StorageContractError('ConfidentialStorageGeneratorInputRejected') from None

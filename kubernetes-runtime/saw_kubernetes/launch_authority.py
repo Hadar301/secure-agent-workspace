@@ -157,7 +157,8 @@ def entry_from_request(config, boundary_sha256, request, encoded, role, review_s
     try:
         config = configuration(config)
         required = {"schemaVersion", "boundarySHA256", "namespace", "pod", "runtimeClass", "initdataSHA256", "instance"}
-        if (not isinstance(request, dict) or set(request) not in (required, required | {"storageSHA256"})
+        if (not isinstance(request, dict) or set(request) not in (
+                    required, required | {"storageSHA256"}, required | {"storageSHA256", "storageBoundarySHA256"})
                 or type(request["schemaVersion"]) is not int or request["schemaVersion"] != 1
                 or not isinstance(request["pod"], dict) or set(request["pod"]) != {"name", "uid", "sha256"}
                 or not isinstance(request["runtimeClass"], dict) or set(request["runtimeClass"]) != {"name", "uid", "sha256"}):
@@ -167,6 +168,8 @@ def entry_from_request(config, boundary_sha256, request, encoded, role, review_s
         _sha(request["runtimeClass"]["sha256"])
         if "storageSHA256" in request:
             _sha(request["storageSHA256"])
+        if "storageBoundarySHA256" in request and request["storageBoundarySHA256"] != _sha(boundary_sha256):
+            raise ValueError()
         expected_identity = {"authoritySHA256": attestation.digest(config), "role": role,
                              "slot": config["slot"], "registration": config["registration"]}
         if (request["instance"] != expected_identity or role not in ROLES or request["namespace"] != config["namespace"]

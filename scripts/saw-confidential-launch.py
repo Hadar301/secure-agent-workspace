@@ -3,6 +3,7 @@
 import argparse
 import copy
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -15,7 +16,7 @@ from saw_kubernetes import attestation, launch_approval as launch, launch_author
 
 
 OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
-              "plan-instance", "approve-instance", "revoke-instance", "bind-storage"]
+              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input"]
 
 
 def unique(pairs):
@@ -174,6 +175,19 @@ def execute(args, client):
                 "podSHA256": launch.pod_digest(created)}
     state = observed()
     pod, namespace, runtime = state
+    if args.operation == "policy-input":
+        if (not isinstance(storage, dict) or storage.get("schemaVersion") != 3
+                or not args.output or args.pod_uid != pod["metadata"]["uid"]
+                or args.pod_sha256 != launch.pod_digest(pod)):
+            raise launch.LaunchError("ConfidentialLaunchReservationRequired")
+        generated, request = storage_contract.generator_input(pod, storage, read)
+        namespace_checked()
+        # No manifest on stdout, overwrite, symlink following or cluster writes.
+        encoded = yaml.safe_dump(generated, sort_keys=False)
+        fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            stream.write(encoded)
+        return {"reason":"ConfidentialStorageGeneratorInputPrepared", "request":request}
     if args.operation == "plan-instance":
         return planned(state)[1]
     if args.operation == "approve-instance":
@@ -265,7 +279,7 @@ def parser():
     for field in ("context", "namespace", "boundary-sha256"):
         result.add_argument("--" + field, required=True)
     for field in ("pod", "storage-approval", "manifest", "approval", "approved-sha256", "authority",
-                  "initdata-annotation", "pod-uid", "pod-sha256", "measurement-review-sha256", "entry-sha256"):
+                  "initdata-annotation", "pod-uid", "pod-sha256", "measurement-review-sha256", "entry-sha256", "output"):
         result.add_argument("--" + field)
     return result
 

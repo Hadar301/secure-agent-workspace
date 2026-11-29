@@ -1755,3 +1755,47 @@ reconciler integration, sequential initializer teardown with cloud attachment
 checks, workload startup failure reporting, image rebuilds and the concrete
 canary review. Do not publish a qualification record or use a real provider
 credential from these component results.
+
+
+### Generator input from the actual storage reservation
+
+The launch command can prepare generator input without cluster writes:
+
+```sh
+uv run --locked python scripts/saw-confidential-launch.py policy-input \
+  --context "$CONTEXT" --namespace "$NAMESPACE" --pod "$POD" \
+  --boundary-sha256 "$BOUNDARY_SHA256" \
+  --storage-approval reviewed-storage-boundary.json \
+  --pod-uid "$POD_UID" --pod-sha256 "$POD_SHA256" \
+  --output reserved-pod-generator.yaml
+```
+
+Supply the exact current public Pod UID and Pod digest. The command checks the
+complete boundary, current native admission, actual storage identities and
+bound mount targets. It does not read Secret data, grant approval, stage policy
+or remove a gate. It rejects stale reservations and existing output files.
+
+The adapter preserves native helper sidecars and their `restartPolicy: Always`.
+The pinned vendor parser models that field. It also preserves commands, images,
+privileges, seccomp and mount propagation. It resolves downward API values from
+the actual reserved Pod and enrolled worker. It removes only separately checked
+API controls that the parser does not model. Deploy the original Pod, never the
+generator input. Run the generator without unsupported-field suppression.
+
+The workload contract now models the pinned driver's real bootstrap layout:
+memory-backed runtime/state/run volumes, the read-only bootstrap input, exact
+Pod UID projection and capability-free application defaults. It rejects debug
+or kernel overrides and changed bootstrap mount permissions. It preserves
+OpenShell's ordinary writable non-root application root filesystem when that
+is the enrolled spec; helpers and initialization retain their exact settings.
+
+The full schema-3 capture now passes through the existing administrator
+measurement review, authority publication and final release receipt. Both
+storage hashes enter the captured request. A different storage boundary digest
+cannot be published. These are component tests, not live release tests.
+
+OpenShell chooses a new immutable bootstrap Secret name per runtime generation.
+The current exact storage boundary rejects a different name. Controlled
+replacement still needs a reviewed per-generation binding or fresh enrollment.
+No name pattern grants release authority. Full storage guest-policy compilation,
+driver integration and live lifecycle qualification remain incomplete.
