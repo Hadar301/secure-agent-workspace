@@ -84,8 +84,9 @@ def test_a_measurement_cannot_bind_two_identities(approval):
         render(approval)
 
 
-def test_workload_binding_cannot_request_credentials(approval):
-    approval["bindings"][0]["role"] = "workload"
+@pytest.mark.parametrize("role", ["workload", "initializer"])
+def test_guest_without_proxy_cannot_request_credentials(approval, role):
+    approval["bindings"][0]["role"] = role
     with pytest.raises(PolicyError):
         render(approval)
 
@@ -94,7 +95,7 @@ def test_exact_approved_measurement_can_fetch_own_resource(approval, claims, eva
     assert evaluate(approval, claims) is True
 
 
-@pytest.mark.parametrize("role", ["supervisor", "workload"])
+@pytest.mark.parametrize("role", ["supervisor", "workload", "initializer"])
 def test_both_roles_can_fetch_only_their_image_policy(approval, claims, evaluate, role):
     approval["bindings"][0].update(role=role, resources=["image-policy"])
     assert evaluate(approval, claims, ["default", "saw-alice-0123456789abcdef", "image-policy"])

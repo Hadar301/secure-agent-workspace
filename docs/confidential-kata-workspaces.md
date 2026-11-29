@@ -1449,3 +1449,41 @@ cover the enrolled review flag, rejection of an unapproved flag, unchanged
 existing placement, gateway TOML rendering and portable chart packaging. These
 changes require a rebuilt gateway image before live use. No live workspace
 has used this driver revision.
+
+### Public guest initializer component
+
+The controller image includes `saw_kubernetes.guest_initialize`. Its entry point
+runs as UID/GID 65534 inside the initializer VM. It reads the measured public
+`SAW_CONFIDENTIAL_INITIALIZER_JSON` value. The closed input contains exactly
+`schemaVersion: 1`, `owner`, `subject`, `workspace`, `sandbox` and `gateDigest`.
+The digest is the enrolled whole-volume tool-gate bundle digest.
+
+Before writing, it recomputes the bundle with the shared SAW generator. It
+requires three distinct, writable, whole ext4 roots at `/work`, `/gate` and
+`/audit`, with the helper's approved root ownership and mode. CSI and launch
+approval must separately bind those mounts to their exact disk identities.
+The initializer publishes the verified gate under `/gate/bundle` and prepares
+`/audit/log/tool-actions.jsonl` for standard local audit. It preserves existing
+audit contents. Repeated publication of the identical gate retains its inode.
+A bounded alarm reports `ConfidentialInitializerTimedOut` after 300 seconds.
+
+The initializer role in the Trustee resource-policy renderer permits only its
+registration's public `image-policy` resource. It rejects inference and web
+search resources. The initializer entry point reuses the existing publisher.
+A separate reviewed Pod manifest must bind its image, command, environment,
+mounts and role-specific init-data before deployment. The storage boundary and
+Pod orchestration still need to connect this component to workspace startup.
+Signed audit receipts and harness/model-selection extensions remain outside
+this initial component.
+
+Generate the initializer's public JSON with the existing artifact command:
+
+```bash
+uv run --locked python scripts/confidential-artifacts.py initializer-input \
+  --owner '<owner>' --subject '<owner-subject-uuid>' \
+  --workspace '<workspace>' --sandbox '<sandbox>'
+```
+
+Bind the resulting JSON value and the initializer image digest in its measured
+launch policy. It uses the same bundle generator as the compiler. The initial
+component accepts the fixed-model standard-audit profile without harnesses.

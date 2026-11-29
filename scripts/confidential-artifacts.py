@@ -25,9 +25,12 @@ def site_for_profile(site, profile):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy"])
+    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input"])
     parser.add_argument("--values")
     parser.add_argument("--owner")
+    parser.add_argument("--subject")
+    parser.add_argument("--workspace")
+    parser.add_argument("--sandbox")
     parser.add_argument("--registration")
     parser.add_argument("--installation")
     parser.add_argument("--slot")
@@ -42,9 +45,22 @@ def main():
     if args.action in ("launch-input", "launch-policy"):
         if not args.pod or not args.output or (args.action == "launch-policy" and not args.policy):
             parser.error("launch actions require --pod and --output; launch-policy also requires --policy")
+    elif args.action == "initializer-input":
+        if not all([args.owner, args.subject, args.workspace, args.sandbox]):
+            parser.error("initializer-input requires --owner, --subject, --workspace and --sandbox")
     elif not args.values or not args.owner or not args.registration:
         parser.error("this action requires --values, --owner and --registration")
     try:
+        if args.action == "initializer-input":
+            sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
+            from saw_kubernetes.guest_initialize import configuration, InitializationError
+            try:
+                result = configuration(args.owner, args.subject, args.workspace, args.sandbox)
+            except InitializationError as error:
+                print(str(error), file=sys.stderr)
+                return 1
+            print(a.canonical(result))
+            return 0
         if args.action in ("launch-input", "launch-policy"):
             pod = yaml.safe_load(Path(args.pod).read_text())
             if args.action == "launch-input":

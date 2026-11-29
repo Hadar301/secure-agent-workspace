@@ -75,7 +75,7 @@ def render(approval, now=None):
                 raise ValueError()
             if not isinstance(item["slot"], str) or not re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]+", item["slot"]):
                 raise ValueError()
-            if item["role"] not in {"supervisor", "workload"}:
+            if item["role"] not in {"supervisor", "workload", "initializer"}:
                 raise ValueError()
             for key in ["pcr08", "initdataSHA256", "referenceSetSHA256"]:
                 if not isinstance(item[key], str) or not re.fullmatch(r"[a-f0-9]{64}", item[key]):
