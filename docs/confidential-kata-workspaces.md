@@ -1580,3 +1580,14 @@ placement flags. Each such slot must have its gate at Pod creation. Rendering
 fails if no approval user is configured. Changing the validation policy remains
 an owner approval change. These admission checks have not enabled privileged
 storage enrollment or qualified a real workspace.
+
+The experimental `launch_authority.py` component builds public per-instance
+approval records. It binds the complete captured request and measured init-data
+to one Pod UID, slot, role and registration. Its patches test the approval
+ConfigMap UID and resourceVersion. A new instance cannot silently replace an
+existing role record. Revocation removes only the selected exact entry.
+
+The component performs no API writes or attestation. A caller must verify the
+administrator's measurement review first. The final release receipt binds the
+resulting object separately. The native parameter policy, command integration
+and new storage enrollment boundary must pass before live use.

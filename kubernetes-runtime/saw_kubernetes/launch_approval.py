@@ -47,6 +47,18 @@ def pod_digest(pod):
     return attestation.digest(stable)
 
 
+def initdata_sha256(encoded):
+    """Hash bounded decompressed init-data without exposing its content."""
+    if not isinstance(encoded, str) or len(encoded) > 200000:
+        raise ValueError()
+    compressed = base64.b64decode(encoded, validate=True)
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+        raw = stream.read(1024 * 1024 + 1)
+    if not raw or len(raw) > 1024 * 1024:
+        raise ValueError()
+    return hashlib.sha256(raw).hexdigest()
+
+
 def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None):
     """Capture an admitted, unscheduled Pod after its exact policy is attached."""
     try:
@@ -71,13 +83,7 @@ def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, rea
                 or rc["name"] != spec["runtimeClassName"] or runtime_class["handler"] != "kata-remote"):
             raise ValueError()
         encoded = meta["annotations"][attestation.ANNOTATION]
-        if not isinstance(encoded, str) or len(encoded) > 200000:
-            raise ValueError()
-        compressed = base64.b64decode(encoded, validate=True)
-        with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
-            raw = stream.read(1024 * 1024 + 1)
-        if not raw or len(raw) > 1024 * 1024:
-            raise ValueError()
+        initdata_sha = initdata_sha256(encoded)
         placement = {k: runtime_class.get(k) for k in ("handler", "scheduling", "overhead")}
         storage_fields = _storage_check(pod, storage, read)
         return {**storage_fields, "schemaVersion": 1, "boundarySHA256": _sha(boundary_sha256),
@@ -85,7 +91,7 @@ def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, rea
                 "pod": {"name": meta["name"], "uid": _uid(meta["uid"]), "sha256": pod_digest(pod)},
                 "runtimeClass": {"name": rc["name"], "uid": _uid(rc["uid"]),
                                  "sha256": attestation.digest(placement)},
-                "initdataSHA256": hashlib.sha256(raw).hexdigest()}
+                "initdataSHA256": initdata_sha}
     except LaunchError:
         raise
     except (ValueError, KeyError, TypeError, AttributeError, OSError, EOFError):
@@ -123,9 +129,9 @@ def _references(read, references):
                 raise ValueError()
 
 
-def release_patch(pod, namespace, runtime_class, boundary_sha256, approval,
+def verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
                   approved_sha256, read, *, now=None, storage=None):
-    """Verify the exact admin receipt and live inputs. Return one atomic patch.
+    """Verify the exact admin receipt and live inputs without changing a gate.
 
     A receipt asserts completed reference verification and Trustee reload.
     Only the administrator supplies its digest through the release command.
@@ -152,16 +158,24 @@ def release_patch(pod, namespace, runtime_class, boundary_sha256, approval,
         current_time = supplied_now if supplied_now is not None else datetime.now(timezone.utc)
         if current_time >= expires:
             raise LaunchError("ConfidentialLaunchApprovalExpired")
-        gates = pod["spec"]["schedulingGates"]
-        index = next(i for i, gate in enumerate(gates) if gate["name"] == GATE)
-        return [{"op": "test", "path": "/metadata/uid", "value": request["pod"]["uid"]},
-                {"op": "test", "path": "/metadata/resourceVersion", "value": pod["metadata"]["resourceVersion"]},
-                {"op": "test", "path": "/spec/schedulingGates", "value": gates},
-                {"op": "remove", "path": "/spec/schedulingGates/" + str(index)}]
+        return request
     except LaunchError:
         raise
     except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
         raise LaunchError("ConfidentialLaunchApprovalRejected") from None
+
+
+def release_patch(pod, namespace, runtime_class, boundary_sha256, approval,
+                  approved_sha256, read, *, now=None, storage=None):
+    """Validate the review, then remove only this Pod's manual launch gate."""
+    request = verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
+                            approved_sha256, read, now=now, storage=storage)
+    gates = pod["spec"]["schedulingGates"]
+    index = next(i for i, gate in enumerate(gates) if gate["name"] == GATE)
+    return [{"op": "test", "path": "/metadata/uid", "value": request["pod"]["uid"]},
+            {"op": "test", "path": "/metadata/resourceVersion", "value": pod["metadata"]["resourceVersion"]},
+            {"op": "test", "path": "/spec/schedulingGates", "value": gates},
+            {"op": "remove", "path": "/spec/schedulingGates/" + str(index)}]
 
 
 def stage_patch(pod, namespace, runtime_class, boundary_sha256, encoded,
