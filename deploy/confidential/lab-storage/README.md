@@ -447,3 +447,12 @@ Before live activation, the new closed SAW storage boundary, exact helper Pod
 shape, SCC, sequential initializer teardown, startup status and full gateway
 integration still need verification. A source or image build pass does not
 qualify the real workspace. Do not use provider keys to test this component.
+
+The manual launch command requires `workspaceBinding` in its storage approval
+for guest helpers. It compares that binding with the actual wrapper command,
+all three exact volume-plan entries, the Pod service account and current UID,
+and the current public API CA. It permits only the reviewed projected token,
+CA and namespace files on the wrapper. It rejects extra identity environment
+variables, alternate kubeconfig input, duplicate flags and foreign token mounts.
+A workspace guest loads only its projected in-cluster identity. It does not load
+an external kubeconfig. These checks still do not approve the full helper shape.

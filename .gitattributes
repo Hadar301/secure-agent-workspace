@@ -1,0 +1,3 @@
+# Unified diff context uses a leading space before source tabs and blank lines.
+# Check the applied source for whitespace; these markers are patch syntax.
+deploy/confidential/lab-storage/*.patch whitespace=-blank-at-eol,-space-before-tab

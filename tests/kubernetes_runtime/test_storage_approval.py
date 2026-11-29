@@ -159,3 +159,92 @@ def test_guest_plan_rejects_disks_outside_its_approved_group(setup):
     objects['/api/v1/persistentvolumes/' + gate['pvName']]['spec']['csi']['volumeHandle'] = changed
     with pytest.raises(m.StorageError):
         m.verify(pod, approval, objects.__getitem__)
+
+
+def native_arguments(approval):
+    plan = [{k: v[k] for k in ('role', 'pvName', 'pvUID', 'claimName', 'claimUID', 'recordUID', 'volumeID')}
+            | {'readOnly': v['role'] == 'gate' and approval['role'] == 'workload'} for v in approval['volumes']]
+    return ['--endpoint=/csi/guest.sock', '--target-endpoint=/csi/backend.sock', '--ownership-socket=/csi/ownership.sock',
+            '--namespace=' + approval['transport']['namespace'], '--v=0',
+            '--volume-plan-json=' + a.canonical(plan), '--workspace-binding-json=' + a.canonical(approval['workspaceBinding'])]
+
+
+@pytest.fixture
+def bound_setup(setup):
+    import hashlib
+    import json
+
+    control = 'saw-ppvc-0123456789abcdef'
+    pod, approval, objects = json.loads(json.dumps(setup).replace('storage-control', control).replace('approved-disks', control))
+    for v in approval['volumes']:
+        prefix = f'/apis/confidentialcontainers.org/v1alpha1/namespaces/{control}/peerpodvolumes/'
+        objects[prefix + v['pvName']] = objects.pop(prefix + v['recordName'])
+        v['recordName'] = v['pvName']
+    binding = {'schemaVersion': 1, 'registration': 'fedcba9876543210', 'namespace': 'saw-alice', 'namespaceUID': uid(1),
+        'transportNamespace': control, 'transportNamespaceUID': uid(2), 'serviceAccount': 'storage-guest',
+        'serviceAccountUID': uid(200), 'apiServer': 'https://api.example.test:443',
+        'apiCASHA256': hashlib.sha256(b'public-test-ca').hexdigest(), 'claims': [v['claimName'] for v in approval['volumes']]}
+    approval['workspaceBinding'] = binding
+    objects['/api/v1/namespaces/saw-alice/serviceaccounts/storage-guest'] = obj(200)
+    objects['/api/v1/namespaces/saw-alice/configmaps/kube-root-ca.crt'] = {'data': {'ca.crt': 'public-test-ca'}}
+    pod['spec'].update(serviceAccountName='storage-guest', automountServiceAccountToken=False)
+    projection = {'defaultMode': 0o400, 'sources': [
+        {'serviceAccountToken': {'audience': 'https://kubernetes.default.svc', 'expirationSeconds': 600, 'path': 'token'}},
+        {'configMap': {'name': 'kube-root-ca.crt', 'items': [{'key': 'ca.crt', 'path': 'ca.crt'}]}},
+        {'downwardAPI': {'items': [{'path': 'namespace', 'fieldRef': {'fieldPath': 'metadata.namespace'}}]}}]}
+    pod['spec']['volumes'].append({'name': 'api-identity', 'projected': projection})
+    env = [{'name': name, 'valueFrom': {'fieldRef': {'fieldPath': path}}} for name, path in (
+        ('POD_NAME', 'metadata.name'), ('POD_NAME_SPACE', 'metadata.namespace'), ('POD_UID', 'metadata.uid'), ('POD_NODE_NAME', 'spec.nodeName'))]
+    env += [{'name': 'KUBERNETES_SERVICE_HOST', 'value': 'api.example.test'}, {'name': 'KUBERNETES_SERVICE_PORT', 'value': '443'}]
+    pod['spec']['containers'].append({'name': 'volume-wrapper', 'command': ['/usr/local/bin/csi-podvm-wrapper'],
+        'args': native_arguments(approval), 'env': env,
+        'volumeMounts': [{'name': 'api-identity', 'mountPath': '/var/run/secrets/kubernetes.io/serviceaccount', 'readOnly': True}]})
+    return pod, approval, objects
+
+
+def test_launch_storage_snapshot_binds_native_api_identity(bound_setup):
+    pod, approval, objects = bound_setup
+    assert m.verify(pod, approval, objects.__getitem__) == a.digest(approval)
+    assert launch._storage_check(pod, approval, objects.__getitem__) == {'storageSHA256': a.digest(approval)}
+
+
+@pytest.mark.parametrize('change', ['no-binding', 'wrong-account', 'changed-account', 'changed-ca', 'foreign-endpoint',
+    'kubeconfig', 'binding-flag', 'plan-flag', 'token-mount', 'foreign-ca-projection', 'token-audience', 'extra-binding-field'])
+def test_changed_native_identity_blocks_launch(bound_setup, change):
+    pod, approval, objects = bound_setup
+    wrapper = pod['spec']['containers'][1]
+    if change == 'no-binding': approval.pop('workspaceBinding')
+    elif change == 'wrong-account': pod['spec']['serviceAccountName'] = 'foreign'
+    elif change == 'changed-account': objects['/api/v1/namespaces/saw-alice/serviceaccounts/storage-guest']['metadata']['uid'] = uid(999)
+    elif change == 'changed-ca': objects['/api/v1/namespaces/saw-alice/configmaps/kube-root-ca.crt']['data']['ca.crt'] = 'foreign'
+    elif change == 'foreign-endpoint': wrapper['env'][-2]['value'] = 'foreign.example.test'
+    elif change == 'kubeconfig': wrapper['env'].append({'name': 'KUBECONFIG', 'value': '/private-input'})
+    elif change == 'binding-flag': wrapper['args'].append('-workspace-binding-json=private-input')
+    elif change == 'plan-flag': wrapper['args'][-2] = '--volume-plan-json=private-input'
+    elif change == 'token-mount': pod['spec']['containers'][0]['volumeMounts'].append(copy.deepcopy(wrapper['volumeMounts'][0]))
+    elif change == 'foreign-ca-projection': pod['spec']['volumes'][-1]['projected']['sources'][1]['configMap']['name'] = 'foreign'
+    elif change == 'token-audience': pod['spec']['volumes'][-1]['projected']['sources'][0]['serviceAccountToken']['audience'] = '*'
+    else: approval['workspaceBinding']['api_key'] = 'private-input'
+    with pytest.raises(m.StorageError) as error:
+        m.verify(pod, approval, objects.__getitem__)
+    assert 'private-input' not in str(error.value)
+
+
+def test_unavailable_api_ca_returns_dependency_reason(bound_setup):
+    pod, approval, objects = bound_setup
+    del objects['/api/v1/namespaces/saw-alice/configmaps/kube-root-ca.crt']
+    with pytest.raises(m.StorageError, match='^ConfidentialStorageDependencyUnavailable$'):
+        m.verify(pod, approval, objects.__getitem__)
+
+
+def test_initializer_native_plan_requires_writable_gate(bound_setup):
+    pod, approval, objects = bound_setup
+    approval['role'] = 'initializer'
+    app, wrapper = pod['spec']['containers']
+    app['name'] = 'initializer'
+    for mount in app['volumeMounts']:
+        mount.update(mountPath='/' + mount['name'], readOnly=False)
+    with pytest.raises(m.StorageError):
+        m.verify(pod, approval, objects.__getitem__)
+    wrapper['args'] = native_arguments(approval)
+    assert m.verify(pod, approval, objects.__getitem__) == a.digest(approval)

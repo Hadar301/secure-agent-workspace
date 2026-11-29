@@ -38,10 +38,18 @@ index 2001a9c..69fa879 100644
  	podVolumeMonitor, err := peerpodvolume.NewPodVolumeMonitor(
  		peerPodVolumeClient,
 diff --git a/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go b/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
-index ae7a7e1..b685afe 100644
+index ae7a7e1..fe7b506 100644
 --- a/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
 +++ b/src/csi-wrapper/cmd/csi-podvm-wrapper/main.go
-@@ -27,6 +27,7 @@ func main() {
+@@ -16,6 +16,7 @@ import (
+ 	"github.com/golang/glog"
+ 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+ 	"k8s.io/apimachinery/pkg/labels"
++	"k8s.io/client-go/rest"
+ 	"k8s.io/client-go/tools/clientcmd"
+ )
+ 
+@@ -27,6 +28,7 @@ func main() {
  	cfg := config.Endpoints{}
  	var ownershipSocket string
  	var volumePlan string
@@ -49,7 +57,7 @@ index ae7a7e1..b685afe 100644
  
  	flag.StringVar(&cfg.Endpoint, "endpoint", "/csi/csi-podvm-wrapper.sock", "Wrapper CSI Node service endpoint path")
  	flag.StringVar(&cfg.Namespace, "namespace", "default", "The namespace where the peer pod volume crd object will be created")
-@@ -34,6 +35,7 @@ func main() {
+@@ -34,6 +36,7 @@ func main() {
  
  	flag.StringVar(&ownershipSocket, "ownership-socket", "", "Approved lab ownership socket")
  	flag.StringVar(&volumePlan, "volume-plan-json", "", "Approved lab volume identities")
@@ -57,7 +65,18 @@ index ae7a7e1..b685afe 100644
  	flag.Parse()
  	if ownershipSocket != "" && ownershipSocket != "/csi/ownership.sock" {
  		glog.Fatalf("LabOwnershipSocketRejected")
-@@ -55,11 +57,27 @@ func main() {
+@@ -51,15 +54,37 @@ func main() {
+ 	glog.Infof("POD_UID: %v ", podUID)
+ 	glog.Infof("POD_NODE_NAME: %v ", podNodeName)
+ 
+-	k8sconfig, err := clientcmd.BuildConfigFromFlags("", "")
++	var k8sconfig *rest.Config
++	var err error
++	if workspaceRaw != "" {
++		k8sconfig, err = rest.InClusterConfig()
++	} else {
++		k8sconfig, err = clientcmd.BuildConfigFromFlags("", "")
++	}
  	if err != nil {
  		glog.Fatalf("Build kubeconfig failed: %v", err)
  	}
