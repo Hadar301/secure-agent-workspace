@@ -57,6 +57,24 @@ Do not allow an opaque host directory to satisfy the guest launch policy.
 The earlier results below are historical component tests. They do not establish
 qualification of this new cluster or the OpenShell 0.1.10 image pairing.
 
+## Storage lab result (2026-11-29)
+
+One isolated Azure lab test passed guest disk staging and publication. Its
+non-root application verified that `/work` was the expected whole ext4 data
+disk. The application then returned the fixed write-failure code. A separate
+host-initiated command received an explicit `ExecProcessRequest` policy denial.
+No provider credential was used.
+
+The write failure is still open. The pinned vendor node driver does not apply
+guest filesystem group ownership. The live root directory metadata and write
+errno were not exported, so ownership remains a diagnosis to verify. Any
+ownership remedy needs a separate review of the privileged guest helper. Do
+not run the application as root or grant broad filesystem permissions.
+
+These results do not qualify a real SAW workspace, persistence, three-volume
+audit storage, attested provider release, lifecycle, or two active owners.
+Confidential enrollment remains blocked.
+
 ## Experimental peer-pod storage gates
 
 The [isolated storage lab](../deploy/confidential/lab-storage/README.md) is not
