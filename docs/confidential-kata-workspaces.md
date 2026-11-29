@@ -75,11 +75,18 @@ attachments and temporary admission and egress resources. Trustee's baseline
 was restored. The public-data disk remains retained. No forced removal or
 runtime restart was used.
 
-The fresh-VM read-only persistence test stopped at
-`GuestOwnershipDeviceIdentityRejected` before the application started. The
-independent Azure check matched the expected confidential VM, retained disk
-and LUN. The guest rejection still needs a specific diagnosis. Do not weaken
-the identity check or claim that persistence passed.
+A later fresh-VM read-only test passed. It used a distinct Pod and Azure VM
+with the same retained disk. The ownership gate returned
+`GuestOwnershipVerified`, and the non-root command read the existing marker
+without recreating it. Independent Azure checks matched the exact disk and
+LUN. Host-initiated execution remained denied.
+
+The preceding persistence attempt stopped at
+`GuestOwnershipDeviceIdentityRejected` during helper discovery. Fixed check
+names now distinguish its startup failures without printing device paths or
+input values. Acceptance rules did not change. The earlier rejection's cause
+is not confirmed, and startup reliability remains unqualified. Stop on a new
+rejection and collect evidence before another request.
 
 This isolated lab does not qualify production SAW storage. Three-volume audit
 storage, a real supervisor's attested provider release, NVIDIA chat, lifecycle,
