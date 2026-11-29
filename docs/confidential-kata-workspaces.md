@@ -59,21 +59,32 @@ qualification of this new cluster or the OpenShell 0.1.10 image pairing.
 
 ## Storage lab result (2026-11-29)
 
-One isolated Azure lab test passed guest disk staging and publication. Its
-non-root application verified that `/work` was the expected whole ext4 data
-disk. The application then returned the fixed write-failure code. A separate
-host-initiated command received an explicit `ExecProcessRequest` policy denial.
-No provider credential was used.
+The approved one-disk lab now passes guest disk staging, publication and a
+non-root write/read. The measured helper verifies the exact Azure data disk,
+whole ext4 root, ACL state and directory metadata. It changes only an initial
+root at UID/GID 0 and mode 0755 to GID 65534 and mode 2770. It verifies an
+already initialized root without changing it. Unknown states fail closed.
 
-The write failure is still open. The pinned vendor node driver does not apply
-guest filesystem group ownership. The live root directory metadata and write
-errno were not exported, so ownership remains a diagnosis to verify. Any
-ownership remedy needs a separate review of the privileged guest helper. Do
-not run the application as root or grant broad filesystem permissions.
+The ownership service uses the existing privileged guest helper. Its Unix
+socket is private and accepts only a root peer. No host mount, capability or
+API permission was added. A separate host-initiated command received an
+explicit `ExecProcessRequest` policy denial. No provider credential was used.
 
-These results do not qualify a real SAW workspace, persistence, three-volume
-audit storage, attested provider release, lifecycle, or two active owners.
-Confidential enrollment remains blocked.
+Normal cleanup removed the test Pod, confidential VM, runtime records, disk
+attachments and temporary admission and egress resources. Trustee's baseline
+was restored. The public-data disk remains retained. No forced removal or
+runtime restart was used.
+
+The fresh-VM read-only persistence test stopped at
+`GuestOwnershipDeviceIdentityRejected` before the application started. The
+independent Azure check matched the expected confidential VM, retained disk
+and LUN. The guest rejection still needs a specific diagnosis. Do not weaken
+the identity check or claim that persistence passed.
+
+This isolated lab does not qualify production SAW storage. Three-volume audit
+storage, a real supervisor's attested provider release, NVIDIA chat, lifecycle,
+regression and two-owner tests remain pending. Confidential enrollment remains
+blocked. Do not add the lab helpers to a real workspace profile.
 
 ## Experimental peer-pod storage gates
 
