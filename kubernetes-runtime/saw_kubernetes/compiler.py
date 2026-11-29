@@ -567,7 +567,11 @@ exec openclaw gateway""")
                 if not isinstance(annotations, dict):
                     raise ContractError("confidential Pod annotations are invalid", safe_reason="PlacementRejected")
                 platform["runtime_class_name"] = placement["runtime_class_name"]
-                annotations[INIT_DATA_ANNOTATION] = placement["init_data"]
+                if placement.get("manual_launch_review") is True:
+                    if INIT_DATA_ANNOTATION in annotations:
+                        raise ContractError("reviewed reservation contains init-data", safe_reason="PlacementRejected")
+                else:
+                    annotations[INIT_DATA_ANNOTATION] = placement["init_data"]
                 sandbox["annotations"][REVISION] = digest(sandbox["spec"])
     if any(p["type"] == "custom-inference" for w in workspaces for p in w["providers"]):
         plan["customInferenceURL"] = config["customInferenceURL"]

@@ -207,7 +207,8 @@ def execute(args, client):
             expected = request
             namespace_checked()
             result = command(arguments + (["--dry-run=server"] if preview else []), json.dumps(patch))
-            if captured((result, current[1], current[2])) != request:
+            if launch.reservation_request(result, current[1], current[2], args.boundary_sha256,
+                    storage=storage, read=read, authority=config) != request:
                 raise launch.LaunchError("ConfidentialStorageBindingUnconfirmed")
         return {"reason": "ConfidentialStorageTargetsBound", "request": expected}
     if args.operation == "stage":

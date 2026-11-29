@@ -1429,8 +1429,27 @@ boundary verification requires the flag to match the approved placement.
 Existing placements omit it and the driver defaults it to false.
 
 The pinned OpenShell patch adds the confidential launch gate during Pod
-construction when the role requires manual review. Driver bootstrap removes
-only `openshell.ai/bootstrap`. Its patch includes the expected generation's
+construction when the role requires manual review. A reviewed reservation has
+no init-data annotation. The compiler and driver keep it out of the Sandbox Pod
+template. Only the administrator stages init-data on the actual reserved Pod.
+Agent Sandbox propagates template annotations to an existing Pod on each
+reconcile. A fixed template value would overwrite the per-Pod policy. Native
+admission therefore requires the reviewed Sandbox template to omit both init-data
+and per-Pod disk targets, and retain the launch gate. Automatic placement keeps
+its fixed approved init-data.
+
+The native compatibility test in
+`deploy/confidential/agent_sandbox_launch_test.go` runs against the source-locked
+Agent Sandbox controllers package. Run it with
+`uv run --locked python scripts/check-agent-sandbox-launch.py --source /path/to/pinned/agent-sandbox`.
+The command checks the source revision and test digest, then uses a Go overlay
+without changing vendor source. It confirms that a template value overwrites
+a staged value, while Pod-only init-data and disk targets survive repeated
+metadata reconciliation. The launch gate also stays in place. This source test
+does not qualify a deployed image or live admission enforcement. A gateway built
+before this correction still has the template conflict and must be rebuilt.
+
+Driver bootstrap removes only `openshell.ai/bootstrap`. Its patch includes the expected generation's
 Pod UID and current resourceVersion. It retains other administrator/admission
 gates. A conflict stops that bootstrap pass. A replaced or deleting Pod is
 rejected. Repeated release of an already removed bootstrap gate is a no-op.
@@ -1601,7 +1620,10 @@ Initializing a public authority header creates no Pod approval.
 
 ### Experimental administrator command sequence
 
-The command interface implements the public approval protocol. The new storage
+The command interface implements the public approval protocol. A reservation
+snapshot has `initdataPending: true` and no `initdataSHA256`. It cannot be used as
+a measurement review or release receipt. Final `capture` still requires the
+actual measured init-data annotation. The new storage
 boundary, complete helper Pod validation and live qualification remain pending.
 It does not enable real SAW provisioning by itself.
 

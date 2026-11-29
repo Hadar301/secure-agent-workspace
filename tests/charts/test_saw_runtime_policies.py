@@ -421,8 +421,7 @@ def instance_authority_values():
     config['slots'] = {'default--notebook': {'base': 'notebook', 'image': 'registry.example.test/agent@sha256:' + 'a' * 64}}
     config['confidentialInstanceApproval'] = {'enabled': True, 'configMapName': 'saw-confidential-launch-approvals',
         'configMapUID': '11111111-1111-4111-8111-111111111111', 'namespaceUID': '22222222-2222-4222-8222-222222222222',
-        'registration': '0123456789abcdef', 'slot': 'default--notebook', 'boundarySHA256': 'a' * 64,
-        'reservationInitData': 'eA=='}
+        'registration': '0123456789abcdef', 'slot': 'default--notebook', 'boundarySHA256': 'a' * 64}
     return config
 
 
@@ -481,7 +480,23 @@ def test_instance_policy_rejects_unbound_authority(tmp_path, field, bad):
     rejected(tmp_path, config, 'ConfidentialInstanceAuthorityRejected')
 
 
-def test_instance_reservation_must_match_both_driver_placements(tmp_path):
+def test_instance_reservation_requires_both_roles_to_use_manual_review(tmp_path):
     config = instance_authority_values()
-    config['confidentialSupervisors']['default--notebook']['init_data'] = 'eQ=='
-    rejected(tmp_path, config, 'ConfidentialReservationMismatch')
+    config['confidentialReviewSlots']['supervisor'] = []
+    rejected(tmp_path, config, 'ConfidentialInstanceAuthorityRejected')
+
+
+def test_manual_template_has_no_controller_owned_initdata_or_targets(tmp_path):
+    objects = instance_resources(tmp_path)
+    sandbox = next(obj for obj in objects if obj['kind'] == 'ValidatingAdmissionPolicy'
+        and obj['spec']['matchConstraints']['resourceRules'][0]['resources'] == ['sandboxes'])
+    rule = sandbox['spec']['validations'][1]['expression']
+    assert "!('io.katacontainers.config.hypervisor.cc_init_data' in" in rule
+    assert "!('io.confidentialcontainers.org.peerpodvolumes.target_path' in" in rule
+    assert "schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch')" in rule
+    pod = next(obj for obj in objects if obj['kind'] == 'ValidatingAdmissionPolicy'
+        and obj['metadata']['name'].endswith('-launch'))
+    create = next(e['expression'] for e in pod['spec']['validations'] if e['message'] == 'ConfidentialReservationRequired')
+    assert 'variables.gated && !variables.hasInitdata' in create
+    approved = next(v['expression'] for v in pod['spec']['variables'] if v['name'] == 'approved')
+    assert "variables.hasInitdata && variables.initdata != ''" in approved

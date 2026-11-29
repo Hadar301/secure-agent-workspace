@@ -327,14 +327,15 @@ spec:
     - expression: >-
 {{- if .Values.confidentialMode }}
         variables.role != 'supervisor' || (variables.slot in {{ $confidentialSupervisors }} &&
-        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }} &&
-        has(object.metadata.annotations) &&
-        {{- if .Values.confidentialInstanceApproval.enabled }}
-        (variables.slot == {{ .Values.confidentialInstanceApproval.slot | toJson }} ||
-         object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialSupervisors }}[variables.slot].init_data))
-{{- else }}
-        object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialSupervisors }}[variables.slot].init_data)
+        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }} && (
+{{- if .Values.confidentialInstanceApproval.enabled }}
+        variables.slot == {{ .Values.confidentialInstanceApproval.slot | toJson }} ||
 {{- end }}
+        (variables.slot in {{ toJson .Values.confidentialReviewSlots.supervisor }} &&
+         has(object.spec.schedulingGates) && object.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch') &&
+         (!has(object.metadata.annotations) || !('io.katacontainers.config.hypervisor.cc_init_data' in object.metadata.annotations))) ||
+        (has(object.metadata.annotations) && 'io.katacontainers.config.hypervisor.cc_init_data' in object.metadata.annotations &&
+         object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialSupervisors }}[variables.slot].init_data)))
       message: Confidential supervisor placement must match the approved slot.
 {{- else if eq .Values.mode "kata" }}
         variables.role != 'supervisor' || (has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }})
@@ -347,14 +348,15 @@ spec:
     - expression: >-
 {{- if .Values.confidentialMode }}
         variables.role != 'workload' || (variables.slot in {{ $confidentialWorkloads }} &&
-        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }} &&
-        has(object.metadata.annotations) &&
-        {{- if .Values.confidentialInstanceApproval.enabled }}
-        (variables.slot == {{ .Values.confidentialInstanceApproval.slot | toJson }} ||
-         object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialWorkloads }}[variables.slot].init_data))
-{{- else }}
-        object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialWorkloads }}[variables.slot].init_data)
+        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }} && (
+{{- if .Values.confidentialInstanceApproval.enabled }}
+        variables.slot == {{ .Values.confidentialInstanceApproval.slot | toJson }} ||
 {{- end }}
+        (variables.slot in {{ toJson .Values.confidentialReviewSlots.workload }} &&
+         has(object.spec.schedulingGates) && object.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch') &&
+         (!has(object.metadata.annotations) || !('io.katacontainers.config.hypervisor.cc_init_data' in object.metadata.annotations))) ||
+        (has(object.metadata.annotations) && 'io.katacontainers.config.hypervisor.cc_init_data' in object.metadata.annotations &&
+         object.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] == {{ $confidentialWorkloads }}[variables.slot].init_data)))
       message: Confidential workload placement must match the approved slot.
 {{- else if eq .Values.mode "kata" }}
         variables.role != 'workload' || (has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }})

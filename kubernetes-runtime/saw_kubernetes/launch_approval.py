@@ -240,6 +240,27 @@ def stage_patch(pod, namespace, runtime_class, boundary_sha256, encoded,
 
 
 
+
+def reservation_request(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None, authority=None):
+    """Validate a gated reservation, never a release or measurement request."""
+    try:
+        if attestation.ANNOTATION in pod["metadata"].get("annotations", {}):
+            raise LaunchError("ConfidentialReservationHasInitdata")
+        probe = copy.deepcopy(pod)
+        probe["metadata"].setdefault("annotations", {})[attestation.ANNOTATION] = base64.b64encode(
+            gzip.compress(b"unscheduled-reservation", mtime=0)).decode()
+        result = capture(probe, namespace, runtime_class, boundary_sha256,
+                         storage=storage, read=read, authority=authority)
+        del result["initdataSHA256"]
+        result["pod"]["sha256"] = pod_digest(pod)
+        result["initdataPending"] = True
+        return result
+    except LaunchError:
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise LaunchError("ConfidentialLaunchReservationRejected") from None
+
+
 def storage_binding_patch(pod, namespace, runtime_class, boundary_sha256,
                           expected_pod_uid, expected_pod_sha256, *, storage, read, authority):
     """Bind actual Pod UID targets while keeping every scheduling gate."""
@@ -256,7 +277,7 @@ def storage_binding_patch(pod, namespace, runtime_class, boundary_sha256,
         candidate = copy.deepcopy(pod)
         updated = candidate["metadata"].setdefault("annotations", {})
         updated[key] = target
-        request = capture(candidate, namespace, runtime_class, boundary_sha256,
+        request = reservation_request(candidate, namespace, runtime_class, boundary_sha256,
                           storage=storage, read=read, authority=authority)
         patch = [{"op": "test", "path": "/metadata/uid", "value": expected_pod_uid},
                  {"op": "test", "path": "/metadata/resourceVersion", "value": pod["metadata"]["resourceVersion"]},
@@ -279,6 +300,8 @@ def reservation_manifest(pod, namespace, runtime_class, boundary_sha256, *, stor
         if (set(meta) - {"name", "namespace", "annotations", "labels", "ownerReferences"}
                 or "status" in result):
             raise ValueError()
+        if authority is not None and attestation.ANNOTATION in meta.get("annotations", {}):
+            raise LaunchError("ConfidentialReservationHasInitdata")
         # Validate through the same gate checks. These temporary values exist
         # only in this validation copy. The API assigns the real UID later.
         probe = copy.deepcopy(result)

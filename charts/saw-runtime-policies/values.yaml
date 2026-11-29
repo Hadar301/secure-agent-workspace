@@ -21,7 +21,6 @@ confidentialInstanceApproval:
   registration: ''
   slot: ''
   boundarySHA256: ''
-  reservationInitData: ''
 confidentialReviewSlots:
   supervisor: []
   workload: []

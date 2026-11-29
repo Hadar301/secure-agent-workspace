@@ -754,10 +754,10 @@ index 9f2b18068ae49f64d7ce908f1d6740b54eb74554..0a37753dd74240a9bd7c1ad3a3e176cb
              provider_spiffe_workload_api_socket_path: args
                  .provider_spiffe_workload_api_socket_path
 diff --git a/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs b/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
-index 807a021fc2c259816b13609d9ef4348e2e5cd65f..2c5b55b00c1d714f74e2961c00581658059ae6d2 100644
+index 807a021fc2c259816b13609d9ef4348e2e5cd65f..3e770fee51bbfda807b4081949d87de44f22a9cb 100644
 --- a/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
 +++ b/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
-@@ -1831,3 +1831,386 @@ mod tests {
+@@ -1831,3 +1831,428 @@ mod tests {
          assert!(material.private_key_pem.contains("PRIVATE KEY"));
      }
  }
@@ -863,10 +863,15 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..2c5b55b00c1d714f74e2961c00581658
 +            });
 +        }
 +    }
-+    pod.metadata.annotations.get_or_insert_default().insert(
-+        "io.katacontainers.config.hypervisor.cc_init_data".to_string(),
-+        cfg.init_data.clone(),
-+    );
++    let annotation = "io.katacontainers.config.hypervisor.cc_init_data";
++    let annotations = pod.metadata.annotations.get_or_insert_default();
++    if cfg.manual_launch_review {
++        if annotations.contains_key(annotation) {
++            return Err("reviewed supervisor reservation must not contain init-data".into());
++        }
++    } else {
++        annotations.insert(annotation.to_string(), cfg.init_data.clone());
++    }
 +    Ok(pod)
 +}
 +
@@ -949,10 +954,18 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..2c5b55b00c1d714f74e2961c00581658
 +    {
 +        return Err("confidential workload init-data conflicts with approval".to_string());
 +    }
-+    annotations.insert(
-+        annotation.to_string(),
-+        serde_json::Value::String(cfg.init_data.clone()),
-+    );
++    if cfg.manual_launch_review {
++        // Agent Sandbox propagates template annotations on every reconcile.
++        // Only the administrator may attach measured data to the actual Pod.
++        if annotations.contains_key(annotation) {
++            return Err("reviewed workload reservation must not contain init-data".into());
++        }
++    } else {
++        annotations.insert(
++            annotation.to_string(),
++            serde_json::Value::String(cfg.init_data.clone()),
++        );
++    }
 +    Ok(resource)
 +}
 +
@@ -1095,6 +1108,13 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..2c5b55b00c1d714f74e2961c00581658
 +                .pointer("/spec/podTemplate/spec/activeDeadlineSeconds")
 +                .is_none()
 +        );
++        assert!(result.pointer("/spec/podTemplate/metadata/annotations/io.katacontainers.config.hypervisor.cc_init_data").is_none());
++        let mut supplied = result;
++        supplied["spec"]["podTemplate"]["metadata"]["annotations"]["io.katacontainers.config.hypervisor.cc_init_data"] =
++            serde_json::json!(placement.init_data);
++        assert!(
++            confidential_workload_spec(supplied, true, "kata-remote", Some(&placement)).is_err()
++        );
 +    }
 +
 +    #[test]
@@ -1128,8 +1148,30 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..2c5b55b00c1d714f74e2961c00581658
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
 +            bootstrap_json: crate::config::CONFIDENTIAL_BOOTSTRAP_FIXTURE.into(),
 +        };
++        let mut supplied = pod.clone();
++        supplied
++            .metadata
++            .annotations
++            .get_or_insert_default()
++            .insert(
++                "io.katacontainers.config.hypervisor.cc_init_data".into(),
++                placement.init_data.clone(),
++            );
++        assert!(
++            confidential_supervisor_pod(supplied, true, "kata-remote", Some(&placement))
++                .unwrap_err()
++                .contains("must not contain init-data")
++        );
 +        let result =
 +            confidential_supervisor_pod(pod, true, "kata-remote", Some(&placement)).unwrap();
++        assert!(
++            !result
++                .metadata
++                .annotations
++                .as_ref()
++                .unwrap()
++                .contains_key("io.katacontainers.config.hypervisor.cc_init_data")
++        );
 +        let spec = result.spec.unwrap();
 +        let gates: Vec<_> = spec
 +            .scheduling_gates

@@ -26,10 +26,17 @@ spec:
       message: The Sandbox workload template must use the approved Kata RuntimeClass.
 {{- if .Values.confidentialMode }}
     - expression: >-
-        object.metadata.name in {{ $confidentialWorkloads }} &&
-        has(object.spec.podTemplate.metadata.annotations) &&
-        object.spec.podTemplate.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] ==
-          {{ $confidentialWorkloads }}[object.metadata.name].init_data
+        object.metadata.name in {{ $confidentialWorkloads }} && (
+        (object.metadata.name in {{ toJson .Values.confidentialReviewSlots.workload }} &&
+         has(object.spec.podTemplate.spec.schedulingGates) &&
+         object.spec.podTemplate.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch') &&
+         (!has(object.spec.podTemplate.metadata.annotations) ||
+          (!('io.katacontainers.config.hypervisor.cc_init_data' in object.spec.podTemplate.metadata.annotations) &&
+           !('io.confidentialcontainers.org.peerpodvolumes.target_path' in object.spec.podTemplate.metadata.annotations)))) ||
+        (!(object.metadata.name in {{ toJson .Values.confidentialReviewSlots.workload }}) &&
+         has(object.spec.podTemplate.metadata.annotations) &&
+         object.spec.podTemplate.metadata.annotations['io.katacontainers.config.hypervisor.cc_init_data'] ==
+          {{ $confidentialWorkloads }}[object.metadata.name].init_data))
       message: The Sandbox init-data must match the approved confidential slot.
 {{- end }}
 ---

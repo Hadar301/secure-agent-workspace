@@ -1966,3 +1966,30 @@ def test_driver_manual_review_flag_must_match_the_approved_plan(confidential_dri
         verify_confidential_driver(config, plan, context, driver, gateway, provider_policy)
     plan['attestation']['placements'][slot][role]['manual_launch_review'] = True
     verify_confidential_driver(config, plan, context, driver, gateway, provider_policy)
+
+
+def test_compiler_defers_reviewed_initdata_to_the_actual_pod(confidential_agent, monkeypatch):
+    from saw_kubernetes import attestation as canonical
+    files, config = confidential_agent
+    real = canonical.placement_contract
+    def reviewed(*args, **kwargs):
+        result = real(*args, **kwargs)
+        result['placements']['default/toolbox']['workload']['manual_launch_review'] = True
+        return result
+    monkeypatch.setattr(canonical, 'placement_contract', reviewed)
+    plan = compile_profile_files(files, config)
+    sandbox = plan['workspaces'][0]['sandboxes'][0]
+    platform = sandbox['spec']['template']['platform_config']
+    assert platform['runtime_class_name'] == 'kata-remote'
+    assert canonical.ANNOTATION not in platform['annotations']
+    assert plan['attestation']['placements']['default/toolbox']['workload']['init_data']
+
+
+def test_agent_sandbox_launch_check_is_source_locked():
+    import yaml
+    lock = yaml.safe_load((ROOT/'deploy/confidential/source-lock.yaml').read_text())
+    check = lock['launchCompatibility']['agentSandbox']
+    assert check['revision'] == lock['base']['agentSandbox']
+    assert hashlib.sha256((ROOT/check['testPath']).read_bytes()).hexdigest() == check['testSHA256']
+    assert check['status'] == 'native-source-test-only'
+    assert all(value is None for value in lock['qualified'].values())

@@ -39,6 +39,10 @@ spec:
     expression: "has(object.metadata.uid) ? 'pod.' + object.metadata.uid + '.' : 'missing.'"
   - name: gated
     expression: "has(object.spec.schedulingGates) && object.spec.schedulingGates.exists(g, g.name == 'saw.redhat.com/confidential-launch')"
+  - name: hasInitdata
+    expression: "has(object.metadata.annotations) && '{{ $annotation }}' in object.metadata.annotations"
+  - name: previousHasInitdata
+    expression: "oldObject != null && has(oldObject.metadata.annotations) && '{{ $annotation }}' in oldObject.metadata.annotations"
   - name: initdata
     expression: "has(object.metadata.annotations) && '{{ $annotation }}' in object.metadata.annotations ? object.metadata.annotations['{{ $annotation }}'] : ''"
   - name: previousInitdata
@@ -52,7 +56,7 @@ spec:
       params.data[variables.key + 'registration'] == {{ $authority.registration | toJson }} &&
       params.data[variables.key + 'boundarySHA256'] == {{ $authority.boundarySHA256 | toJson }} &&
       params.data[variables.key + 'initdata'] == variables.initdata &&
-      variables.initdata != {{ $authority.reservationInitData | toJson }} &&
+      variables.hasInitdata && variables.initdata != '' &&
       ['podSHA256','initdataSHA256','requestSHA256','reviewSHA256'].all(f, params.data[variables.key + f].matches('^[a-f0-9]{64}$'))
   validations:
   - expression: >-
@@ -78,7 +82,7 @@ spec:
     message: ConfidentialInstanceIdentityChanged
     reason: Forbidden
   - expression: >-
-      request.operation != 'CREATE' || (variables.gated && variables.initdata == {{ $authority.reservationInitData | toJson }})
+      request.operation != 'CREATE' || (variables.gated && !variables.hasInitdata)
     message: ConfidentialReservationRequired
     reason: Forbidden
   - expression: >-
@@ -88,7 +92,7 @@ spec:
     reason: Forbidden
   - expression: >-
       request.operation != 'UPDATE' ||
-      (variables.gated && variables.initdata == {{ $authority.reservationInitData | toJson }} && variables.previousInitdata == variables.initdata) ||
+      (variables.gated && !variables.hasInitdata && !variables.previousHasInitdata) ||
       variables.approved
     message: ConfidentialInstanceApprovalMissing
     reason: Forbidden

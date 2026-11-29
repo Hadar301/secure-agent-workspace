@@ -100,7 +100,7 @@ def setup(tmp_path, monkeypatch):
         '/apis/node.k8s.io/v1/runtimeclasses/kata-remote': {'kind': 'RuntimeClass',
             'metadata': {'name': 'kata-remote', 'uid': uid(4)}, 'handler': 'kata-remote'},
         pod_path: {'apiVersion': 'v1', 'kind': 'Pod', 'metadata': {'name': 'notebook', 'namespace': 'saw-alice',
-            'uid': uid(3), 'resourceVersion': '1', 'annotations': {cli.attestation.ANNOTATION: encoded('public-reservation')},
+            'uid': uid(3), 'resourceVersion': '1', 'annotations': {},
             'labels': {'openshell.ai/boundary-role': 'workload'},
             'ownerReferences': [{'kind': 'Sandbox', 'apiVersion': 'agents.x-k8s.io/v1beta1', 'name': config['slot'], 'uid': uid(5)}]},
             'spec': {'runtimeClassName': 'kata-remote', 'schedulingGates': [{'name': 'openshell.ai/bootstrap'}, {'name': cli.launch.GATE}],
@@ -259,11 +259,11 @@ def test_revocation_removes_only_the_public_record(setup):
     s = setup
     sha, review = publish(s)
     value = cli.authority.entry_from_request(s.config, 'a' * 64, review['request'], s.initdata.read_text(), 'workload', sha)
-    old_annotation = s.objects[s.pod]['metadata']['annotations'][cli.attestation.ANNOTATION]
+    old_annotations = copy.deepcopy(s.objects[s.pod]['metadata']['annotations'])
     result = cli.execute(s.args('revoke-instance', '--pod-uid', uid(3), '--entry-sha256', cli.attestation.digest(value)), s.client)
     assert result['reason'] == 'ConfidentialPublicApprovalRevoked'
     assert not any(k.startswith('pod.') for k in s.objects[s.cm]['data'])
-    assert s.objects[s.pod]['metadata']['annotations'][cli.attestation.ANNOTATION] == old_annotation
+    assert s.objects[s.pod]['metadata']['annotations'] == old_annotations
     assert {'name': cli.launch.GATE} in s.objects[s.pod]['spec']['schedulingGates']
 
 
@@ -271,6 +271,7 @@ def test_legacy_capture_keeps_its_existing_request_format(setup):
     s = setup
     args = s.args('capture', '--pod', 'notebook')
     args.authority = None
+    s.objects[s.pod]['metadata']['annotations'][cli.attestation.ANNOTATION] = encoded('public-policy')
     result = cli.execute(args, s.client)
     assert result['schemaVersion'] == 1
     assert result['namespace'] == s.config['namespace']

@@ -32,12 +32,10 @@
 {{- if or (not $.Values.confidentialMode) (not $.Values.confidentialLaunchApprovalUsers) (not (hasKey $.Values.slots .slot)) -}}{{- fail "ConfidentialInstanceAuthorityRejected" -}}{{- end -}}
 {{- range $name := list .configMapName .slot -}}{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $name)) (gt (len $name) 63) -}}{{- fail "ConfidentialInstanceAuthorityRejected" -}}{{- end -}}{{- end -}}
 {{- range $uid := list .configMapUID .namespaceUID -}}{{- if not (regexMatch "^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$" $uid) -}}{{- fail "ConfidentialInstanceAuthorityRejected" -}}{{- end -}}{{- end -}}
-{{- if or (eq .configMapUID .namespaceUID) (not (regexMatch "^[a-f0-9]{16}$" .registration)) (not (regexMatch "^[a-f0-9]{64}$" .boundarySHA256)) (not (regexMatch "^[A-Za-z0-9+/]+={0,2}$" .reservationInitData)) (gt (len .reservationInitData) 200000) -}}{{- fail "ConfidentialInstanceAuthorityRejected" -}}{{- end -}}
+{{- if or (eq .configMapUID .namespaceUID) (not (regexMatch "^[a-f0-9]{16}$" .registration)) (not (regexMatch "^[a-f0-9]{64}$" .boundarySHA256)) -}}{{- fail "ConfidentialInstanceAuthorityRejected" -}}{{- end -}}
 {{- if not (regexMatch "^system:serviceaccount:[a-z0-9-]+:[a-z0-9-]+$" $.Values.sandboxControllerUsername) -}}{{- fail "ConfidentialInstanceReaderRejected" -}}{{- end -}}
 {{- range $role, $placements := dict "supervisor" $.Values.confidentialSupervisors "workload" $.Values.confidentialWorkloads -}}
 {{- if or (not (has $.Values.confidentialInstanceApproval.slot (get $.Values.confidentialReviewSlots $role))) (not (hasKey $placements $.Values.confidentialInstanceApproval.slot)) -}}{{- fail "ConfidentialInstanceAuthorityRejected" -}}{{- end -}}
-{{- $entry := get $placements $.Values.confidentialInstanceApproval.slot -}}
-{{- if ne $entry.init_data $.Values.confidentialInstanceApproval.reservationInitData -}}{{- fail "ConfidentialReservationMismatch" -}}{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

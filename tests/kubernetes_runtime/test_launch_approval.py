@@ -373,3 +373,24 @@ def test_measurement_review_cannot_release_an_instance_without_public_approval(i
                                 now=NOW, authority=config, measurement_only=True) == measurement['request']
     with pytest.raises(m.LaunchError):
         m.release_patch(*inputs, 'a' * 64, measurement, a.digest(measurement), objects.__getitem__, now=NOW, authority=config)
+
+
+def test_reservation_snapshot_cannot_be_used_as_a_measurement_or_release(inputs, approved):
+    pod, namespace, runtime = inputs
+    del pod['metadata']['annotations'][a.ANNOTATION]
+    snapshot = m.reservation_request(pod, namespace, runtime, 'a' * 64)
+    assert snapshot['initdataPending'] is True
+    assert 'initdataSHA256' not in snapshot
+    assert snapshot['pod']['sha256'] == m.pod_digest(pod)
+    with pytest.raises(m.LaunchError, match='^ConfidentialLaunchReservationRejected$'):
+        m.capture(pod, namespace, runtime, 'a' * 64)
+    receipt, objects = approved
+    receipt['request'] = snapshot
+    with pytest.raises(m.LaunchError, match='^ConfidentialLaunchReservationRejected$'):
+        m.release_patch(pod, namespace, runtime, 'a' * 64, receipt, a.digest(receipt), objects.__getitem__, now=NOW)
+    assert pod['spec']['schedulingGates'][-1] == {'name': m.GATE}
+
+
+def test_reservation_snapshot_refuses_existing_initdata(inputs):
+    with pytest.raises(m.LaunchError, match='^ConfidentialReservationHasInitdata$'):
+        m.reservation_request(*inputs, 'a' * 64)

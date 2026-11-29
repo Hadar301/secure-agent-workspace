@@ -277,8 +277,6 @@ def test_targets_use_whole_mounts_and_have_no_mutating_side_effects(bound_setup)
 
 @pytest.fixture
 def reserved_storage(bound_setup):
-    import base64
-    import gzip
     pod, approval, objects = bound_setup
     pod.update(apiVersion='v1', kind='Pod')
     pod['metadata'].update(name='notebook', resourceVersion='1',
@@ -286,7 +284,6 @@ def reserved_storage(bound_setup):
         ownerReferences=[{'kind': 'Sandbox', 'apiVersion': 'agents.x-k8s.io/v1beta1',
                           'name': 'default--notebook', 'uid': uid(300)}])
     pod['metadata']['annotations'].pop(m.TARGET_PATH_ANNOTATION)
-    pod['metadata']['annotations'][a.ANNOTATION] = base64.b64encode(gzip.compress(b'public-reservation')).decode()
     pod['spec'].update(runtimeClassName='kata-remote', schedulingGates=[{'name': launch.GATE}])
     namespace = {'kind': 'Namespace', 'metadata': copy.deepcopy(approval['namespace'])}
     runtime = {'kind': 'RuntimeClass', 'metadata': {'name': 'kata-remote', 'uid': uid(301)}, 'handler': 'kata-remote'}
@@ -316,8 +313,10 @@ def test_storage_binding_uses_actual_uid_and_preserves_all_gates(reserved_storag
     assert patch[-1]['path'] == '/metadata/annotations'
     assert patch[-1]['value'][m.TARGET_PATH_ANNOTATION] == m.target_paths(pod, approval)
     pod['metadata']['annotations'] = patch[-1]['value']
-    assert launch.capture(pod, namespace, runtime, 'a' * 64, storage=approval,
+    assert launch.reservation_request(pod, namespace, runtime, 'a' * 64, storage=approval,
                           read=objects.__getitem__, authority=config) == request
+    assert request['initdataPending'] is True and 'initdataSHA256' not in request
+    assert a.ANNOTATION not in pod['metadata']['annotations']
     assert pod['spec']['schedulingGates'] == [{'name': launch.GATE}]
 
 
@@ -336,7 +335,10 @@ def test_storage_binding_rejects_changed_or_ungated_inputs(reserved_storage, cha
 
 
 def test_storage_capture_is_blocked_until_targets_are_bound(reserved_storage):
+    import base64
+    import gzip
     pod, namespace, runtime, approval, objects, config = reserved_storage
+    pod['metadata']['annotations'][a.ANNOTATION] = base64.b64encode(gzip.compress(b'public-policy')).decode()
     with pytest.raises(launch.LaunchError, match='^ConfidentialStorageTargetRejected$'):
         launch.capture(pod, namespace, runtime, 'a' * 64, storage=approval,
                        read=objects.__getitem__, authority=config)
