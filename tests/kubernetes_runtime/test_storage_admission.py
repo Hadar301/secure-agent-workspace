@@ -56,7 +56,7 @@ def test_inventory_change_cannot_generate_an_admission_policy(enrolled, monkeypa
         m.resources(config)
 
 
-@pytest.mark.parametrize('change', ['missing', 'uid', 'weak-policy', 'weak-binding', 'warnings', 'deleting', 'parent-uid', 'parent-selector'])
+@pytest.mark.parametrize('change', ['missing', 'uid', 'weak-policy', 'weak-binding', 'warnings', 'deleting', 'parent-uid', 'parent-selector','unchecked','stale-generation','missing-generation','parent-unchecked'])
 def test_current_native_enforcement_is_required(enrolled, change):
     config, objects = enrolled
     base = '/apis/admissionregistration.k8s.io/v1/'
@@ -69,8 +69,12 @@ def test_current_native_enforcement_is_required(enrolled, change):
     elif change == 'warnings': objects[path]['status'] = {'typeChecking':{'expressionWarnings':[{'warning':'private-input'}]}}
     elif change == 'deleting': objects[path]['metadata']['deletionTimestamp'] = '2026-01-01T00:00:00Z'
     elif change == 'parent-uid': objects[base+'validatingadmissionpolicies/saw-saw-alice-runtime']['metadata']['uid'] = '00000000-0000-4000-8000-000000000999'
+    elif change == 'unchecked': objects[path].pop('status')
+    elif change == 'stale-generation': objects[path]['status']['observedGeneration']=0
+    elif change == 'missing-generation': objects[path]['metadata'].pop('generation')
+    elif change == 'parent-unchecked': objects[base+'validatingadmissionpolicies/saw-saw-alice-runtime'].pop('status')
     else: objects[base+'validatingadmissionpolicies/saw-saw-alice-runtime']['spec']['matchConstraints']['namespaceSelector'] = {}
-    reason = ('Unavailable' if change == 'missing' else 'Unqualified' if change == 'warnings' else 'Changed')
+    reason = ('Unavailable' if change == 'missing' else 'Unqualified' if change in {'warnings','unchecked','stale-generation','missing-generation','parent-unchecked'} else 'Changed')
     with pytest.raises(m.AdmissionError, match='^ConfidentialStorageAdmission'+reason+'$'):
         m.verify(config, objects.__getitem__)
 
@@ -104,6 +108,8 @@ def test_source_lock_and_container_context_include_the_policy_inventory():
     assert lock['status'] == 'source-and-server-dry-run-only'
     assert lock['boundarySchemaVersion'] == 3
     assert lock['podAPI'] == 'k8s.io/api@v0.35.2'
+    from saw_kubernetes import bootstrap_binding
+    assert lock['bootstrapProtocol']['sourceSHA256'] == bootstrap_binding.source_digest()
     for entry in lock['files']:
         assert hashlib.sha256((root/entry['path']).read_bytes()).hexdigest() == entry['sha256']
     assert '!kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json' in (root/'kubernetes-runtime/Containerfile.dockerignore').read_text().splitlines()

@@ -119,6 +119,15 @@ def resources(value):
             "params.data[variables.key+'boundarySHA256'] == " + attestation.canonical(digest) + " && "
             "variables.hasInitdata && variables.initdata != '' && params.data[variables.key+'initdata'] == variables.initdata && "
             "['podSHA256','initdataSHA256','requestSHA256','reviewSHA256'].all(f, params.data[variables.key+f].matches('^[a-f0-9]{64}$'))")
+        dynamic_bootstrap = 'bootstrapBinding' in config
+        if dynamic_bootstrap:
+            index, = [i for i,v in enumerate(config['pods']['workload']['spec']['volumes']) if v['name']=='openshell-sandbox-bootstrap']
+            variables.append({'name':'bootstrapName','expression':"variables.role == 'workload' ? object.spec.volumes["+str(index)+"].secret.secretName : ''"})
+            approved += (" && (variables.role != 'workload' || "
+                "(['bootstrapSecretName','bootstrapSecretUID','bootstrapSHA256'].all(f, variables.key+f in params.data) && "
+                "params.data[variables.key+'bootstrapSecretName'] == variables.bootstrapName && "
+                "params.data[variables.key+'bootstrapSecretUID'].matches('^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$') && "
+                "params.data[variables.key+'bootstrapSHA256'].matches('^[a-f0-9]{64}$')))")
         variables.append({'name':'approved', 'expression':approved})
         rules = []
         def check(expression, reason):
@@ -162,9 +171,23 @@ def resources(value):
         target = " + ',' + ".join("'/var/lib/kubelet/pods/' + object.metadata.uid + "+attestation.canonical('/volumes/kubernetes.io~csi/'+v['pvName']+'/mount') for v in config['storage']['volumes'])
         check("(variables.targets == '' && variables.gated && !variables.hasInitdata) || "
               "(has(object.metadata.uid) && variables.targets == ("+target+"))", 'ConfidentialStorageTargetRejected')
+        if dynamic_bootstrap:
+            check("variables.role != 'workload' || oldObject == null || "
+                  "oldObject.spec.volumes["+str(index)+"].secret.secretName == variables.bootstrapName",
+                  'ConfidentialBootstrapReferenceChanged')
         for role in storage_contract.ROLES:
             prefix = 'variables.role != '+attestation.canonical(role)+' || '
             locked = spec_rules(config['pods'][role]['spec'])
+            if dynamic_bootstrap and role == 'workload':
+                field = 'object.spec.volumes['+str(index)+'].secret.secretName'
+                prototype = config['pods'][role]['spec']['volumes'][index]['secret']['secretName']
+                exact = field+' == '+attestation.canonical(prototype)
+                if locked.count(exact) != 1:
+                    raise ValueError()
+                locked[locked.index(exact)] = (
+                    "((variables.gated && !variables.hasInitdata && variables.previousInitdata == '' && "+field+
+                    ".matches('^os-sandbox-[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}-[a-f0-9]{12}$')) || "
+                    "(variables.approved && "+field+" == params.data[variables.key+'bootstrapSecretName']))")
             for offset in range(0, len(locked), 32):
                 check(prefix+'('+' && '.join(locked[offset:offset+32])+')', 'ConfidentialStoragePodChanged')
             annotations = config['pods'][role]['metadata']['annotations']
@@ -193,6 +216,16 @@ def resources(value):
         raise AdmissionError('ConfidentialStorageAdmissionRejected') from None
 
 
+def typechecked(obj):
+    """Require completed asynchronous checking for this exact generation."""
+    meta=obj.get('metadata',{});status=obj.get('status',{})
+    generation=meta.get('generation')
+    return (type(generation) is int and generation>0
+        and type(status.get('observedGeneration')) is int and status['observedGeneration']==generation
+        and isinstance(status.get('typeChecking'),dict)
+        and not status['typeChecking'].get('expressionWarnings'))
+
+
 def verify(config, read):
     """Check installed native enforcement before any helper launch mutation."""
     expected_policy, expected_binding = resources(config)
@@ -207,7 +240,7 @@ def verify(config, read):
     try:
         for resource, expected, uid_field in references:
             actual = current(base + resource + '/' + expected['metadata']['name'])
-            if actual.get('status',{}).get('typeChecking',{}).get('expressionWarnings'):
+            if expected['kind']=='ValidatingAdmissionPolicy' and not typechecked(actual):
                 raise AdmissionError('ConfidentialStorageAdmissionUnqualified')
             if (actual['metadata'].get('name') != expected['metadata']['name']
                     or actual['metadata']['uid'] != config['admission'][uid_field] or actual['metadata'].get('deletionTimestamp')
@@ -216,6 +249,8 @@ def verify(config, read):
         parent_name = 'saw-' + config['namespace']['name'] + '-runtime'
         parent = current(base + 'validatingadmissionpolicies/' + parent_name)
         binding = current(base + 'validatingadmissionpolicybindings/' + parent_name)
+        if not typechecked(parent):
+            raise AdmissionError('ConfidentialStorageAdmissionUnqualified')
         if (parent['metadata']['uid'] != config['admission']['parentPolicyUID'] or parent['metadata'].get('deletionTimestamp')
                 or binding['metadata']['uid'] != config['admission']['parentBindingUID'] or binding['metadata'].get('deletionTimestamp')
                 or attestation.digest(parent['spec']) != config['admission']['parentPolicySHA256']
@@ -238,3 +273,13 @@ def verify(config, read):
     except Exception:
         raise AdmissionError('ConfidentialStorageAdmissionChanged') from None
     return True
+
+
+def all_resources(value):
+    """Include Secret protection when the per-Pod bootstrap protocol is enabled."""
+    config = storage_contract.validate(value)
+    result = resources(config)
+    if 'bootstrapBinding' in config:
+        from . import bootstrap_binding
+        result += bootstrap_binding.guard_resources(config)
+    return result

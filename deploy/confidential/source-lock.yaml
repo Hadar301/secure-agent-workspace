@@ -61,9 +61,9 @@ experimentalStorageLaunch:
   celEngine: github.com/google/cel-go@v0.26.0
   files:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
-    sha256: a080a24d489b03b99bbf4529d1910d986281609f3e753cdd1ff5c0add04ab035
+    sha256: 4ca150dd6817072f72fb0972537869070640ff9fe45c480ff75e1dbd41679465
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
-    sha256: 1f6b5e84cbd2e7db8447c010ba5cfadff95f6e2cfab1e38a8c526a6b877da618
+    sha256: 4a7ea054eae11959a59c86321f0ecc836d24ed0fd49e97128e1b13ec37b92a28
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
     sha256: d0cf289e52510b01108ec44f6f501d6397b39cc19742189a7073f5181816ec43
   - path: deploy/confidential/pod-fields/main.go
@@ -75,12 +75,29 @@ experimentalStorageLaunch:
   - path: deploy/confidential/admission-test/go.sum
     sha256: 4929c00222a2f20f6e321f6d0f76bc9846ae6489bb273c284c4a2b492b5e8535
   - path: kubernetes-runtime/saw_kubernetes/launch_authority.py
-    sha256: 67fd1e58aee59a86694013521c27e3aff1d951e01c715726e6ec5f903488e4b2
+    sha256: e0c9f23565e315d52e118aa9eedd46987907bdad042fed7a028396382f3ace6b
   - path: scripts/saw-confidential-launch.py
-    sha256: 6f03b59caeac3cd7f204d814e46c6fc1716f55a6a2eaec133aae1a1c512efa25
+    sha256: 69a9626ef1fa6a5add0ec1fe23ed6a0b33536596c4ce75f68a9c261ab24476f5
+  - path: kubernetes-runtime/saw_kubernetes/bootstrap_binding.py
+    sha256: 72fd1c5e598846dac2508686ff909b160852fc3f08c6376e51ad13ba7a0a4e2c
+  - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
+    sha256: 7469bb011cea7fbb6a810f973997717b08c678522d4debbea31ca18639c45d43
+  - path: scripts/confidential-artifacts.py
+    sha256: 18479018fef776e29bbc75953635e56a317bde58892e7a15b518a5f2d46a3e29
+  - path: deploy/confidential/admission-test/secret_template_test.go
+    sha256: a2b7de9846692bb57583780b83cd7104a1e750b1f2cf8582dbef6e0bc4e2df5d
   nativeSidecarParser:
     repository: https://github.com/openshift/kata-containers
     revision: b17f640901e87e620ab74db428e8e0883cb91b81
     path: src/tools/genpolicy/src/pod.rs
     sha256: 94b0e130e9b37f2668bd53157d7c690608eebee82d9cada6a1bb23e78bcaa431
     field: Container.restartPolicy
+  bootstrapProtocol:
+    status: source-and-server-dry-run-only
+    runtimeGeneration: full-64-character-hex
+    secretProjection: fixed-oc-go-template
+    initdataBinding: public-policy-constant
+    liveActivation: false
+    enrollmentSourceBinding: sha256-of-six-runtime-modules
+    policyReadiness: observed-generation-and-completed-type-checking
+    sourceSHA256: 22632c6b7916efb1d10640ac8852034ff15892ce17b1ef335bd1e05351368b8f

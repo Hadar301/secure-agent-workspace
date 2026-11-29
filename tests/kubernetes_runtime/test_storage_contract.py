@@ -18,6 +18,14 @@ from .test_storage_approval import setup, bound_setup, uid
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def ready_policy(obj):
+    """Synthetic API status. This does not qualify a live policy."""
+    if obj.get('kind')=='ValidatingAdmissionPolicy':
+        obj['metadata']['generation']=1
+        obj['status']={'observedGeneration':1,'typeChecking':{}}
+    return obj
+
+
 def approved_settings():
     """Use the pinned vendor rules and fixture data, not a mock validator."""
     base = ROOT / 'tests/fixtures/confidential'
@@ -145,6 +153,8 @@ def enrolled(bound_setup):
     parent = {'metadata':{'name':parent_name,'uid':uid(702)},'spec':{'failurePolicy':'Fail','matchConstraints':{'namespaceSelector':{'matchLabels':{'kubernetes.io/metadata.name':'saw-alice'}}},'matchConditions':[
         {'name':'confidential-storage-contract','expression':'!('+storage_admission.scope(storage['workspaceBinding']['serviceAccount'])+')'}]}}
     parent_binding = {'metadata':{'name':parent_name,'uid':uid(703)},'spec':{'policyName':parent_name,'validationActions':['Deny'], 'matchResources':{'namespaceSelector':{'matchLabels':{'kubernetes.io/metadata.name':'saw-alice'}}}}}
+    parent['metadata']['generation']=1
+    parent['status']={'observedGeneration':1,'typeChecking':{}}
     config['admission']['parentPolicySHA256'] = a.digest(parent['spec'])
     config['admission']['parentBindingSHA256'] = a.digest(parent_binding['spec'])
     base = '/apis/admissionregistration.k8s.io/v1/'
@@ -152,6 +162,7 @@ def enrolled(bound_setup):
     objects[base+'validatingadmissionpolicybindings/'+parent_name] = parent_binding
     for resource, item, identity in zip(['validatingadmissionpolicies','validatingadmissionpolicybindings'], storage_admission.resources(config), [uid(700),uid(701)]):
         item['metadata']['uid'] = identity
+        ready_policy(item)
         objects[base+resource+'/'+item['metadata']['name']] = item
     return config, objects
 
@@ -317,7 +328,7 @@ def test_driver_may_remove_only_its_bootstrap_gate_before_review(enrolled):
         resource = 'validatingadmissionpolicies' if item['kind']=='ValidatingAdmissionPolicy' else 'validatingadmissionpolicybindings'
         path = '/apis/admissionregistration.k8s.io/v1/'+resource+'/'+item['metadata']['name']
         item['metadata']['uid'] = objects[path]['metadata']['uid']
-        objects[path] = item
+        objects[path] = ready_policy(item)
     pod = observed(enrolled)
     pod['spec']['schedulingGates'] = [{'name':a.MANUAL_LAUNCH_GATE}]
     assert m.verify(pod,config,objects.__getitem__)['storageBoundarySHA256']==a.digest(config)
@@ -584,7 +595,7 @@ def test_schema3_measurement_publication_and_release_form_one_protocol(enrolled,
     for item in storage_admission.resources(config):
         resource = 'validatingadmissionpolicies' if item['kind']=='ValidatingAdmissionPolicy' else 'validatingadmissionpolicybindings'
         path = '/apis/admissionregistration.k8s.io/v1/'+resource+'/'+item['metadata']['name']
-        item['metadata']['uid'] = objects[path]['metadata']['uid']; objects[path] = item
+        item['metadata']['uid'] = objects[path]['metadata']['uid']; objects[path] = ready_policy(item)
     namespace = {'kind':'Namespace','metadata':config['namespace']}
     objects['/api/v1/namespaces/saw-alice'] = namespace
     pod = observed(enrolled,role)

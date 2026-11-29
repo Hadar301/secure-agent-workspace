@@ -59,7 +59,7 @@ def initdata_sha256(encoded):
     return hashlib.sha256(raw).hexdigest()
 
 
-def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None, authority=None):
+def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None, authority=None, _pending_initdata=False):
     """Capture an admitted, unscheduled Pod after its exact policy is attached."""
     try:
         meta, spec = pod["metadata"], pod["spec"]
@@ -91,6 +91,12 @@ def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, rea
             if authority is None or authority != storage.get("authority"):
                 raise LaunchError("ConfidentialLaunchAuthorityChanged")
         storage_fields = _storage_check(pod, storage, read)
+        if "bootstrapReference" in storage_fields and not _pending_initdata:
+            from . import bootstrap_binding
+            try:
+                bootstrap_binding.verify_initdata(encoded, storage_fields["bootstrapReference"])
+            except bootstrap_binding.BootstrapError as error:
+                raise LaunchError(str(error)) from None
         result = {**storage_fields, "schemaVersion": 1, "boundarySHA256": _sha(boundary_sha256),
                 "namespace": {"name": ns["name"], "uid": _uid(ns["uid"])},
                 "pod": {"name": meta["name"], "uid": _uid(meta["uid"]), "sha256": pod_digest(pod)},
@@ -261,7 +267,7 @@ def reservation_request(pod, namespace, runtime_class, boundary_sha256, *, stora
         probe["metadata"].setdefault("annotations", {})[attestation.ANNOTATION] = base64.b64encode(
             gzip.compress(b"unscheduled-reservation", mtime=0)).decode()
         result = capture(probe, namespace, runtime_class, boundary_sha256,
-                         storage=storage, read=read, authority=authority)
+                         storage=storage, read=read, authority=authority, _pending_initdata=True)
         del result["initdataSHA256"]
         result["pod"]["sha256"] = pod_digest(pod)
         result["initdataPending"] = True
@@ -328,7 +334,7 @@ def reservation_manifest(pod, namespace, runtime_class, boundary_sha256, *, stor
             # The API has not assigned a UID. Only this validation copy uses a
             # synthetic target. The real reservation has none and stays gated.
             probe["metadata"]["annotations"][key] = storage_approval.target_paths(probe, binding)
-        capture(probe, namespace, runtime_class, boundary_sha256, storage=storage, read=read, authority=authority)
+        capture(probe, namespace, runtime_class, boundary_sha256, storage=storage, read=read, authority=authority, _pending_initdata=True)
         return result
     except LaunchError:
         raise

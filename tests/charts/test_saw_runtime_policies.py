@@ -535,3 +535,25 @@ def test_storage_delegation_needs_the_exact_single_slot_authority(tmp_path):
     config['confidentialStorage'] = {'enabled':True,'serviceAccount':'storage-guest'}
     config['confidentialInstanceApproval']['enabled'] = False
     rejected(tmp_path,config,'ConfidentialStorageAuthorityRequired')
+
+
+def test_bootstrap_binding_checks_the_canonical_helm_writer_guard(tmp_path):
+    import sys
+    sys.path.insert(0,str(ROOT/'kubernetes-runtime'))
+    from saw_kubernetes import bootstrap_binding
+    config=instance_authority_values()
+    path=tmp_path/'authority.yaml';path.write_text(yaml.safe_dump(config))
+    result=helm_template('-f',str(path));assert result.returncode==0,result.stderr
+    objects=[obj for obj in yaml.safe_load_all(result.stdout) if obj]
+    authority=config['confidentialInstanceApproval']
+    expected=bootstrap_binding.writer_resources({'namespace':{'name':config.get('targetNamespace','saw-alice')},
+        'authority':{'configMap':{'name':authority['configMapName'],'uid':authority['configMapUID']},
+                     'approvalUsers':config['confidentialLaunchApprovalUsers']}})
+    for wanted in expected:
+        actual=next(o for o in objects if o['kind']==wanted['kind'] and o['metadata']['name']==wanted['metadata']['name'])
+        if actual['kind']=='ValidatingAdmissionPolicy':
+            actual['spec']['matchConstraints'].update(matchPolicy='Equivalent',objectSelector={})
+            for rule in actual['spec']['matchConstraints']['resourceRules']:rule['scope']='*'
+            for obj in (actual,wanted):
+                for rule in obj['spec']['validations']:rule['expression']=' '.join(rule['expression'].split())
+        assert actual['spec']==wanted['spec']

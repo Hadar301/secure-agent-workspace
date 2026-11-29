@@ -1747,8 +1747,9 @@ review their exact scope before any installation.
 
 Offline CEL decisions cover reservation, target binding, approved staging and
 release, plus denied actor, identity, Pod and measurement changes. This is an
-offline engine, not an API admission test. Server dry-run checks API schema and
-CEL typing; it does not prove live policy enforcement or image compatibility.
+offline engine, not an API admission test. Server dry-run checks API validation and CEL compilation. It does not confirm
+completed asynchronous schema type checking, live policy enforcement or image
+compatibility.
 
 Still required: native-sidecar guest-policy generation, full driver and
 reconciler integration, sequential initializer teardown with cloud attachment
@@ -1795,7 +1796,81 @@ storage hashes enter the captured request. A different storage boundary digest
 cannot be published. These are component tests, not live release tests.
 
 OpenShell chooses a new immutable bootstrap Secret name per runtime generation.
-The current exact storage boundary rejects a different name. Controlled
-replacement still needs a reviewed per-generation binding or fresh enrollment.
+The current exact storage boundary rejects a different name. The optional per-generation binding below now covers the exact public
+bootstrap reference. Full controlled replacement still needs lifecycle
+integration and live qualification.
 No name pattern grants release authority. Full storage guest-policy compilation,
 driver integration and live lifecycle qualification remain incomplete.
+
+
+### Per-Pod bootstrap reference binding
+
+The optional schema-3 `bootstrapBinding` component implements the selected
+per-Pod review design. It stays off when the field is absent. It has these
+closed administrator inputs: `mode: per-pod`, `gatewayServiceAccount`,
+`gatewayServiceAccountUID`, `policyUID`, `bindingUID`, `writerPolicyUID`,
+`writerBindingUID` and `sourceSHA256`. The source digest covers the bootstrap,
+storage, admission, launch, authority and attestation checker modules. A changed
+source digest requires a new enrollment. It cannot silently change an approved
+policy's meaning.
+
+The checked request binds namespace, Pod and parent Sandbox identities, the
+full runtime generation and the exact immutable bootstrap Secret name and UID.
+The Secret must belong to that actual Pod. The parent must name the same Pod
+UID and Secret volume. A second parent read must still show the same generation.
+Labels and name patterns do not authorize release.
+
+The launch reader uses a fixed `oc` Go template for the Secret query. It returns
+only selected identity fields, type and `immutable`; it returns no Secret data,
+stringData or annotations. It uses the administrator's existing get permission.
+It grants no new Secret access to the gateway, controller or workload.
+
+The native Pod policy permits a different generation name only in a reservation
+that stays gated and has no init-data. Before staging or release, it requires
+the exact name, UID and reference hash in the existing per-Pod public approval.
+It also rejects a changed volume reference on an existing Pod. The rest of the
+full spec stays sealed.
+
+The artifact renderer includes a Secret guard and binding for this option.
+The guard blocks updates, deletion and recreation of an approved Secret name.
+Before trusting the protocol, the launch checker verifies that guard and the
+existing Helm named-reviewer ConfigMap writer guard, including their exact specs
+and UIDs. Missing guards, type warnings, a changed account or changed source
+block the request.
+
+After preparing the restrictive storage policy, bind its exact bootstrap
+reference into the measured init-data without changing the cluster:
+
+```sh
+uv run --locked python scripts/saw-confidential-launch.py bind-bootstrap-policy \
+  --context "$CONTEXT" --namespace "$NAMESPACE" --pod "$POD" \
+  --boundary-sha256 "$BOUNDARY_SHA256" \
+  --storage-approval reviewed-storage-boundary.json \
+  --pod-uid "$POD_UID" --pod-sha256 "$POD_SHA256" \
+  --initdata-annotation unbound-initdata.txt --output bound-initdata.txt
+```
+
+This command adds only a public Rego constant, `saw_bootstrap_reference`, inside
+`policy.rego`. It keeps AA and CDH input unchanged, adds no allow rule and adds
+no unsupported guest data key. The full init-data measurement changes. Generate
+and verify the matching reference values and loaded Trustee mapping before
+administrator approval. The binder does not qualify a policy or grant access.
+
+The final launch capture rejects a missing or changed measured reference. The
+public approval stores `bootstrapSecretName`, `bootstrapSecretUID` and
+`bootstrapSHA256` with the existing full request hash. Reservations marked
+`initdataPending` cannot be used as measurement receipts.
+
+Cleanup must revoke the exact public entry before Secret garbage collection.
+The guard intentionally rejects deletion while an entry is active. Revoke the
+Trustee measurement/resource access separately before replacing a runtime.
+Source tests cover the protocol; production lifecycle ordering, complete storage
+policy compilation, driver integration and real workspace tests remain pending.
+Do not enable the qualification record from these component results.
+
+
+Native policy readiness requires `status.typeChecking` to be present and
+`status.observedGeneration` to equal the current positive metadata generation.
+Warnings, absent status or stale status block launch. Apply this check to the
+storage policy, parent policy, bootstrap Secret guard and authority writer
+guard. A successful server dry-run does not supply this completion proof.

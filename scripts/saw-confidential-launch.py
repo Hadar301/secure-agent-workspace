@@ -12,11 +12,11 @@ import sys
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kubernetes-runtime"))
-from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority, storage_contract
+from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority, storage_contract, bootstrap_binding
 
 
 OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
-              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input"]
+              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "bind-bootstrap-policy"]
 
 
 def unique(pairs):
@@ -41,6 +41,12 @@ class OcClient:
         return json.loads(proc.stdout, object_pairs_hook=unique)
 
     def read(self, path):
+        if "/secrets/" in path:
+            match = re.fullmatch(r"/api/v1/namespaces/([a-z0-9-]{1,63})/secrets/(os-sandbox-[a-f0-9-]{49})", path)
+            if match is None:
+                raise launch.LaunchError("ConfidentialBootstrapReferenceRejected")
+            return self.command(["get", "secret", match[2], "-n", match[1], "-o", "go-template",
+                                 "--template="+bootstrap_binding.SECRET_IDENTITY_TEMPLATE])
         return self.command(["get", "--raw", path])
 
     def username(self):
@@ -175,6 +181,23 @@ def execute(args, client):
                 "podSHA256": launch.pod_digest(created)}
     state = observed()
     pod, namespace, runtime = state
+    if args.operation == "bind-bootstrap-policy":
+        if (not isinstance(storage, dict) or "bootstrapBinding" not in storage
+                or not args.initdata_annotation or not args.output
+                or args.pod_uid != pod["metadata"]["uid"] or args.pod_sha256 != launch.pod_digest(pod)):
+            raise launch.LaunchError("ConfidentialLaunchReservationRequired")
+        request = launch.reservation_request(*state, args.boundary_sha256,
+            storage=storage, read=read, authority=config)
+        if "bootstrapReference" not in request:
+            raise launch.LaunchError("ConfidentialBootstrapReferenceRejected")
+        encoded = Path(args.initdata_annotation).read_text().strip()
+        result = bootstrap_binding.bind_initdata(encoded, request["bootstrapReference"])
+        namespace_checked()
+        fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            stream.write(result["annotation"]+"\n")
+        return {"reason":"ConfidentialBootstrapPolicyBound", "initdataSHA256":result["sha256"],
+                "bootstrapSHA256":result["bootstrapSHA256"], "request":request}
     if args.operation == "policy-input":
         if (not isinstance(storage, dict) or storage.get("schemaVersion") != 3
                 or not args.output or args.pod_uid != pod["metadata"]["uid"]
@@ -290,7 +313,7 @@ def main(argv=None):
         result = execute(args, OcClient(args.context))
         print(json.dumps(result, sort_keys=True))
         return 0
-    except (launch.LaunchError, authority.AuthorityError, storage_contract.StorageContractError) as exc:
+    except (launch.LaunchError, authority.AuthorityError, storage_contract.StorageContractError, bootstrap_binding.BootstrapError) as exc:
         print(str(exc), file=sys.stderr)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired, yaml.YAMLError):
         print("ConfidentialLaunchInputOrApiRejected", file=sys.stderr)

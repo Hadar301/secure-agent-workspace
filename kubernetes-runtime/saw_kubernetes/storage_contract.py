@@ -8,7 +8,7 @@ import re
 import shlex
 import uuid
 
-from . import attestation, guest_initialize, storage_approval
+from . import attestation, guest_initialize, storage_approval, bootstrap_binding
 
 ROLES = ('initializer', 'workload')
 FIELDS = {'schemaVersion', 'identity', 'namespace', 'runtimeClass', 'attestation',
@@ -356,10 +356,14 @@ def validate(value):
     """Validate enrolled authority and helper shape, with no API or key reads."""
     try:
         from . import launch_authority
-        if (not isinstance(value, dict) or set(value) != FIELDS
+        if (not isinstance(value, dict) or set(value) not in (FIELDS, FIELDS | {'bootstrapBinding'})
                 or type(value['schemaVersion']) is not int or value['schemaVersion'] != 3
                 or len(attestation.canonical(value).encode()) > 1024 * 1024):
             raise ValueError()
+        if 'bootstrapBinding' in value:
+            bootstrap_binding.configuration(value['bootstrapBinding'])
+            if value['bootstrapBinding']['gatewayServiceAccount'] == value['storage']['workspaceBinding']['serviceAccount']:
+                raise ValueError()
         identity = value['identity']
         if set(identity) != {'owner', 'subject', 'registration', 'installation', 'workspace', 'sandbox'}:
             raise ValueError()
@@ -424,6 +428,8 @@ def validate(value):
         if workload['image'] != value['pods']['workload']['spec']['containers'][-1]['image']:
             raise ValueError()
         return copy.deepcopy(value)
+    except bootstrap_binding.BootstrapError as error:
+        raise StorageContractError(str(error)) from None
     except Exception:
         raise StorageContractError('ConfidentialStorageBoundaryRejected') from None
 
@@ -438,6 +444,11 @@ def verify(pod, value, read):
             raise ValueError()
         expected = config['pods'][role]
         actual_spec, expected_spec = copy.deepcopy((pod['spec'], expected['spec']))
+        if role == 'workload' and 'bootstrapBinding' in config:
+            bootstrap_binding.secret_name(pod)
+            current, = [v for v in actual_spec['volumes'] if v['name']==bootstrap_binding.VOLUME]
+            prototype, = [v for v in expected_spec['volumes'] if v['name']==bootstrap_binding.VOLUME]
+            current['secret']['secretName'] = prototype['secret']['secretName']
         for spec in (actual_spec, expected_spec):
             spec['schedulingGates'] = [g for g in spec.get('schedulingGates', []) if g.get('name') != 'openshell.ai/bootstrap']
         if not _equal(actual_spec, expected_spec):
@@ -468,7 +479,14 @@ def verify(pod, value, read):
             raise StorageContractError('ConfidentialStorageBoundaryChanged')
         storage_admission.verify(config, read)
         result = storage_approval.verify(pod, snapshot(config, role), read)
-        return {'storageSHA256': result, 'storageBoundarySHA256': attestation.digest(config)}
+        fields = {'storageSHA256': result, 'storageBoundarySHA256': attestation.digest(config)}
+        if 'bootstrapBinding' in config:
+            bootstrap_binding.verify_guard(config,read)
+            if role == 'workload':
+                fields['bootstrapReference'] = bootstrap_binding.capture(pod,config,read)
+        return fields
+    except bootstrap_binding.BootstrapError as error:
+        raise StorageContractError(str(error)) from None
     except (StorageContractError, storage_approval.StorageError):
         raise
     except storage_admission.AdmissionError as error:

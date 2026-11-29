@@ -68,7 +68,7 @@ def main():
                     return result
                 config = storage_contract.validate(json.loads(
                     Path(args.storage_boundary).read_text(), object_pairs_hook=unique))
-                result = storage_admission.resources(config)
+                result = storage_admission.all_resources(config)
                 encoded = yaml.safe_dump_all(result, sort_keys=False)
                 fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(fd, "w") as stream:

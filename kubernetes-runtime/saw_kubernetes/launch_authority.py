@@ -13,6 +13,7 @@ from . import attestation, launch_approval
 ROLES = {"initializer", "supervisor", "workload"}
 FIELDS = {"role", "podName", "slot", "registration", "boundarySHA256", "podSHA256",
           "initdata", "initdataSHA256", "requestSHA256", "reviewSHA256"}
+BOOTSTRAP_FIELDS = {"bootstrapSecretName", "bootstrapSecretUID", "bootstrapSHA256"}
 MAX_BYTES = 768 * 1024
 
 
@@ -127,7 +128,7 @@ def _entries(obj, config, boundary_sha256):
         if key in headers:
             continue
         prefix, uid, field = key.split(".")
-        if prefix != "pod" or field not in FIELDS:
+        if prefix != "pod" or field not in FIELDS | BOOTSTRAP_FIELDS:
             raise ValueError()
         _uid(uid)
         entries.setdefault(uid, {})[field] = value
@@ -135,10 +136,15 @@ def _entries(obj, config, boundary_sha256):
         raise ValueError()
     roles = set()
     for value in entries.values():
-        if (set(value) != FIELDS or value["role"] not in ROLES or value["role"] in roles
+        if (set(value) not in (FIELDS, FIELDS | BOOTSTRAP_FIELDS) or value["role"] not in ROLES or value["role"] in roles
                 or value["slot"] != config["slot"] or value["registration"] != config["registration"]
                 or value["boundarySHA256"] != boundary_sha256):
             raise ValueError()
+        if set(value) & BOOTSTRAP_FIELDS:
+            if value["role"] != "workload" or not re.fullmatch(
+                    r"os-sandbox-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-[a-f0-9]{12}", value["bootstrapSecretName"]):
+                raise ValueError()
+            _uid(value["bootstrapSecretUID"]); _sha(value["bootstrapSHA256"])
         roles.add(value["role"])
         _name(value["podName"])
         for key in ("podSHA256", "initdataSHA256", "requestSHA256", "reviewSHA256"):
@@ -158,7 +164,8 @@ def entry_from_request(config, boundary_sha256, request, encoded, role, review_s
         config = configuration(config)
         required = {"schemaVersion", "boundarySHA256", "namespace", "pod", "runtimeClass", "initdataSHA256", "instance"}
         if (not isinstance(request, dict) or set(request) not in (
-                    required, required | {"storageSHA256"}, required | {"storageSHA256", "storageBoundarySHA256"})
+                    required, required | {"storageSHA256"}, required | {"storageSHA256", "storageBoundarySHA256"},
+                    required | {"storageSHA256", "storageBoundarySHA256", "bootstrapReference"})
                 or type(request["schemaVersion"]) is not int or request["schemaVersion"] != 1
                 or not isinstance(request["pod"], dict) or set(request["pod"]) != {"name", "uid", "sha256"}
                 or not isinstance(request["runtimeClass"], dict) or set(request["runtimeClass"]) != {"name", "uid", "sha256"}):
@@ -177,7 +184,17 @@ def entry_from_request(config, boundary_sha256, request, encoded, role, review_s
                 or request["initdataSHA256"] != launch_approval.initdata_sha256(encoded)):
             raise ValueError()
         _uid(request["pod"]["uid"])
-        return {"role": role, "podName": _name(request["pod"]["name"]), "slot": config["slot"],
+        extra = {}
+        if "bootstrapReference" in request:
+            from . import bootstrap_binding
+            ref = bootstrap_binding.reference(request["bootstrapReference"])
+            if (role != "workload" or ref["podUID"] != request["pod"]["uid"]
+                    or ref["podName"] != request["pod"]["name"] or ref["sandboxName"] != config["slot"]
+                    or {"name":ref["namespace"],"uid":ref["namespaceUID"]} != config["namespace"]):
+                raise ValueError()
+            extra = {"bootstrapSecretName":ref["secretName"], "bootstrapSecretUID":ref["secretUID"],
+                     "bootstrapSHA256":attestation.digest(ref)}
+        return {**extra, "role": role, "podName": _name(request["pod"]["name"]), "slot": config["slot"],
                 "registration": config["registration"], "boundarySHA256": boundary_sha256,
                 "podSHA256": _sha(request["pod"]["sha256"]), "initdata": encoded,
                 "initdataSHA256": _sha(request["initdataSHA256"]),
