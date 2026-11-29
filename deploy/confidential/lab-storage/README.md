@@ -317,3 +317,32 @@ cannot overwrite another registration or a later operation. Publish failures use
 `nodePublishVolumeFailed` with finite reasons such as `GuestPublishTimeout`,
 `GuestPublishPermissionDenied` and `GuestMountFailed`. Backend text stays excluded.
 These status checks do not prove a successful non-root write or persistence.
+
+## Explicit primary and supplemental groups
+
+Each role declares `runAsGroup` equal to its numeric UID. The Pod requires
+`supplementalGroupsPolicy: Strict`; the selected worker must report support.
+The application uses only its declared primary group and Pod fsGroup. It does
+not receive image-derived membership in group 0.
+
+The pinned generator still retains image group 0 in its generated group list.
+The lab compiler accepts only this known artifact or the exact declared list,
+then removes the undeclared group. It rejects unknown groups and mismatched
+primary IDs. The measured policy compares the resulting numeric groups exactly.
+The complete application OCI request joins the helper request fixtures. Tests
+reject group 0, another primary group and undeclared supplemental groups.
+
+## Application evidence without log access
+
+The measured test command first runs the helper's read-only
+`--verify-work-mount` mode. It requires a whole ext4 read-write `/work` mount
+whose kernel device number matches the single Azure data-controller disk at
+LUN 0. Boot disks, overlays, subdirectories, read-only mounts and extra data
+disks fail. The verifier reads sysfs and mountinfo; it opens no block device.
+
+The command then writes and reads a fixed public marker. Exit 0 means all
+three checks passed. Exit 40 means mount verification failed, 41 means the
+write failed, and 42 means the read check failed. The observer must also see
+CSI publish completion. It does not depend on stdout, and the guest policy
+continues to deny log streaming. This first-write test does not qualify
+persistence across a replacement VM.

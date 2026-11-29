@@ -188,14 +188,68 @@ func run() error {
 	return errors.New("LabAzureDiskDiscoveryTimeout")
 }
 
-func main() {
-	if len(os.Args) != 1 {
-		fmt.Fprintln(os.Stderr, "LabAzureDiskArgumentsRejected")
-		os.Exit(1)
+// verifyWorkMount reads kernel metadata only. It never opens a block device.
+// The single-volume lab requires data LUN 0 and an ext4 whole-volume mount.
+func verifyWorkMount(sys, mountInfo string) error {
+	links, err := scan(sys, "/dev", func(string) bool { return true })
+	if err != nil || len(links) != 1 || links[0].lun != 0 {
+		return errors.New("LabGuestWorkMountRejected")
 	}
-	if err := run(); err != nil {
+	raw, err := os.ReadFile(filepath.Join(sys, "class/block", links[0].name, "dev"))
+	if err != nil {
+		return errors.New("LabGuestWorkMountRejected")
+	}
+	device := strings.TrimSpace(string(raw))
+	if !regexp.MustCompile(`^[0-9]{1,5}:[0-9]{1,10}$`).MatchString(device) {
+		return errors.New("LabGuestWorkMountRejected")
+	}
+	raw, err = os.ReadFile(mountInfo)
+	if err != nil || len(raw) > 1024*1024 {
+		return errors.New("LabGuestWorkMountRejected")
+	}
+	matches := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		halves := strings.SplitN(line, " - ", 2)
+		if len(halves) != 2 {
+			continue
+		}
+		fields := strings.Fields(halves[0])
+		fs := strings.Fields(halves[1])
+		if len(fields) < 6 || fields[4] != "/work" {
+			continue
+		}
+		if fields[2] != device || fields[3] != "/" || len(fs) < 1 || fs[0] != "ext4" {
+			return errors.New("LabGuestWorkMountRejected")
+		}
+		rw := false
+		for _, option := range strings.Split(fields[5], ",") {
+			if option == "rw" {
+				rw = true
+			}
+		}
+		if !rw {
+			return errors.New("LabGuestWorkMountRejected")
+		}
+		matches++
+	}
+	if matches != 1 {
+		return errors.New("LabGuestWorkMountRejected")
+	}
+	return nil
+}
+
+func main() {
+	var err error
+	if len(os.Args) == 2 && os.Args[1] == "--verify-work-mount" {
+		err = verifyWorkMount("/sys", "/proc/self/mountinfo")
+	} else if len(os.Args) == 1 {
+		err = run()
+	} else {
+		err = errors.New("LabAzureDiskArgumentsRejected")
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Fprintln(os.Stdout, "LabAzureDiskLinksReady")
+	fmt.Fprintln(os.Stdout, "LabAzureDiskCheckPassed")
 }

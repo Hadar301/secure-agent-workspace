@@ -390,7 +390,7 @@ def normalized_helpers():
     return json.loads((ROOT / "tests/fixtures/confidential/peerpod-lab-normalized-requests.json").read_text())
 
 
-@pytest.mark.parametrize("name", ["azure-disk-helper", "volume-wrapper"])
+@pytest.mark.parametrize("name", ["azure-disk-helper", "volume-wrapper", "mount-check"])
 def test_complete_crio_helper_request_passes_vendor_checks(tmp_path, site, generated, normalized_helpers, name):
     # Captured OCI shapes use only portable public test identities. They pass
     # the entire pinned vendor validator, not just the added lab predicates.
@@ -447,3 +447,40 @@ def test_compiler_rejects_changed_generated_storage(site, generated):
     data["containers"][1]["storages"][0]["source"] = "/foreign"
     with pytest.raises(M.ContractError, match="^LabGuestPolicyRejected$"):
         compiled(site, (prefix, data))
+
+
+@pytest.mark.parametrize("field,value", [("GID", 0), ("AdditionalGids", [0, 65534]), ("AdditionalGids", [65534, 1000])])
+def test_complete_application_rejects_undeclared_groups(tmp_path, site, generated, normalized_helpers, field, value):
+    request = normalized_helpers["mount-check"]
+    request["OCI"]["Process"]["User"][field] = value
+    assert opa_query(tmp_path, site, generated, request,
+                     "data.agent_policy.saw_containerd_CreateContainerRequest") is False
+
+
+def test_primary_groups_are_explicit_and_image_groups_are_excluded(site):
+    pod = M.build(site)
+    assert pod["spec"]["securityContext"]["supplementalGroupsPolicy"] == "Strict"
+    assert [c["securityContext"]["runAsGroup"] for c in pod["spec"]["containers"]] == [0, 0, 65534]
+    generated = M.generator_input(pod, site)
+    assert "supplementalGroupsPolicy" not in generated["spec"]["securityContext"]
+
+
+def test_compiler_rejects_unknown_generated_group(site, generated):
+    prefix, data = generated
+    app = next(c for c in data["containers"] if c["OCI"]["Annotations"].get("io.kubernetes.cri.container-name") == "mount-check")
+    app["OCI"]["Process"]["User"]["AdditionalGids"].append(1000)
+    with pytest.raises(M.ContractError, match="^LabGuestPolicyRejected$"):
+        compiled(site, (prefix, data))
+
+
+@pytest.mark.parametrize("change", ["command", "uid", "gid", "capability", "readonly"])
+def test_complete_application_rejects_changed_authority(tmp_path, site, generated, normalized_helpers, change):
+    request = normalized_helpers["mount-check"]
+    process = request["OCI"]["Process"]
+    if change == "command": process["Args"] = ["/bin/sh"]
+    elif change == "uid": process["User"]["UID"] = 0
+    elif change == "gid": process["User"]["GID"] = 0
+    elif change == "capability": process["Capabilities"]["Ambient"] = ["CAP_SYS_ADMIN"]
+    else: request["OCI"]["Root"]["Readonly"] = False
+    assert opa_query(tmp_path, site, generated, request,
+                     "data.agent_policy.saw_containerd_CreateContainerRequest") is False

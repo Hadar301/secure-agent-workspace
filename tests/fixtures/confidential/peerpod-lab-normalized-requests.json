@@ -919,5 +919,339 @@
       }
     ],
     "string_user": null
+  },
+  "mount-check": {
+    "OCI": {
+      "Annotations": {
+        "io.katacontainers.pkg.oci.bundle_path": "/run/containers/storage/overlay-containers/8888888888888888888888888888888888888888888888888888888888888888/userdata",
+        "io.katacontainers.pkg.oci.container_type": "pod_container",
+        "io.kubernetes.cri.container-name": "mount-check",
+        "io.kubernetes.cri.container-type": "container",
+        "io.kubernetes.cri.image-name": "registry.example.test/lab/helper@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "io.kubernetes.cri.sandbox-id": "3333333333333333333333333333333333333333333333333333333333333333",
+        "io.kubernetes.cri.sandbox-name": "storage-mount-lab",
+        "io.kubernetes.cri.sandbox-namespace": "saw-ppvc-probe-0123456789abcdef"
+      },
+      "Hooks": null,
+      "Hostname": "storage-mount-lab",
+      "Linux": {
+        "CgroupsPath": "kubepods-besteffort-pod01234567_89ab_4cde_8fab_0123456789ab.slice:crio:8888888888888888888888888888888888888888888888888888888888888888",
+        "Devices": [],
+        "GIDMappings": [],
+        "IntelRdt": null,
+        "MaskedPaths": [
+          "/proc/acpi",
+          "/proc/asound",
+          "/proc/interrupts",
+          "/proc/kcore",
+          "/proc/keys",
+          "/proc/latency_stats",
+          "/proc/sched_debug",
+          "/proc/scsi",
+          "/proc/timer_list",
+          "/proc/timer_stats",
+          "/sys/devices/virtual/powercap",
+          "/sys/firmware",
+          "/sys/fs/selinux"
+        ],
+        "MountLabel": "",
+        "Namespaces": [
+          {
+            "Path": "",
+            "Type": "ipc"
+          },
+          {
+            "Path": "",
+            "Type": "uts"
+          },
+          {
+            "Path": "",
+            "Type": "mount"
+          },
+          {
+            "Path": "/run/netns/podns",
+            "Type": "network"
+          }
+        ],
+        "ReadonlyPaths": [
+          "/proc/bus",
+          "/proc/fs",
+          "/proc/irq",
+          "/proc/sys",
+          "/proc/sysrq-trigger"
+        ],
+        "Resources": {
+          "BlockIO": null,
+          "CPU": {
+            "Cpus": "",
+            "Mems": "",
+            "Period": 100000,
+            "Quota": 0,
+            "RealtimePeriod": 0,
+            "RealtimeRuntime": 0,
+            "Shares": 2
+          },
+          "Devices": [],
+          "HugepageLimits": [
+            {
+              "Limit": 0,
+              "Pagesize": "2MB"
+            },
+            {
+              "Limit": 0,
+              "Pagesize": "1GB"
+            }
+          ],
+          "Memory": null,
+          "Network": null,
+          "Pids": null
+        },
+        "RootfsPropagation": "rslave",
+        "Seccomp": null,
+        "Sysctl": {},
+        "UIDMappings": []
+      },
+      "Mounts": [
+        {
+          "destination": "/proc",
+          "options": [
+            "nosuid",
+            "noexec",
+            "nodev"
+          ],
+          "source": "proc",
+          "type_": "proc"
+        },
+        {
+          "destination": "/dev",
+          "options": [
+            "nosuid",
+            "strictatime",
+            "mode=755",
+            "size=65536k"
+          ],
+          "source": "tmpfs",
+          "type_": "tmpfs"
+        },
+        {
+          "destination": "/dev/pts",
+          "options": [
+            "nosuid",
+            "noexec",
+            "newinstance",
+            "ptmxmode=0666",
+            "mode=0620",
+            "gid=5"
+          ],
+          "source": "devpts",
+          "type_": "devpts"
+        },
+        {
+          "destination": "/dev/mqueue",
+          "options": [
+            "nosuid",
+            "noexec",
+            "nodev"
+          ],
+          "source": "mqueue",
+          "type_": "mqueue"
+        },
+        {
+          "destination": "/sys",
+          "options": [
+            "nosuid",
+            "noexec",
+            "nodev",
+            "ro"
+          ],
+          "source": "sysfs",
+          "type_": "sysfs"
+        },
+        {
+          "destination": "/sys/fs/cgroup",
+          "options": [
+            "nosuid",
+            "noexec",
+            "nodev",
+            "relatime",
+            "ro"
+          ],
+          "source": "cgroup",
+          "type_": "cgroup"
+        },
+        {
+          "destination": "/dev/shm",
+          "options": [
+            "rbind"
+          ],
+          "source": "/run/kata-containers/sandbox/shm",
+          "type_": "bind"
+        },
+        {
+          "destination": "/etc/resolv.conf",
+          "options": [
+            "ro",
+            "bind",
+            "nodev",
+            "nosuid",
+            "noexec"
+          ],
+          "source": "/run/kata-containers/shared/containers/8888888888888888888888888888888888888888888888888888888888888888-11b18fdbbf2ef866-resolv.conf",
+          "type_": "bind"
+        },
+        {
+          "destination": "/etc/hostname",
+          "options": [
+            "ro",
+            "bind"
+          ],
+          "source": "/run/kata-containers/shared/containers/8888888888888888888888888888888888888888888888888888888888888888-7a6abc80a25a8887-hostname",
+          "type_": "bind"
+        },
+        {
+          "destination": "/run/.containerenv",
+          "options": [
+            "ro",
+            "bind"
+          ],
+          "source": "/run/kata-containers/shared/containers/8888888888888888888888888888888888888888888888888888888888888888-feb1f41857df2dd6-.containerenv",
+          "type_": "bind"
+        },
+        {
+          "destination": "/work",
+          "options": [
+            "rbind",
+            "rslave",
+            "rw",
+            "bind"
+          ],
+          "source": "/var/lib/kubelet/pods/01234567-89ab-4cde-8fab-0123456789ab/volumes/kubernetes.io~csi/pvc-public-work/mount",
+          "type_": "bind"
+        },
+        {
+          "destination": "/etc/hosts",
+          "options": [
+            "rbind",
+            "rprivate",
+            "rw",
+            "bind"
+          ],
+          "source": "/run/kata-containers/shared/containers/8888888888888888888888888888888888888888888888888888888888888888-9b7a93ff501ba36d-hosts",
+          "type_": "bind"
+        },
+        {
+          "destination": "/dev/termination-log",
+          "options": [
+            "rbind",
+            "rprivate",
+            "rw",
+            "bind"
+          ],
+          "source": "/run/kata-containers/shared/containers/8888888888888888888888888888888888888888888888888888888888888888-f920a675582b2d2b-termination-log",
+          "type_": "bind"
+        }
+      ],
+      "Process": {
+        "ApparmorProfile": "",
+        "Args": [
+          "/bin/sh",
+          "-ec",
+          "set -eu; /usr/local/bin/saw-azure-disk-links --verify-work-mount || exit 40; printf saw-storage-lab > /work/saw-storage-check || exit 41; test \"$(cat /work/saw-storage-check)\" = saw-storage-lab || exit 42; exit 0"
+        ],
+        "Capabilities": {
+          "Ambient": [],
+          "Bounding": [],
+          "Effective": [],
+          "Inheritable": [],
+          "Permitted": []
+        },
+        "ConsoleSize": null,
+        "Cwd": "/",
+        "Env": [
+          "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "TERM=xterm",
+          "HOSTNAME=storage-mount-lab",
+          "NSS_SDB_USE_CACHE=no",
+          "KUBERNETES_SERVICE_HOST=172.30.0.1",
+          "KUBERNETES_SERVICE_PORT=443",
+          "KUBERNETES_SERVICE_PORT_HTTPS=443",
+          "KUBERNETES_PORT=tcp://172.30.0.1:443",
+          "KUBERNETES_PORT_443_TCP=tcp://172.30.0.1:443",
+          "KUBERNETES_PORT_443_TCP_PROTO=tcp",
+          "KUBERNETES_PORT_443_TCP_PORT=443",
+          "KUBERNETES_PORT_443_TCP_ADDR=172.30.0.1",
+          "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          "container=oci",
+          "GODEBUG=x509ignoreCN=0,madvdontneed=1",
+          "ART_BUILD_ENGINE=konflux",
+          "ART_BUILD_DEPS_METHOD=cachi2",
+          "ART_BUILD_NETWORK=hermetic",
+          "ART_BUILD_DEPS_MODE=default",
+          "__doozer=merge",
+          "BUILD_RELEASE=202611031655.p2.g51bdc52.assembly.stream.el9",
+          "BUILD_VERSION=v4.22.0",
+          "OS_GIT_MAJOR=4",
+          "OS_GIT_MINOR=22",
+          "OS_GIT_PATCH=0",
+          "OS_GIT_TREE_STATE=clean",
+          "OS_GIT_VERSION=4.22.0-202611031655.p2.g51bdc52.assembly.stream.el9-51bdc52",
+          "SOURCE_GIT_TREE_STATE=clean",
+          "__doozer_group=openshift-4.22",
+          "__doozer_key=ose-azure-disk-csi-driver",
+          "__doozer_uuid_tag=ose-azure-disk-csi-driver-rhel9-v4.22.0-20261103.173239",
+          "__doozer_version=v4.22.0",
+          "OS_GIT_COMMIT=51bdc52",
+          "SOURCE_DATE_EPOCH=1792103751",
+          "SOURCE_GIT_COMMIT=51bdc527ae1b9723965fe5e911a3834ede228da0",
+          "SOURCE_GIT_TAG=v0.9.0-3940-g51bdc527",
+          "SOURCE_GIT_URL=https://github.com/openshift/azure-disk-csi-driver",
+          "OPENSHIFT_BUILD_NAME=lab-helper-1",
+          "OPENSHIFT_BUILD_NAMESPACE=lab-build"
+        ],
+        "NoNewPrivileges": true,
+        "OOMScoreAdj": 1000,
+        "Rlimits": [],
+        "SelinuxLabel": "",
+        "Terminal": false,
+        "User": {
+          "AdditionalGids": [
+            65534
+          ],
+          "GID": 65534,
+          "UID": 65534,
+          "Username": ""
+        }
+      },
+      "Root": {
+        "Path": "/run/kata-containers/8888888888888888888888888888888888888888888888888888888888888888/rootfs",
+        "Readonly": true
+      },
+      "Solaris": null,
+      "Version": "1.3.0",
+      "Windows": null
+    },
+    "container_id": "8888888888888888888888888888888888888888888888888888888888888888",
+    "devices": [],
+    "exec_id": "8888888888888888888888888888888888888888888888888888888888888888",
+    "sandbox_pidns": false,
+    "shared_mounts": [],
+    "stderr_port": 0,
+    "stdin_port": 0,
+    "stdout_port": 0,
+    "storages": [
+      {
+        "driver": "image_guest_pull",
+        "driver_options": [
+          "image_guest_pull={\"metadata\":{\"io.katacontainers.pkg.oci.bundle_path\":\"/run/containers/storage/overlay-containers/8888888888888888888888888888888888888888888888888888888888888888/userdata\",\"io.katacontainers.pkg.oci.container_type\":\"pod_container\",\"io.kubernetes.cri.container-name\":\"mount-check\",\"io.kubernetes.cri.container-type\":\"container\",\"io.kubernetes.cri.image-name\":\"registry.example.test/lab/helper@sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"io.kubernetes.cri.sandbox-id\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"io.kubernetes.cri.sandbox-name\":\"storage-mount-lab\",\"io.kubernetes.cri.sandbox-namespace\":\"saw-ppvc-probe-0123456789abcdef\"}}"
+        ],
+        "fs_group": null,
+        "fstype": "overlay",
+        "mount_point": "/run/kata-containers/8888888888888888888888888888888888888888888888888888888888888888/rootfs",
+        "options": [],
+        "shared": false,
+        "source": "registry.example.test/lab/helper@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ],
+    "string_user": null
   }
 }

@@ -17,7 +17,7 @@ class ContractError(ValueError):
 
 
 DRIVER_COMMAND = "mount -t devtmpfs none /dev && /usr/local/bin/saw-azure-disk-links && exec /usr/bin/azurediskplugin --drivername={driver} --endpoint=unix:///csi/backend.sock --nodeid=$KUBE_NODE_NAME --allow-empty-cloud-config=true --cloud-config-secret-name= --cloud-config-secret-namespace= --remove-not-ready-taint=false --never-stop-taint-removal=false --enable-migration-monitor=false --v=2"
-TEST_COMMAND = "set -eu; printf saw-storage-lab > /work/saw-storage-check; test \"$(cat /work/saw-storage-check)\" = saw-storage-lab; printf 'StorageWritePassed\\n'; sleep 120"
+TEST_COMMAND = 'set -eu; /usr/local/bin/saw-azure-disk-links --verify-work-mount || exit 40; printf saw-storage-lab > /work/saw-storage-check || exit 41; test "$(cat /work/saw-storage-check)" = saw-storage-lab || exit 42; exit 0'
 FIELDS = {"registration", "nodeName", "runtimeClass", "image", "claimName", "podUID", "pvName", "apiAudience", "apiHost", "apiPort", "applicationUID"}
 
 
@@ -48,7 +48,7 @@ def build(site):
         token_path = "/var/run/secrets/kubernetes.io/serviceaccount"
         target = "/var/lib/kubelet/pods/" + site["podUID"] + "/volumes/kubernetes.io~csi/" + site["pvName"] + "/mount"
         def security(uid, privileged=False):
-            return {"runAsUser": uid, "runAsNonRoot": uid != 0,
+            return {"runAsUser": uid, "runAsGroup": uid, "runAsNonRoot": uid != 0,
                     "privileged": privileged, "allowPrivilegeEscalation": privileged,
                     "readOnlyRootFilesystem": True,
                     "seccompProfile": {"type": "Unconfined" if privileged else "RuntimeDefault"},
@@ -81,7 +81,7 @@ def build(site):
             "serviceAccountName": "storage-guest", "automountServiceAccountToken": False,
             "enableServiceLinks": False, "restartPolicy": "Never", "activeDeadlineSeconds": 300,
             "terminationGracePeriodSeconds": 20, "schedulingGates": [{"name": "saw.redhat.com/storage-lab-review"}],
-            "securityContext": {"fsGroup": site["applicationUID"]},
+            "securityContext": {"fsGroup": site["applicationUID"], "supplementalGroupsPolicy": "Strict"},
             "containers": [disk, wrapper, app], "volumes": [
                 {"name": "guest-kubelet", "hostPath": {"path": "/var/lib/kubelet", "type": "Directory"}},
                 {"name": "socket", "emptyDir": {}}, {"name": "tmp", "emptyDir": {}},
@@ -192,6 +192,10 @@ def generator_input(pod, site, *, admission_context=None):
         if any("seccompProfile" not in c["securityContext"] for c in result["spec"]["containers"]):
             raise ContractError("LabGuestContractRejected")
         del result["spec"]["securityContext"]["seccompProfile"]
+    # The runtime enforces Strict. Pin the resulting numeric groups below;
+    # the vendor parser does not model this API-only control.
+    if result["spec"]["securityContext"].pop("supplementalGroupsPolicy") != "Strict":
+        raise ContractError("LabGuestContractRejected")
     for container in result["spec"]["containers"]:
         # Kubernetes validates this flag; the guest policy pins the numeric UID.
         del container["securityContext"]["runAsNonRoot"]
@@ -344,6 +348,21 @@ def compile_policy(pod, site, generated, runtime_profile, *, admission_context=N
             process = o["Process"]
             privileged = declared["securityContext"]["privileged"]
             uid = declared["securityContext"]["runAsUser"]
+            # The generator retains image group 0 after a numeric user override.
+            # Accept only that known artifact, then tighten it to the explicit
+            # primary group and Pod fsGroup. Never add an undeclared group.
+            user = process["User"]
+            declared_groups = sorted({uid, pod["spec"]["securityContext"]["fsGroup"]})
+            if (declared["securityContext"]["runAsGroup"] != uid
+                    or pod["spec"]["securityContext"]["supplementalGroupsPolicy"] != "Strict"
+                    or set(user) != {"UID", "GID", "AdditionalGids", "Username"}
+                    or type(user["UID"]) is not int or type(user["GID"]) is not int
+                    or not isinstance(user["AdditionalGids"], list)
+                    or any(type(group) is not int for group in user["AdditionalGids"])
+                    or user["GID"] != uid or user["Username"] != ""
+                    or user["AdditionalGids"] not in [declared_groups, sorted(set(declared_groups + [0]))]):
+                raise ValueError()
+            user["AdditionalGids"] = declared_groups
             caps = {key: (["$(privileged_caps)"] if privileged and key in {"Bounding", "Effective", "Permitted"} else []) for key in ["Ambient", "Bounding", "Effective", "Inheritable", "Permitted"]}
             if (process["User"]["UID"] != uid or process["NoNewPrivileges"] != (not privileged)
                     or process["Args"] != declared["command"] + declared.get("args", [])

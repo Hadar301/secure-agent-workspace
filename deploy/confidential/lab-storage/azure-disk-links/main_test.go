@@ -173,3 +173,36 @@ func TestHighHostLayoutIsNotGuessed(t *testing.T) {
 		t.Fatal("unqualified vendor scan layout accepted")
 	}
 }
+
+func TestApplicationMountMustUseTheApprovedDataDisk(t *testing.T) {
+	for _, mode := range []string{"valid", "boot-disk", "overlay", "subdirectory", "readonly", "wrong-path", "duplicate", "extra-data-disk"} {
+		t.Run(mode, func(t *testing.T) {
+			sys, dev := fixture(t)
+			path := add(t, sys, dev, dataController, "1:0:0:0", "sdb")
+			write(t, filepath.Join(path, "block/sdb/dev"), "8:16\n")
+			line := "21 1 8:16 / /work rw,relatime - ext4 /dev/sdb rw\n"
+			switch mode {
+			case "boot-disk":
+				line = strings.Replace(line, "8:16", "8:0", 1)
+			case "overlay":
+				line = strings.Replace(line, "ext4", "overlay", 1)
+			case "subdirectory":
+				line = strings.Replace(line, " / /work ", " /foreign /work ", 1)
+			case "readonly":
+				line = strings.Replace(line, "rw,relatime", "ro,relatime", 1)
+			case "wrong-path":
+				line = strings.Replace(line, "/work", "/other", 1)
+			case "duplicate":
+				line += line
+			case "extra-data-disk":
+				add(t, sys, dev, dataController, "1:0:0:1", "sdc")
+			}
+			file := filepath.Join(t.TempDir(), "mountinfo")
+			write(t, file, line)
+			err := verifyWorkMount(sys, file)
+			if (err == nil) != (mode == "valid") {
+				t.Fatal("wrong mount decision", mode, err)
+			}
+		})
+	}
+}
