@@ -29,6 +29,7 @@ def main(argv=None):
     parser.add_argument("--namespace", required=True)
     parser.add_argument("--pod", required=True)
     parser.add_argument("--boundary-sha256", required=True)
+    parser.add_argument("--storage-approval")
     parser.add_argument("--manifest")
     parser.add_argument("--approval")
     parser.add_argument("--approved-sha256")
@@ -40,6 +41,8 @@ def main(argv=None):
         for name in (args.namespace, args.pod):
             if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", name) or ".." in name:
                 raise launch.LaunchError("ConfidentialLaunchNameRejected")
+        storage = (json.loads(Path(args.storage_approval).read_text(), object_pairs_hook=unique)
+                   if args.storage_approval else None)
         base = ["oc", "--context=" + args.context, "--request-timeout=20s"]
         def command(arguments, value=None):
             proc = subprocess.run(base + arguments, input=value, capture_output=True,
@@ -69,7 +72,7 @@ def main(argv=None):
                 raise launch.LaunchError("ConfidentialLaunchRuntimeRejected")
             namespace = read("/api/v1/namespaces/" + args.namespace)
             runtime = read("/apis/node.k8s.io/v1/runtimeclasses/" + runtime_name)
-            manifest = launch.reservation_manifest(manifest, namespace, runtime, args.boundary_sha256)
+            manifest = launch.reservation_manifest(manifest, namespace, runtime, args.boundary_sha256, storage=storage, read=read)
             create = ["create", "-f", "-", "-o", "json"]
             preview = command(create + ["--dry-run=server"], json.dumps(manifest))
             # Admission must retain the gate and bounded deadline.
@@ -93,16 +96,16 @@ def main(argv=None):
             encoded = Path(args.initdata_annotation).read_text().strip()
             patch, expected = launch.stage_patch(
                 pod, namespace, runtime, args.boundary_sha256, encoded,
-                args.pod_uid, args.pod_sha256)
+                args.pod_uid, args.pod_sha256, storage=storage, read=read)
             preview = command(arguments + ["--dry-run=server"], json.dumps(patch))
-            if launch.capture(preview, namespace, runtime, args.boundary_sha256) != expected:
+            if launch.capture(preview, namespace, runtime, args.boundary_sha256, storage=storage, read=read) != expected:
                 raise launch.LaunchError("ConfidentialLaunchDryRunRejected")
             changed = command(arguments, json.dumps(patch))
-            result = launch.capture(changed, namespace, runtime, args.boundary_sha256)
+            result = launch.capture(changed, namespace, runtime, args.boundary_sha256, storage=storage, read=read)
             if result != expected:
                 raise launch.LaunchError("ConfidentialLaunchStageUnconfirmed")
         elif args.operation == "capture":
-            result = launch.capture(pod, namespace, runtime, args.boundary_sha256)
+            result = launch.capture(pod, namespace, runtime, args.boundary_sha256, storage=storage, read=read)
         else:
             if not args.approval or not args.approved_sha256:
                 raise launch.LaunchError("ConfidentialLaunchApprovalRequired")
@@ -110,7 +113,7 @@ def main(argv=None):
             def checked_patch():
                 current = observed()
                 return launch.release_patch(*current, args.boundary_sha256, approval,
-                                            args.approved_sha256, read)
+                                            args.approved_sha256, read, storage=storage)
             patch = checked_patch()
             preview = command(arguments + ["--dry-run=server"], json.dumps(patch))
             expected = [g for g in pod["spec"]["schedulingGates"] if g["name"] != launch.GATE]

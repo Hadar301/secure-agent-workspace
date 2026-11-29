@@ -1518,3 +1518,34 @@ own bootstrap gate and leaves that gate for the administrator command. A server
 dry-run accepted the rendered Pod policy. This check caught and corrected a
 mixed-type CEL map caused by passing the boolean review flag into the string
 placement table. Full actor/Pod admission tests remain part of live acceptance.
+
+### Storage checks at the manual launch gate
+
+Pass `--storage-approval <public-storage.json>` when reserving, staging,
+capturing or releasing a Pod that uses the privileged storage helpers. The
+launch command requires this input for known helper containers and privileged
+containers. It adds the checked storage digest to the administrator request.
+A changed digest requires a new receipt.
+
+The closed storage object has `schemaVersion: 1`, `role` (`initializer` or
+`workload`), `namespace`, `transport` and `volumes`. The namespace contains its
+exact `name` and `uid`. Transport contains `namespace`, `namespaceUID`, `driver`,
+`storageClass` and `storageClassUID`. The three ordered volume entries have
+roles `work`, `gate` and `audit`. Each contains exactly `role`, `claimName`,
+`claimUID`, `pvName`, `pvUID`, `recordName`, `recordUID` and the full Azure
+`volumeID`. Record identity and the full cloud disk identity remain separate.
+
+The command rechecks named public namespaces, storage class, all three Bound
+PVC/PV pairs and their protected storage records. It requires Retain semantics,
+the approved CSI driver, unique identities, exact cloud disk handles and no CSI
+Secret references. It rejects existing attachments for these disks and an
+incomplete attachment inventory. Other owners' disks remain outside that check.
+The pinned backend's omitted filesystem setting uses its ext4 default. Explicit
+conflicting filesystem settings fail. The guest helper still verifies the
+actual mounted filesystem.
+
+The workload requires its read-only gate and writable work/audit mounts. The
+initializer requires its three writable mounts. Both use the reviewed UID/GID
+65534 application identity and whole-volume paths. These checks read public
+metadata and do not grant transport access. The namespace grant, privileged Pod
+exception and expanded storage enrollment schema remain pending.
