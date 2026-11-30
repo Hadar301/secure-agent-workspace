@@ -192,7 +192,7 @@ def test_portal_workspaces_without_governance_keep_the_default(docs):
 def test_the_pipeline_task_runs_portal_py(docs):
     task = one(docs, "Task", "saw-workspace")
     step = next(s for s in task["spec"]["steps"] if s["name"] == "run")
-    assert step["command"] == ["python3", "/opt/saw/portal.py", "$(params.action)", "$(params.arg)",
+    assert step["command"] == ["python3", "/opt/saw-portal/portal.py", "$(params.action)", "$(params.arg)",
                                "$(params.timeout)"]
     assert [r["name"] for r in task["spec"]["results"]] == ["user"]
     env = {e["name"]: e.get("value") for e in step["env"]}
@@ -319,7 +319,7 @@ def test_invalid_provisioner_kbs_config_allowlist_fails_render(tmp_path, refs):
 def test_stale_requests_are_cleaned_up(docs):
     cron = one(docs, "CronJob", "saw-portal-cleanup")
     container = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
-    assert container["command"] == ["python3", "/opt/saw/portal.py", "cleanup"]
+    assert container["command"] == ["python3", "/opt/saw-portal/portal.py", "cleanup"]
     assert cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["serviceAccountName"] == "saw-portal-cleanup"
     role = [d for d in docs if d["kind"] == "Role" and d["metadata"]["name"] == "saw-portal-cleanup"][0]
     assert role["rules"] == [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["list", "delete"]}]
@@ -1002,3 +1002,18 @@ def test_large_portal_script_bundle_uses_server_apply(docs):
     # A client-side apply annotation cannot hold this serialized bundle.
     assert len(json.dumps(scripts).encode()) > 262144
     assert scripts["metadata"]["annotations"]["argocd.argoproj.io/sync-options"] == "ServerSideApply=true"
+
+
+
+def test_portal_script_mounts_preserve_canonical_runtime(docs):
+    generator = one(docs, "Deployment", "saw-workspaces-generator")["spec"]["template"]["spec"]["containers"][0]
+    task = next(step for step in one(docs, "Task", "saw-workspace")["spec"]["steps"] if step["name"] == "run")
+    cleanup = one(docs, "CronJob", "saw-portal-cleanup")["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+    for container in (generator, task, cleanup):
+        script_mount = next(m for m in container["volumeMounts"] if m["name"] == "scripts")
+        script_root = Path(script_mount["mountPath"])
+        assert script_root / "portal.py" == Path(container["command"][1])
+        assert script_mount["readOnly"] is True
+        assert not Path("/opt/saw/kubernetes-runtime").is_relative_to(script_root)
+        assert not Path("/opt/saw/sdk").is_relative_to(script_root)
+        assert _envs(container)["CATALOG_PATH"] == str(script_root / "profile-catalog.json")

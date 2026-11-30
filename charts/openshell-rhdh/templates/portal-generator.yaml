@@ -41,7 +41,7 @@ spec:
       containers:
         - name: generator
           image: {{ .Values.portal.image }}
-          command: ["python3", "/opt/saw/portal.py", "serve"]
+          command: ["python3", "/opt/saw-portal/portal.py", "serve"]
           ports:
             - name: http
               containerPort: {{ $port }}
@@ -60,7 +60,7 @@ spec:
               value: {{ . | toJson | quote }}
             {{- end }}
             - name: CATALOG_PATH
-              value: /opt/saw/profile-catalog.json
+              value: /opt/saw-portal/profile-catalog.json
             - name: GENERATOR_TOKEN_FILE
               value: /etc/saw-generator/token
             - name: CLUSTER_DOMAIN
@@ -102,7 +102,7 @@ spec:
           volumeMounts:
             {{- include "openshell-rhdh.containerSitesMount" . | nindent 12 }}
             - name: scripts
-              mountPath: /opt/saw
+              mountPath: /opt/saw-portal
               readOnly: true
             - name: token
               mountPath: /etc/saw-generator

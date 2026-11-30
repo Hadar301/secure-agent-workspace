@@ -58,7 +58,7 @@ spec:
     {{- toYaml (list $ca) | nindent 4 }}
     - name: run
       image: {{ .Values.portal.image }}
-      command: ["python3", "/opt/saw/portal.py", "$(params.action)", "$(params.arg)", "$(params.timeout)"]
+      command: ["python3", "/opt/saw-portal/portal.py", "$(params.action)", "$(params.arg)", "$(params.timeout)"]
       # Tekton's admission webhook adds computeResources: {} to every step;
       # declare it so a client-side diff matches without needing ServerSideDiff
       # enabled on the Argo CD controller (off by default on a fresh install).
@@ -69,7 +69,7 @@ spec:
         - {name: owner-directory, mountPath: /etc/saw-owner-directory, readOnly: true}
         {{- end }}
         - name: scripts
-          mountPath: /opt/saw
+          mountPath: /opt/saw-portal
           readOnly: true
         - name: saw-ca
           mountPath: /opt/saw-ca
@@ -94,7 +94,7 @@ spec:
         - name: SAW_DEPLOYMENT_MODES
           value: {{ include "openshell-rhdh.deploymentModes" . | quote }}
         - name: CATALOG_PATH
-          value: /opt/saw/profile-catalog.json
+          value: /opt/saw-portal/profile-catalog.json
         - name: RHDH_INTERNAL_URL
           value: {{ include "openshell-rhdh.url" . }}
         {{- if $sitesConfigured }}

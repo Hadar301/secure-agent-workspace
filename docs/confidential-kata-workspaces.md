@@ -2128,3 +2128,11 @@ The portal image must include the canonical runtime package. Deploy the portal
 script and matching runtime image together. Source tests do not qualify the
 RHDH live path. Keep that acceptance case open until its real request, attested
 supervisor, notebook and owner inference test pass.
+
+
+Portal scripts mount at `/opt/saw-portal`. The generator, pipeline Task and
+cleanup Job use that same read-only location. Mounting scripts over `/opt/saw`
+would hide the runtime package and SDK included in the confidential image.
+The credential-free native packaging test imports the rendered scripts and
+catalog with the rendered mount path. This is a packaging check, not a real
+workspace or attestation acceptance result.

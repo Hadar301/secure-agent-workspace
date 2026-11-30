@@ -58,15 +58,15 @@ spec:
           containers:
             - name: cleanup
               image: {{ .Values.portal.image }}
-              command: ["python3", "/opt/saw/portal.py", "cleanup"]
+              command: ["python3", "/opt/saw-portal/portal.py", "cleanup"]
               env:
                 - name: NAMESPACE
                   value: {{ .Values.portal.namespace }}
                 - name: CATALOG_PATH
-                  value: /opt/saw/profile-catalog.json
+                  value: /opt/saw-portal/profile-catalog.json
               volumeMounts:
                 - name: scripts
-                  mountPath: /opt/saw
+                  mountPath: /opt/saw-portal
                   readOnly: true
               securityContext:
                 allowPrivilegeEscalation: false
