@@ -25,7 +25,7 @@ def site_for_profile(site, profile):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input","storage-admission"])
+    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input","storage-admission","storage-driver","storage-initializer"])
     parser.add_argument("--values")
     parser.add_argument("--owner")
     parser.add_argument("--subject")
@@ -42,11 +42,12 @@ def main():
     parser.add_argument("--storage-boundary", help="Reviewed public schema-3 storage JSON")
     parser.add_argument("--runtime-profile", help="Reviewed public CRI-O profile JSON")
     parser.add_argument("--output")
+    parser.add_argument("--job-name")
     args=parser.parse_args()
     if args.action in ("launch-input", "launch-policy"):
         if not args.pod or not args.output or (args.action == "launch-policy" and not args.policy):
             parser.error("launch actions require --pod and --output; launch-policy also requires --policy")
-    elif args.action == "storage-admission":
+    elif args.action in {"storage-admission","storage-driver","storage-initializer"}:
         if not args.storage_boundary or not args.output:
             parser.error("storage-admission requires --storage-boundary and --output")
     elif args.action == "initializer-input":
@@ -55,7 +56,7 @@ def main():
     elif not args.values or not args.owner or not args.registration:
         parser.error("this action requires --values, --owner and --registration")
     try:
-        if args.action == "storage-admission":
+        if args.action in {"storage-admission","storage-driver","storage-initializer"}:
             sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
             from saw_kubernetes import storage_admission, storage_contract
             try:
@@ -68,15 +69,19 @@ def main():
                     return result
                 config = storage_contract.validate(json.loads(
                     Path(args.storage_boundary).read_text(), object_pairs_hook=unique))
-                result = storage_admission.all_resources(config)
-                encoded = yaml.safe_dump_all(result, sort_keys=False)
+                result = (storage_contract.driver_placement(config) if args.action == "storage-driver"
+                          else storage_contract.initializer_job(config,args.job_name) if args.action == "storage-initializer"
+                          else storage_admission.all_resources(config))
+                encoded = (a.canonical(result)+"\n" if args.action == "storage-driver"
+                           else yaml.safe_dump(result,sort_keys=False) if args.action == "storage-initializer"
+                           else yaml.safe_dump_all(result, sort_keys=False))
                 fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(fd, "w") as stream:
                     stream.write(encoded)
             except (storage_admission.AdmissionError, storage_contract.StorageContractError) as error:
                 print(str(error), file=sys.stderr)
                 return 1
-            print("Prepared storage admission artifact; no objects were applied.")
+            print("Prepared public storage artifact; no objects were applied.")
             return 0
         if args.action == "initializer-input":
             sys.path.insert(0, str(ROOT / "kubernetes-runtime"))

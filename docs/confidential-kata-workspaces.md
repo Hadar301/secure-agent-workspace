@@ -1957,3 +1957,54 @@ measurement approval or a final launch receipt. Generate and verify the exact
 reference values, load the reviewed Trustee mappings and complete the existing
 administrator review before any gate release. Source assembly does not enable
 the schema-3 driver or prove hardware attestation.
+
+
+## Gated storage integration source (2026-11-30)
+
+The experimental schema-3 path now carries one exact storage template through
+profile compilation, projection, enrollment, the gateway chart and the native
+OpenShell driver. Its workload keeps both scheduling gates. The gateway stays
+on the default runtime. The separate supervisor keeps its enrolled non-root
+shape and receives no disk helper or storage API identity. The controller gets
+named public read access only. This path remains off by default.
+
+The schema-3 projector must use the same approved runtime image as automatic
+enrollment. That image contains the canonical `saw_kubernetes` package. The
+plain Python projector image cannot validate this storage contract. Helm
+rejects that mismatch. RHDH also needs the canonical runtime package in its
+approved portal image. The shared Make/RHDH attestation preflight checks the storage
+contract before it reads attestation objects. This gate runs before registration.
+It reports
+`ConfidentialStorageRuntimePackageUnavailable` if the package is absent, and
+`ConfidentialStoragePlanRejected` if its settings differ from the site approval.
+Do not copy the runtime modules into chart scripts.
+
+The native driver preserves the current generation's bootstrap Secret reference.
+The existing administrator review still binds its exact name, UID, owner and
+Pod. The driver does not publish an approval or remove the manual gate. Native
+source tests include the real stock Pod generator and the storage adapter.
+
+For sequential initialization, `storage-initializer` prepares an inert Job.
+After its approved launch and successful completion, `capture-initialization`
+prepares a public completion record. An administrator must review fresh cloud
+cleanup evidence before `approve-initialization` can record it in the existing
+protected authority ConfigMap. The checks require the original Pod and Job to
+be absent, the VM to be absent, all disks detached, and no active storage use.
+The cloud evidence is an explicit administrator assertion; this command does
+not query Azure itself. The workload cannot pass admission or launch review
+without that record. Retirement requires revocation of outstanding Pod entries.
+Revocation requires a fresh review of the currently loaded Trustee policy.
+
+The measured storage policy uses an immutable launch-input digest. The complete
+enrollment digest still pins the exact approved Trustee and RVPS snapshots.
+This avoids making reference measurements part of their own preimage. Changed
+images, commands, identity, storage, runtime or trust inputs still change the
+measurement or fail validation. No exact snapshot check was removed.
+
+A guarded transition of the public approval header is still under design review.
+Loading an actual Pod measurement changes the full enrollment digest. The old
+header must not be reused with that digest, and outstanding Pod approvals must
+not be carried forward. Initialization evidence must stay bound to the same
+immutable inputs. Until that transition is implemented and tested, this source
+work does not enable a real workspace or replacement. Image builds and local
+passes do not qualify hardware attestation, provider release or lifecycle tests.

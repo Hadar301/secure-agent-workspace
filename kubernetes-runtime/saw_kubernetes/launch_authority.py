@@ -123,9 +123,11 @@ def _entries(obj, config, boundary_sha256):
     headers = _headers(config, boundary_sha256)
     if any(data.get(k) != v for k, v in headers.items()):
         raise ValueError()
+    from . import storage_lifecycle
+    storage_lifecycle.receipt(data,config,boundary_sha256)
     entries = {}
     for key, value in data.items():
-        if key in headers:
+        if key in headers or key.startswith(storage_lifecycle.PREFIX):
             continue
         prefix, uid, field = key.split(".")
         if prefix != "pod" or field not in FIELDS | BOOTSTRAP_FIELDS:
@@ -164,8 +166,10 @@ def entry_from_request(config, boundary_sha256, request, encoded, role, review_s
         config = configuration(config)
         required = {"schemaVersion", "boundarySHA256", "namespace", "pod", "runtimeClass", "initdataSHA256", "instance"}
         if (not isinstance(request, dict) or set(request) not in (
-                    required, required | {"storageSHA256"}, required | {"storageSHA256", "storageBoundarySHA256"},
-                    required | {"storageSHA256", "storageBoundarySHA256", "bootstrapReference"})
+                    required, required | {"storageBoundarySHA256"}, required | {"storageSHA256"}, required | {"storageSHA256", "storageBoundarySHA256"},
+                    required | {"storageSHA256", "storageBoundarySHA256", "bootstrapReference"},
+                    required | {"storageSHA256", "storageBoundarySHA256", "initializationSHA256"},
+                    required | {"storageSHA256", "storageBoundarySHA256", "bootstrapReference", "initializationSHA256"})
                 or type(request["schemaVersion"]) is not int or request["schemaVersion"] != 1
                 or not isinstance(request["pod"], dict) or set(request["pod"]) != {"name", "uid", "sha256"}
                 or not isinstance(request["runtimeClass"], dict) or set(request["runtimeClass"]) != {"name", "uid", "sha256"}):
@@ -173,8 +177,13 @@ def entry_from_request(config, boundary_sha256, request, encoded, role, review_s
         _name(request["runtimeClass"]["name"])
         _uid(request["runtimeClass"]["uid"])
         _sha(request["runtimeClass"]["sha256"])
+        if "storageBoundarySHA256" in request and "storageSHA256" not in request and role != "supervisor":
+            raise ValueError()
         if "storageSHA256" in request:
             _sha(request["storageSHA256"])
+        if "initializationSHA256" in request:
+            _sha(request["initializationSHA256"])
+            if role != "workload": raise ValueError()
         if "storageBoundarySHA256" in request and request["storageBoundarySHA256"] != _sha(boundary_sha256):
             raise ValueError()
         expected_identity = {"authoritySHA256": attestation.digest(config), "role": role,

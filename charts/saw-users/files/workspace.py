@@ -331,6 +331,8 @@ def _project_workspace(workspace, defaults, site, catalog, read=None):
                                     or type(attestation.get("enabled")) is not bool):
         raise WorkspaceError("confidential attestation settings are invalid")
     confidential = isinstance(attestation, dict) and attestation.get("enabled") is True
+    if "confidentialStorageContracts" in site and not confidential:
+        raise WorkspaceError("ConfidentialStoragePlanRejected")
     if confidential:
         if mode != "kata":
             raise WorkspaceError("confidential placement requires Kata mode")
@@ -347,6 +349,18 @@ def _project_workspace(workspace, defaults, site, catalog, read=None):
             site["preparedConfidential"] = module.placement_contract(
                 site, ws["name"], ws["registration"], ws["installationID"],
                 sorted(site["targets"]), site["kataRuntimeClass"]["name"])
+            if "confidentialStorageContracts" in site:
+                import importlib
+                import sys
+                from pathlib import Path
+                canonical=Path(__file__).with_name("attestation.py").resolve().parent
+                if canonical.name=="saw_kubernetes" and str(canonical.parent) not in sys.path:
+                    sys.path.insert(0,str(canonical.parent))
+                try:
+                    storage=importlib.import_module("saw_kubernetes.storage_contract")
+                    site["preparedConfidential"]=storage.bind_placements(site["preparedConfidential"],site["confidentialStorageContracts"])
+                except (ImportError,ValueError):
+                    raise WorkspaceError("ConfidentialStoragePlanRejected") from None
         except module.AttestationError as exc:
             raise WorkspaceError(str(exc)) from None
     else:

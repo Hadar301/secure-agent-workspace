@@ -23,7 +23,7 @@ index 4b7659ffdd5df751477efb5eb68c9bc6e1ef4db1..3f5e3903fb617db1e1107e48617e9f06
  [dev-dependencies]
  openshell-otel-test-support = { path = "../openshell-otel-test-support" }
 diff --git a/crates/openshell-driver-kubernetes/src/config.rs b/crates/openshell-driver-kubernetes/src/config.rs
-index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245dfc24a8de6 100644
+index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..9c2771e3b403fff794f8e8f4f4bec5a07179b7c2 100644
 --- a/crates/openshell-driver-kubernetes/src/config.rs
 +++ b/crates/openshell-driver-kubernetes/src/config.rs
 @@ -1,12 +1,11 @@
@@ -56,7 +56,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
      /// Lifetime (seconds) of the projected `ServiceAccount` token kubelet
      /// writes into each sandbox pod. Used only for the one-shot
      /// `IssueSandboxToken` bootstrap exchange — the gateway-minted JWT
-@@ -503,6 +510,30 @@ pub const ANNOTATION_SCC_MCS: &str = "openshift.io/sa.scc.mcs";
+@@ -503,6 +510,42 @@ pub const ANNOTATION_SCC_MCS: &str = "openshift.io/sa.scc.mcs";
  /// Format: `<start>/<size>` (e.g. `1000000000/10000`).
  pub const ANNOTATION_SCC_SUPPLEMENTAL_GROUPS: &str = "openshift.io/sa.scc.supplemental-groups";
 
@@ -82,12 +82,24 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
 +    pub manual_launch_review: bool,
 +    pub runtime_class_name: String,
 +    pub init_data: String,
++    /// Exact administrator-derived schema-3 template. Never owner input.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub experimental_storage_json: Option<String>,
++}
++
++/// Source-only experimental storage template. Native admission remains mandatory.
++#[derive(Debug, Clone, Deserialize, Serialize)]
++#[serde(deny_unknown_fields)]
++pub struct ConfidentialStorageTemplate {
++    pub schema_version: u32,
++    pub boundary_sha256: String,
++    pub pod_template: serde_json::Value,
 +}
 +
  impl Default for KubernetesComputeConfig {
      fn default() -> Self {
          Self {
-@@ -554,6 +585,9 @@ impl Default for KubernetesComputeConfig {
+@@ -554,6 +597,9 @@ impl Default for KubernetesComputeConfig {
              supervisor_runtime_class_name: String::new(),
              allowed_pod_annotations: Vec::new(),
              allowed_pod_labels: Vec::new(),
@@ -97,7 +109,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
              sa_token_ttl_secs: 3600,
              provider_spiffe_workload_api_socket_path: String::new(),
              sandbox_uid: None,
-@@ -574,7 +608,8 @@ impl KubernetesComputeConfig {
+@@ -574,7 +620,8 @@ impl KubernetesComputeConfig {
          self.validate_upstream_proxy_config()?;
          self.validate_allowed_pod_annotations()?;
          self.validate_allowed_pod_labels()?;
@@ -107,7 +119,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
      }
 
      fn validate_bootstrap_windows(&self) -> Result<(), String> {
-@@ -662,6 +697,52 @@ impl KubernetesComputeConfig {
+@@ -662,6 +709,73 @@ impl KubernetesComputeConfig {
          }
      }
 
@@ -153,6 +165,27 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
 +            {
 +                return Err("confidential workload placement is invalid".to_string());
 +            }
++            if let Some(encoded) = &workload.experimental_storage_json {
++                if encoded.len() > 256 * 1024 {
++                    return Err("experimental storage template rejected".into());
++                }
++                let storage: ConfidentialStorageTemplate = serde_json::from_str(encoded)
++                    .map_err(|_| "experimental storage template rejected")?;
++                if self.confidential_workloads.len() != 1
++                    || !supervisor.manual_launch_review
++                    || !workload.manual_launch_review
++                    || self.workspace_mode != WorkspaceMode::Shared
++                {
++                    return Err(
++                        "experimental storage requires one manually reviewed shared slot".into(),
++                    );
++                }
++                crate::sandbox_runtime::validate_storage_template(
++                    &storage,
++                    &self.namespace,
++                    &workload.runtime_class_name,
++                )?;
++            }
 +        }
 +        Ok(())
 +    }
@@ -160,7 +193,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
      /// Clamp `sa_token_ttl_secs` into the `[MIN_SA_TOKEN_TTL_SECS,
      /// MAX_SA_TOKEN_TTL_SECS]` range used by the projected-volume spec.
      /// Invalid (≤0) values fall back to the default 3600.
-@@ -1042,6 +1123,50 @@ pub fn is_dns_1123_label(s: &str) -> bool {
+@@ -1042,6 +1156,50 @@ pub fn is_dns_1123_label(s: &str) -> bool {
          .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
  }
 
@@ -211,7 +244,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
  /// Validate that a workspace name produces a valid K8s namespace name in
  /// managed mode (combined length <= 63, DNS-1123 compliant).
  pub fn validate_managed_namespace_name(gateway_id: &str, workspace: &str) -> Result<(), String> {
-@@ -1533,6 +1658,122 @@ mod tests {
+@@ -1533,6 +1691,125 @@ mod tests {
          assert!(cfg.default_runtime_class_name.is_empty());
      }
 
@@ -256,6 +289,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
 +            bootstrap_json: CONFIDENTIAL_BOOTSTRAP_FIXTURE.into(),
 +        };
 +        let workload = ConfidentialWorkloadPlacement {
++            experimental_storage_json: None,
 +            manual_launch_review: false,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
@@ -286,6 +320,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
 +        cfg.confidential_workloads = BTreeMap::from([(
 +            slot,
 +            ConfidentialWorkloadPlacement {
++                experimental_storage_json: None,
 +                manual_launch_review: false,
 +                runtime_class_name: "kata-ordinary".into(),
 +                ..workload
@@ -317,6 +352,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
 +            confidential_workloads: BTreeMap::from([(
 +                slot,
 +                ConfidentialWorkloadPlacement {
++                    experimental_storage_json: None,
 +                    manual_launch_review: false,
 +                    runtime_class_name: "kata-remote".into(),
 +                    init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
@@ -335,7 +371,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..e677e07b9e3e55acd4a791056dd245df
      fn serde_accepts_absolute_provider_spiffe_socket_path() {
          let json = serde_json::json!({
 diff --git a/crates/openshell-driver-kubernetes/src/driver.rs b/crates/openshell-driver-kubernetes/src/driver.rs
-index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..acb88efc6d73099ffcf279a76016084ef8965f78 100644
+index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..c51f57189fbf58999a760548a3e0255b54aa15a8 100644
 --- a/crates/openshell-driver-kubernetes/src/driver.rs
 +++ b/crates/openshell-driver-kubernetes/src/driver.rs
 @@ -1213,6 +1213,9 @@ impl KubernetesComputeDriver {
@@ -598,7 +634,7 @@ index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..acb88efc6d73099ffcf279a76016084e
  fn sandbox_bootstrap_secret_name(spec: &serde_json::Value) -> Option<&str> {
      spec["volumes"]
          .as_array()?
-@@ -14803,3 +14909,84 @@ mod tests {
+@@ -14803,3 +14909,181 @@ mod tests {
 
      include!("lifecycle_tests.rs");
  }
@@ -683,6 +719,103 @@ index 63621d01e16d29ea711d6791dae7a4c3e9bba9bf..acb88efc6d73099ffcf279a76016084e
 +        assert!(runtime_bootstrap_gate_patch(&missing, "generation-one").is_err());
 +    }
 +}
++
++#[cfg(test)]
++mod confidential_storage_interop_tests {
++    use super::*;
++    use crate::config::{ConfidentialStorageTemplate, ConfidentialWorkloadPlacement};
++    use serde_json::json;
++
++    #[test]
++    fn schema3_uses_stock_bootstrap_and_explicit_three_volume_storage() {
++        let volumes=(0..3).map(|i|json!({"name":(["saw-workspace","saw-gate","saw-audit"][i]),
++            "persistent_volume_claim":{"claim_name":(["work-claim","saw-gate-notebook","saw-audit-notebook"][i]),"read_only":false}})).collect::<Vec<_>>();
++        let mounts=(0..3).map(|i|json!({"name":(["saw-workspace","saw-gate","saw-audit"][i]),
++            "mount_path":(["/sandbox/workspace","/sandbox/.saw/gate-volume","/sandbox/.saw/audit-volume"][i]),"read_only":i==1})).collect::<Vec<_>>();
++        let object = json!({"volumes":volumes,"containers":{"agent":{"volume_mounts":mounts}}});
++        let template = SandboxTemplate {
++            image: format!("registry.example.test/app@sha256:{}", "a".repeat(64)),
++            driver_config: Some(
++                openshell_core::proto_struct::json_object_to_struct(
++                    object.as_object().unwrap().clone(),
++                )
++                .unwrap(),
++            ),
++            ..Default::default()
++        };
++        let spec = SandboxSpec {
++            template: Some(template),
++            ..Default::default()
++        };
++        let runtime_image = format!("registry.example.test/runtime@sha256:{}", "b".repeat(64));
++        let params = SandboxPodParams {
++            sandbox_uid: 65534,
++            sandbox_gid: 65534,
++            sandbox_id: "01234567-89ab-4cde-8fab-0123456789ab",
++            sandbox_runtime_image: &runtime_image,
++            default_runtime_class_name: "kata-remote",
++            ..Default::default()
++        };
++        let stock = sandbox_to_k8s_spec(Some(&spec), &params).unwrap();
++        assert_eq!(
++            stock["spec"]["podTemplate"]["spec"]["initContainers"]
++                .as_array()
++                .unwrap()
++                .len(),
++            1
++        );
++        assert_eq!(
++            stock["spec"]["podTemplate"]["spec"]["initContainers"][0]["name"],
++            "openshell-sandbox-bootstrap"
++        );
++        let mut target = stock["spec"]["podTemplate"]["spec"].clone();
++        target["schedulingGates"] = json!([{"name":"openshell.ai/bootstrap"},{"name":crate::sandbox_runtime::CONFIDENTIAL_LAUNCH_GATE}]);
++        let bootstrap = target["initContainers"][0].clone();
++        target["initContainers"] = json!([{"name":"azure-disk-helper"},{"name":"volume-wrapper"},{"name":"saw-volume-readiness"},bootstrap]);
++        for mount in target["containers"][0]["volumeMounts"]
++            .as_array_mut()
++            .unwrap()
++        {
++            if ["saw-workspace", "saw-gate", "saw-audit"]
++                .iter()
++                .any(|name| mount["name"] == *name)
++            {
++                mount["mountPropagation"] = json!("HostToContainer");
++            }
++        }
++        let storage = ConfidentialStorageTemplate {
++            schema_version: 3,
++            boundary_sha256: "a".repeat(64),
++            pod_template: json!({"apiVersion":"v1","kind":"Pod",
++            "metadata":{"namespace":"saw-alice","labels":{"openshell.ai/boundary-role":"workload"},"annotations":{}},"spec":target}),
++        };
++        let placement = ConfidentialWorkloadPlacement {
++            manual_launch_review: true,
++            runtime_class_name: "kata-remote".into(),
++            init_data: "cHVibGlj".into(),
++            experimental_storage_json: Some(serde_json::to_string(&storage).unwrap()),
++        };
++        let resource = json!({"metadata":{"namespace":"saw-alice"},"spec":stock["spec"]});
++        let result = crate::sandbox_runtime::confidential_workload_spec(
++            resource,
++            true,
++            "kata-remote",
++            Some(&placement),
++        )
++        .unwrap();
++        assert_eq!(
++            result["spec"]["podTemplate"]["spec"]["initContainers"][0]["name"],
++            "azure-disk-helper"
++        );
++        assert_eq!(
++            result["spec"]["podTemplate"]["spec"]["schedulingGates"]
++                .as_array()
++                .unwrap()
++                .len(),
++            2
++        );
++    }
++}
 diff --git a/crates/openshell-driver-kubernetes/src/lib.rs b/crates/openshell-driver-kubernetes/src/lib.rs
 index f3a1e419ec23e1eda05d95913fad8580c5ada53f..b10b9b61a7aec2aaa71b396cb1049913fdc7128a 100644
 --- a/crates/openshell-driver-kubernetes/src/lib.rs
@@ -754,10 +887,10 @@ index 9f2b18068ae49f64d7ce908f1d6740b54eb74554..0a37753dd74240a9bd7c1ad3a3e176cb
              provider_spiffe_workload_api_socket_path: args
                  .provider_spiffe_workload_api_socket_path
 diff --git a/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs b/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
-index 807a021fc2c259816b13609d9ef4348e2e5cd65f..3e770fee51bbfda807b4081949d87de44f22a9cb 100644
+index 807a021fc2c259816b13609d9ef4348e2e5cd65f..a849f2616ded4965c00a9a51926b86ec60bcabae 100644
 --- a/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
 +++ b/crates/openshell-driver-kubernetes/src/sandbox_runtime.rs
-@@ -1831,3 +1831,428 @@ mod tests {
+@@ -1831,3 +1831,865 @@ mod tests {
          assert!(material.private_key_pem.contains("PRIVATE KEY"));
      }
  }
@@ -966,6 +1099,17 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..3e770fee51bbfda807b4081949d87de4
 +            serde_json::Value::String(cfg.init_data.clone()),
 +        );
 +    }
++    if let Some(encoded) = &cfg.experimental_storage_json {
++        if encoded.len() > 256 * 1024 {
++            return Err("experimental storage template rejected".into());
++        }
++        let storage: crate::config::ConfidentialStorageTemplate =
++            serde_json::from_str(encoded).map_err(|_| "experimental storage template rejected")?;
++        if !cfg.manual_launch_review {
++            return Err("experimental storage requires manual launch review".into());
++        }
++        return apply_confidential_storage_template(resource, &storage, expected_runtime_class);
++    }
 +    Ok(resource)
 +}
 +
@@ -1047,6 +1191,7 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..3e770fee51bbfda807b4081949d87de4
 +    fn confidential_workload_sets_class_and_measured_init_data() {
 +        let resource = serde_json::json!({"spec":{"podTemplate":{"metadata":{},"spec":{}}}});
 +        let placement = crate::config::ConfidentialWorkloadPlacement {
++            experimental_storage_json: None,
 +            manual_launch_review: false,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
@@ -1074,6 +1219,7 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..3e770fee51bbfda807b4081949d87de4
 +                .contains("placement is missing")
 +        );
 +        let placement = crate::config::ConfidentialWorkloadPlacement {
++            experimental_storage_json: None,
 +            manual_launch_review: false,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
@@ -1091,6 +1237,7 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..3e770fee51bbfda807b4081949d87de4
 +            "schedulingGates":[{"name":"openshell.ai/bootstrap"}]
 +        }}}});
 +        let placement = crate::config::ConfidentialWorkloadPlacement {
++            experimental_storage_json: None,
 +            manual_launch_review: true,
 +            runtime_class_name: "kata-remote".into(),
 +            init_data: "bWVhc3VyZWQtZml4dHVyZQ==".into(),
@@ -1184,5 +1331,428 @@ index 807a021fc2c259816b13609d9ef4348e2e5cd65f..3e770fee51bbfda807b4081949d87de4
 +            vec!["openshell.ai/bootstrap", CONFIDENTIAL_LAUNCH_GATE]
 +        );
 +        assert!(spec.active_deadline_seconds.is_none());
++    }
++}
++
++/// Validate a derivative template, not its approval. Python checks the full
++/// schema-3 boundary and native admission seals the complete actual Pod spec.
++/// This function does not grant admission or per-instance measurement authority.
++pub(crate) fn validate_storage_template(
++    cfg: &crate::config::ConfidentialStorageTemplate,
++    namespace: &str,
++    runtime: &str,
++) -> Result<(), String> {
++    let reject = || "experimental storage template rejected".to_string();
++    let pod = &cfg.pod_template;
++    let spec = pod
++        .get("spec")
++        .and_then(serde_json::Value::as_object)
++        .ok_or_else(reject)?;
++    let metadata = pod
++        .get("metadata")
++        .and_then(serde_json::Value::as_object)
++        .ok_or_else(reject)?;
++    let expected_init = [
++        "azure-disk-helper",
++        "volume-wrapper",
++        "saw-volume-readiness",
++        "openshell-sandbox-bootstrap",
++    ];
++    let init = spec
++        .get("initContainers")
++        .and_then(serde_json::Value::as_array)
++        .ok_or_else(reject)?;
++    let gates =
++        serde_json::json!([{"name":"openshell.ai/bootstrap"},{"name":CONFIDENTIAL_LAUNCH_GATE}]);
++    if cfg.schema_version != 3
++        || cfg.boundary_sha256.len() != 64
++        || !cfg
++            .boundary_sha256
++            .bytes()
++            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
++        || serde_json::to_vec(pod).map_err(|_| reject())?.len() > 256 * 1024
++        || pod.as_object().is_none_or(|o| o.len() != 4)
++        || pod["apiVersion"] != "v1"
++        || pod["kind"] != "Pod"
++        || metadata.len() != 3
++        || pod["metadata"]["namespace"] != namespace
++        || pod["metadata"]["labels"]["openshell.ai/boundary-role"] != "workload"
++        || pod["metadata"]["annotations"]
++            .as_object()
++            .is_none_or(|a| a.contains_key("io.katacontainers.config.hypervisor.cc_init_data"))
++        || spec.get("runtimeClassName") != Some(&serde_json::json!(runtime))
++        || spec.get("schedulingGates") != Some(&gates)
++        || spec.get("restartPolicy") != Some(&serde_json::json!("Never"))
++        || spec.get("automountServiceAccountToken") != Some(&serde_json::json!(false))
++        || spec.contains_key("nodeName")
++        || spec.contains_key("activeDeadlineSeconds")
++        || ["hostNetwork", "hostPID", "hostIPC", "shareProcessNamespace"]
++            .iter()
++            .any(|k| spec.get(*k).is_some_and(|v| v != false))
++        || init.len() != 4
++        || init
++            .iter()
++            .zip(expected_init)
++            .any(|(c, name)| c["name"] != name)
++        || spec
++            .get("containers")
++            .and_then(serde_json::Value::as_array)
++            .is_none_or(|cs| cs.len() != 1 || cs[0]["name"] != "agent")
++    {
++        return Err(reject());
++    }
++    Ok(())
++}
++
++fn storage_executable(container: &serde_json::Value) -> serde_json::Value {
++    let mut value = container.clone();
++    if let Some(fields) = value.as_object_mut() {
++        for field in [
++            "volumeMounts",
++            "securityContext",
++            "resources",
++            "terminationMessagePath",
++            "terminationMessagePolicy",
++        ] {
++            fields.remove(field);
++        }
++        for field in ["args", "env", "ports"] {
++            if fields
++                .get(field)
++                .is_some_and(|v| v.as_array().is_some_and(Vec::is_empty))
++            {
++                fields.remove(field);
++            }
++        }
++        fields
++            .entry("imagePullPolicy")
++            .or_insert_with(|| serde_json::json!("IfNotPresent"));
++    }
++    value
++}
++
++fn storage_claims(spec: &serde_json::Value) -> Result<BTreeMap<String, serde_json::Value>, String> {
++    let mut claims = BTreeMap::new();
++    for volume in spec["volumes"]
++        .as_array()
++        .ok_or("experimental storage volumes missing")?
++    {
++        if let Some(claim) = volume.get("persistentVolumeClaim") {
++            let name = volume["name"]
++                .as_str()
++                .ok_or("experimental storage volume name missing")?;
++            if claims.insert(name.to_string(), claim.clone()).is_some() {
++                return Err("experimental storage volume duplicated".into());
++            }
++        }
++    }
++    if claims.len() != 3 {
++        return Err("experimental storage requires three exact claims".into());
++    }
++    Ok(claims)
++}
++
++fn storage_mounts(
++    container: &serde_json::Value,
++    claims: &BTreeMap<String, serde_json::Value>,
++) -> Result<Vec<serde_json::Value>, String> {
++    let mut mounts = container["volumeMounts"]
++        .as_array()
++        .ok_or("experimental storage mounts missing")?
++        .clone();
++    for mount in &mut mounts {
++        if claims.contains_key(mount["name"].as_str().unwrap_or("")) {
++            let object = mount
++                .as_object_mut()
++                .ok_or("experimental storage mount rejected")?;
++            if object
++                .get("mountPropagation")
++                .is_some_and(|v| v != "HostToContainer")
++            {
++                return Err("experimental storage propagation rejected".into());
++            }
++            object.remove("mountPropagation");
++        }
++        mount
++            .as_object_mut()
++            .ok_or("experimental storage mount rejected")?
++            .entry("readOnly")
++            .or_insert(serde_json::json!(false));
++    }
++    mounts.sort_by_key(serde_json::Value::to_string);
++    Ok(mounts)
++}
++
++fn apply_confidential_storage_template(
++    mut resource: serde_json::Value,
++    cfg: &crate::config::ConfidentialStorageTemplate,
++    runtime: &str,
++) -> Result<serde_json::Value, String> {
++    let namespace = resource["metadata"]["namespace"]
++        .as_str()
++        .ok_or("experimental storage namespace missing")?;
++    validate_storage_template(cfg, namespace, runtime)?;
++    let original = resource
++        .pointer("/spec/podTemplate/spec")
++        .ok_or("experimental storage source missing")?;
++    let mut target = cfg.pod_template["spec"].clone();
++    let source_agent = original["containers"]
++        .as_array()
++        .filter(|cs| cs.len() == 1)
++        .and_then(|cs| cs.first())
++        .ok_or("experimental storage source agent missing")?;
++    let target_agent = &target["containers"][0];
++    let claims = storage_claims(original)?;
++    if claims != storage_claims(&target)?
++        || storage_executable(source_agent) != storage_executable(target_agent)
++        || storage_mounts(source_agent, &claims)? != storage_mounts(target_agent, &claims)?
++    {
++        return Err("experimental storage source generation changed".into());
++    }
++    let init = original["initContainers"]
++        .as_array()
++        .ok_or("experimental storage source bootstrap missing")?;
++    if init.len() != 1
++        || init[0]["name"] != "openshell-sandbox-bootstrap"
++        || storage_executable(&init[0]) != storage_executable(&target["initContainers"][3])
++    {
++        return Err("experimental storage source bootstrap changed".into());
++    }
++    let name = "openshell-sandbox-bootstrap";
++    let source_volumes = original["volumes"]
++        .as_array()
++        .ok_or("experimental storage source volumes missing")?;
++    let bootstrap = source_volumes
++        .iter()
++        .filter(|v| v["name"] == name)
++        .collect::<Vec<_>>();
++    if bootstrap.len() != 1
++        || bootstrap[0]["secret"]["secretName"]
++            .as_str()
++            .is_none_or(str::is_empty)
++    {
++        return Err("experimental storage source reference rejected".into());
++    }
++    let targets = target["volumes"]
++        .as_array_mut()
++        .ok_or("experimental storage target volumes missing")?;
++    let indices = targets
++        .iter()
++        .enumerate()
++        .filter(|(_, v)| v["name"] == name)
++        .map(|(i, _)| i)
++        .collect::<Vec<_>>();
++    if indices.len() != 1 {
++        return Err("experimental storage target reference rejected".into());
++    }
++    let mut expected = targets[indices[0]].clone();
++    expected["secret"]["secretName"] = bootstrap[0]["secret"]["secretName"].clone();
++    if expected != *bootstrap[0] {
++        return Err("experimental storage bootstrap volume changed".into());
++    }
++    targets[indices[0]] = expected;
++    let current_gates = original["schedulingGates"]
++        .as_array()
++        .ok_or("experimental storage source gate missing")?;
++    if current_gates.iter().any(|gate| {
++        !target["schedulingGates"]
++            .as_array()
++            .is_some_and(|gs| gs.contains(gate))
++    }) {
++        return Err("experimental storage must preserve every gate".into());
++    }
++    // A new template cannot carry a measured annotation. Only the exact actual
++    // Pod may receive that annotation through the administrator review path.
++    resource["spec"]["podTemplate"]["spec"] = target;
++    for field in ["labels", "annotations"] {
++        let approved = cfg.pod_template["metadata"][field]
++            .as_object()
++            .ok_or("experimental storage metadata rejected")?;
++        let metadata = resource["spec"]["podTemplate"]["metadata"]
++            .as_object_mut()
++            .ok_or("experimental storage metadata missing")?;
++        let current = metadata
++            .entry(field)
++            .or_insert_with(|| serde_json::json!({}))
++            .as_object_mut()
++            .ok_or("experimental storage metadata rejected")?;
++        for (key, value) in approved {
++            if current.get(key).is_some_and(|v| v != value) {
++                return Err("experimental storage metadata conflicts".into());
++            }
++            current.insert(key.clone(), value.clone());
++        }
++    }
++    Ok(resource)
++}
++
++#[cfg(test)]
++mod storage_template_tests {
++    use super::*;
++    use crate::config::{ConfidentialStorageTemplate, ConfidentialWorkloadPlacement};
++    use serde_json::{Value, json};
++
++    fn candidate() -> (Value, ConfidentialWorkloadPlacement) {
++        let mounts = json!([
++            {"name":"work","mountPath":"/sandbox/workspace","readOnly":false},
++            {"name":"gate","mountPath":"/sandbox/.saw/gate-volume","readOnly":true},
++            {"name":"audit","mountPath":"/sandbox/.saw/audit-volume","readOnly":false}]);
++        let bootstrap = json!({"name":"openshell-sandbox-bootstrap","image":"registry.example.test/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
++            "command":["/openshell-sandbox","bootstrap"]});
++        let spec = json!({"containers":[{"name":"agent","image":"registry.example.test/app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
++                "command":["/.openshell/runtime/openshell-sandbox","--bootstrap","/.openshell/state/bootstrap/boundary.json"],
++                "env":[],"volumeMounts":mounts}],
++            "initContainers":[bootstrap],"volumes":[
++                {"name":"work","persistentVolumeClaim":{"claimName":"work-claim"}},
++                {"name":"gate","persistentVolumeClaim":{"claimName":"gate-claim"}},
++                {"name":"audit","persistentVolumeClaim":{"claimName":"audit-claim"}},
++                {"name":"openshell-sandbox-bootstrap","secret":{"secretName":"current-generation","defaultMode":288}}],
++            "schedulingGates":[{"name":"openshell.ai/bootstrap"}]});
++        let mut target = spec.clone();
++        target["runtimeClassName"] = json!("kata-remote");
++        target["restartPolicy"] = json!("Never");
++        target["automountServiceAccountToken"] = json!(false);
++        target["schedulingGates"] =
++            json!([{"name":"openshell.ai/bootstrap"},{"name":CONFIDENTIAL_LAUNCH_GATE}]);
++        target["initContainers"] = json!([{"name":"azure-disk-helper"},{"name":"volume-wrapper"},{"name":"saw-volume-readiness"},bootstrap]);
++        target["volumes"][3]["secret"]["secretName"] = json!("prototype-generation");
++        for mount in target["containers"][0]["volumeMounts"]
++            .as_array_mut()
++            .unwrap()
++        {
++            mount["mountPropagation"] = json!("HostToContainer");
++        }
++        let cfg = ConfidentialWorkloadPlacement {
++            manual_launch_review: true,
++            runtime_class_name: "kata-remote".into(),
++            init_data: "cHVibGlj".into(),
++            experimental_storage_json: Some(serde_json::to_string(&ConfidentialStorageTemplate {
++                schema_version: 3,
++                boundary_sha256: "a".repeat(64),
++                pod_template: json!({
++                "apiVersion":"v1","kind":"Pod","metadata":{"namespace":"saw-alice","labels":{"openshell.ai/boundary-role":"workload"},"annotations":{}},"spec":target}),
++            }).unwrap()),
++        };
++        (
++            json!({"metadata":{"namespace":"saw-alice"},"spec":{"podTemplate":{"metadata":{},"spec":spec}}}),
++            cfg,
++        )
++    }
++
++    #[test]
++    fn exact_template_preserves_current_bootstrap_and_both_gates() {
++        let (source, cfg) = candidate();
++        let result = confidential_workload_spec(source, true, "kata-remote", Some(&cfg)).unwrap();
++        let spec = &result["spec"]["podTemplate"]["spec"];
++        assert_eq!(spec["initContainers"][0]["name"], "azure-disk-helper");
++        assert_eq!(
++            spec["volumes"][3]["secret"]["secretName"],
++            "current-generation"
++        );
++        assert_eq!(spec["schedulingGates"].as_array().unwrap().len(), 2);
++        assert!(
++            result["spec"]["podTemplate"]["metadata"]["annotations"]
++                .get("io.katacontainers.config.hypervisor.cc_init_data")
++                .is_none()
++        );
++    }
++
++    #[test]
++    fn a_replacement_keeps_its_new_reference_for_administrator_review() {
++        let (mut source, cfg) = candidate();
++        source["spec"]["podTemplate"]["spec"]["volumes"][3]["secret"]["secretName"] =
++            json!("new-generation");
++        let result = confidential_workload_spec(source, true, "kata-remote", Some(&cfg)).unwrap();
++        assert_eq!(
++            result["spec"]["podTemplate"]["spec"]["volumes"][3]["secret"]["secretName"],
++            "new-generation"
++        );
++    }
++
++    #[test]
++    fn drift_or_weaker_review_cannot_create_an_active_storage_pod() {
++        for case in [
++            "image",
++            "command",
++            "environment",
++            "claim",
++            "mount",
++            "bootstrap",
++            "extra-init",
++            "namespace",
++            "review",
++            "gate",
++            "handler",
++            "schema",
++            "hash",
++            "helper",
++            "host",
++            "deadline",
++            "metadata",
++        ] {
++            let (mut source, mut cfg) = candidate();
++            let mut storage: ConfidentialStorageTemplate =
++                serde_json::from_str(cfg.experimental_storage_json.as_ref().unwrap()).unwrap();
++            let spec = &mut source["spec"]["podTemplate"]["spec"];
++            match case {
++                "image" => spec["containers"][0]["image"] = json!("foreign:latest"),
++                "command" => spec["containers"][0]["command"] = json!(["/bin/sh"]),
++                "environment" => {
++                    spec["containers"][0]["env"] =
++                        json!([{"name":"FOREIGN","value":"private-input"}])
++                }
++                "claim" => {
++                    spec["volumes"][0]["persistentVolumeClaim"]["claimName"] = json!("foreign")
++                }
++                "mount" => spec["containers"][0]["volumeMounts"][1]["readOnly"] = json!(false),
++                "bootstrap" => spec["initContainers"][0]["image"] = json!("foreign:latest"),
++                "extra-init" => spec["initContainers"]
++                    .as_array_mut()
++                    .unwrap()
++                    .push(json!({"name":"foreign"})),
++                "namespace" => source["metadata"]["namespace"] = json!("foreign"),
++                "review" => cfg.manual_launch_review = false,
++                "gate" => spec["schedulingGates"]
++                    .as_array_mut()
++                    .unwrap()
++                    .push(json!({"name":"example.test/review"})),
++                "handler" => cfg.runtime_class_name = "kata".into(),
++                "schema" => storage.schema_version = 2,
++                "hash" => storage.boundary_sha256 = "private-input".into(),
++                "helper" => {
++                    storage.pod_template["spec"]["initContainers"][0]["name"] = json!("foreign")
++                }
++                "host" => storage.pod_template["spec"]["hostNetwork"] = json!(true),
++                "deadline" => storage.pod_template["spec"]["activeDeadlineSeconds"] = json!(300),
++                "metadata" => {
++                    source["spec"]["podTemplate"]["metadata"]["labels"] =
++                        json!({"openshell.ai/boundary-role":"foreign"})
++                }
++                _ => unreachable!(),
++            }
++            cfg.experimental_storage_json = Some(serde_json::to_string(&storage).unwrap());
++            let error =
++                confidential_workload_spec(source, true, "kata-remote", Some(&cfg)).unwrap_err();
++            assert!(!error.contains("private-input"), "unsafe error in {case}");
++        }
++    }
++
++    #[test]
++    fn optional_input_stays_absent_and_unknown_fields_fail() {
++        let plain = json!({"manual_launch_review":true,"runtime_class_name":"kata-remote","init_data":"cHVibGlj"});
++        let placement: ConfidentialWorkloadPlacement =
++            serde_json::from_value(plain.clone()).unwrap();
++        assert!(placement.experimental_storage_json.is_none());
++        assert_eq!(serde_json::to_value(placement).unwrap(), plain);
++        let (_, cfg) = candidate();
++        let mut encoded = serde_json::to_value(cfg).unwrap();
++        let mut storage: Value =
++            serde_json::from_str(encoded["experimental_storage_json"].as_str().unwrap()).unwrap();
++        storage["unapproved"] = json!(true);
++        encoded["experimental_storage_json"] = json!(serde_json::to_string(&storage).unwrap());
++        let cfg: ConfidentialWorkloadPlacement = serde_json::from_value(encoded).unwrap();
++        assert!(
++            confidential_workload_spec(candidate().0, true, "kata-remote", Some(&cfg)).is_err()
++        );
 +    }
 +}

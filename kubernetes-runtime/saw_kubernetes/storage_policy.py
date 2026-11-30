@@ -117,7 +117,7 @@ def _unique(pairs):
 
 def _compile(pod, document, config, generated, runtime_profile):
     """Internal adapter. Only prepare() can obtain its trusted tool output."""
-    from . import crio_policy, storage_runtime_policy as adapter
+    from . import crio_policy, storage_runtime_policy as adapter, storage_contract
     try:
         if not isinstance(generated,str) or len(generated.encode())>512*1024 or a.IDENTITY_MARKER in generated:
             raise ValueError()
@@ -197,7 +197,7 @@ def _compile(pod, document, config, generated, runtime_profile):
         rules=adapter.extend_rules(rules,'saw_storage')
         result=json.loads(encoded.replace(a.IDENTITY_MARKER,'null'),object_pairs_hook=_unique)
         result['saw_storage']={'podUID':pod['metadata']['uid'],'roles':roles,
-                              'storageBoundarySHA256':a.digest(config),'directMounts':{}}
+                              'launchInputsSHA256':storage_contract.launch_inputs_digest(config),'directMounts':{}}
         mapped={c['OCI']['Annotations'].get('io.kubernetes.cri.container-name'):c for c in result['containers']}
         for name,entries in direct.items():
             targets=[]

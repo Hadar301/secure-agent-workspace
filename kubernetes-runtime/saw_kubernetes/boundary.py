@@ -25,7 +25,8 @@ def _confidential_context(config):
         return None
     try:
         if (not isinstance(context, dict)
-                or set(context) != {"settings", "owner", "registration", "installation"}
+                or set(context) not in ({"settings", "owner", "registration", "installation"},
+                    {"settings", "owner", "registration", "installation", "storageContracts"})
                 or config.get("mode") != "kata"):
             raise ValueError()
         settings = attestation.validate({"attestation": context["settings"]}, "kata")
@@ -119,14 +120,14 @@ def complete_list(get, path):
 
 def verify_confidential_plan(config, plan, confidential):
     if confidential is None:
-        if plan.get("schemaVersion") == 2 or "attestation" in plan:
+        if plan.get("schemaVersion") in (2,3) or "attestation" in plan:
             raise BoundaryError("AttestationApprovalMissing")
         return
     if "schemaVersion" not in plan:
         if "attestation" in plan:
             raise BoundaryError("AttestationPlanMismatch")
         return
-    if (plan.get("schemaVersion") != 2
+    if (plan.get("schemaVersion") != (3 if "storageContracts" in confidential else 2)
             or plan.get("mode") != "kata"
             or plan.get("requestedPlacement") != {
                 "supervisor": "confidential", "workload": "confidential"}
@@ -142,6 +143,15 @@ def verify_confidential_plan(config, plan, confidential):
             config["workloadRuntimeClass"])
     except (attestation.AttestationError, KeyError, TypeError):
         raise BoundaryError("AttestationPlanMismatch") from None
+    if "storageContracts" in confidential:
+        from . import storage_contract
+        try:
+            if plan.get("storageContracts")!=confidential["storageContracts"]:raise ValueError()
+            storage_contract.validate_plan(plan)
+            expected=storage_contract.bind_placements(expected,confidential["storageContracts"])
+        except (ValueError,TypeError,KeyError):raise BoundaryError("AttestationPlanMismatch") from None
+    elif "storageContracts" in plan:
+        raise BoundaryError("AttestationPlanMismatch")
     if plan.get("attestation") != expected:
         raise BoundaryError("AttestationPlanMismatch")
 
@@ -191,6 +201,8 @@ def verify_confidential_driver(config, plan, context, driver, gateway, provider_
                 "bootstrap_json": bootstrap,
             }
             expected_workload = {key: workload[key] for key in ("runtime_class_name", "init_data")}
+            if "experimental_storage_json" in workload:
+                expected_workload["experimental_storage_json"]=workload["experimental_storage_json"]
             for role, expected in (("supervisor", expected_supervisor), ("workload", expected_workload)):
                 if placement[role].get("manual_launch_review") is True:
                     expected["manual_launch_review"] = True
@@ -320,3 +332,13 @@ def verify(config, plan, get):
         except attestation.AttestationError as exc:
             raise BoundaryError(str(exc)) from None
     verify_confidential_plan(config, plan, confidential)
+    if plan.get("schemaVersion")==3:
+        from . import storage_contract,storage_admission,bootstrap_binding,storage_lifecycle
+        try:
+            for value in storage_contract.validate_plan(plan).values():
+                storage_admission.verify(value,get)
+                bootstrap_binding.verify_guard(value,get)
+                storage_lifecycle.verify(value,get)
+        except (ValueError,KeyError,TypeError) as error:
+            reason=str(error) if isinstance(error,(storage_contract.StorageContractError,storage_admission.AdmissionError,bootstrap_binding.BootstrapError,storage_lifecycle.LifecycleError)) else "ConfidentialStoragePlanRejected"
+            raise BoundaryError(reason) from None

@@ -37,7 +37,8 @@ def source_digest():
     return a.digest({name:hashlib.sha256((root/name).read_bytes()).hexdigest() for name in (
         'bootstrap_binding.py','storage_contract.py','storage_admission.py',
         'launch_approval.py','launch_authority.py','attestation.py','storage_policy.py',
-        'storage_runtime_policy.py','crio_policy.py','policy_assets/rules.rego',
+        'storage_runtime_policy.py','storage_lifecycle.py','storage_approval.py',
+        'compiler.py','boundary.py','adapters.py','reconcile.py','serve.py','guest_initialize.py','preflight.py','crio_policy.py','policy_assets/rules.rego',
         'policy_assets/vendor-settings.json')})
 
 

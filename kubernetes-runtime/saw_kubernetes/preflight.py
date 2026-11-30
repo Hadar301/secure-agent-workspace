@@ -493,6 +493,21 @@ def _attestation_module():
 def verify_attestation(site, mode, read, probe_kbs=None):
     """Check restrictive launch policies, public approvals, and Trustee HTTPS."""
     module = _attestation_module()
+    if isinstance(site,dict) and 'confidentialStorageContracts' in site:
+        import importlib
+        import sys
+        from pathlib import Path
+        canonical=Path(__file__).resolve().parent
+        if canonical.name=='saw_kubernetes' and str(canonical.parent) not in sys.path:
+            sys.path.insert(0,str(canonical.parent))
+        try:
+            storage=importlib.import_module('saw_kubernetes.storage_contract')
+        except ImportError:
+            raise PreflightError('ConfidentialStorageRuntimePackageUnavailable') from None
+        try:
+            storage.validate_site(site,mode)
+        except storage.StorageContractError:
+            raise PreflightError('ConfidentialStoragePlanRejected') from None
     try:
         return module.verify_deployment(site, read, mode, probe_kbs)
     except module.AttestationError as exc:

@@ -132,7 +132,8 @@
                 "properties": {
                   "manual_launch_review": {"type": "boolean"},
                   "runtime_class_name": {"type": "string", "minLength": 1},
-                  "init_data": {"type": "string", "pattern": "^[A-Za-z0-9+/]+={0,2}$", "maxLength": 200000}
+                  "init_data": {"type": "string", "pattern": "^[A-Za-z0-9+/]+={0,2}$", "maxLength": 200000},
+                  "experimental_storage_json": {"type": "string", "minLength": 1, "maxLength": 262144}
                 },
                 "required": ["runtime_class_name", "init_data"]
               }

@@ -12,11 +12,11 @@ import sys
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kubernetes-runtime"))
-from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority, storage_contract, bootstrap_binding, storage_policy
+from saw_kubernetes import attestation, launch_approval as launch, launch_authority as authority, storage_contract, bootstrap_binding, storage_policy, storage_lifecycle
 
 
 OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
-              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "compile-storage-policy", "compile-storage-initdata", "bind-bootstrap-policy"]
+              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "compile-storage-policy", "compile-storage-initdata", "bind-bootstrap-policy", "capture-initialization", "approve-initialization"]
 
 
 def unique(pairs):
@@ -63,7 +63,7 @@ def execute(args, client):
     if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", args.namespace)
             or not re.fullmatch(r"[a-f0-9]{64}", args.boundary_sha256)):
         raise launch.LaunchError("ConfidentialLaunchNameRejected")
-    no_pod = args.operation in {"initialize-authority", "revoke-instance"}
+    no_pod = args.operation in {"initialize-authority", "revoke-instance", "approve-initialization"}
     if not no_pod and (not args.pod or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", args.pod) or ".." in args.pod):
         raise launch.LaunchError("ConfidentialLaunchNameRejected")
     storage = load(args.storage_approval) if args.storage_approval else None
@@ -148,10 +148,23 @@ def execute(args, client):
     if args.operation == "revoke-instance":
         if not args.pod_uid or not args.entry_sha256:
             raise launch.LaunchError("ConfidentialInstanceRevocationRequired")
-        obj = mutate_authority(lambda current: authority.revoke_patch(current, config, args.boundary_sha256,
-                                                                      args.pod_uid, args.entry_sha256))
+        def revocation(current):
+            if isinstance(storage,dict) and storage.get("schemaVersion")==3:
+                if not args.approval or not args.approved_sha256:
+                    raise launch.LaunchError("ConfidentialInstanceRevocationReviewRequired")
+                storage_lifecycle.verify_revocation(storage,args.pod_uid,args.entry_sha256,
+                    load(args.approval),args.approved_sha256,read)
+            return authority.revoke_patch(current,config,args.boundary_sha256,args.pod_uid,args.entry_sha256)
+        obj = mutate_authority(revocation)
         return {"reason": "ConfidentialPublicApprovalRevoked", "podUID": args.pod_uid,
                 "dataSHA256": attestation.digest(obj.get("data", {}))}
+    if args.operation == "approve-initialization":
+        if storage is None or config is None or not args.approval or not args.approved_sha256:
+            raise launch.LaunchError("ConfidentialInitializationApprovalRequired")
+        evidence = load(args.approval)
+        obj = mutate_authority(lambda current: storage_lifecycle.approve_patch(
+            current,storage,evidence,args.approved_sha256,read))
+        return {"reason":"ConfidentialInitializationApproved","dataSHA256":attestation.digest(obj["data"])}
     if args.operation == "reserve":
         if not args.manifest:
             raise launch.LaunchError("ConfidentialLaunchManifestRequired")
@@ -181,6 +194,13 @@ def execute(args, client):
                 "podSHA256": launch.pod_digest(created)}
     state = observed()
     pod, namespace, runtime = state
+    if args.operation == "capture-initialization":
+        if storage is None or not args.output:
+            raise launch.LaunchError("ConfidentialInitializationApprovalRequired")
+        result = storage_lifecycle.capture(pod,storage,read)
+        fd = os.open(args.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w") as stream:stream.write(attestation.canonical(result)+"\n")
+        return {"reason":"ConfidentialInitializerCompletionCaptured","completionSHA256":attestation.digest(result)}
     if args.operation == "bind-bootstrap-policy":
         if (not isinstance(storage, dict) or "bootstrapBinding" not in storage
                 or not args.initdata_annotation or not args.output
@@ -329,7 +349,7 @@ def main(argv=None):
         result = execute(args, OcClient(args.context))
         print(json.dumps(result, sort_keys=True))
         return 0
-    except (launch.LaunchError, authority.AuthorityError, storage_contract.StorageContractError, bootstrap_binding.BootstrapError, storage_policy.PolicyError) as exc:
+    except (launch.LaunchError, authority.AuthorityError, storage_contract.StorageContractError, bootstrap_binding.BootstrapError, storage_policy.PolicyError, storage_lifecycle.LifecycleError) as exc:
         print(str(exc), file=sys.stderr)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired, yaml.YAMLError):
         print("ConfidentialLaunchInputOrApiRejected", file=sys.stderr)

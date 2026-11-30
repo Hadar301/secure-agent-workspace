@@ -21,6 +21,10 @@
 {{- range $user := $users }}
 {{- $site := index $config.containerSites $user.name }}
 {{- if not $site }}{{ fail (printf "user %q: deployment.mode=container requires a containerSites entry" $user.name) }}{{ end }}
+{{- if hasKey $site "confidentialStorageContracts" }}
+{{- $runtimeImage := dig "enrollment" "image" (dig "automaticEnrollment" "image" "" $site) $site }}
+{{- if or (not $runtimeImage) (ne $.Values.projection.image $runtimeImage) }}{{ fail "ConfidentialStorageProjectorImageRequired" }}{{ end }}
+{{- end }}
 {{- $_ := set $site "observer" (dict "namespace" $.Release.Namespace "serviceAccount" $name) }}
 {{- end }}
 ---

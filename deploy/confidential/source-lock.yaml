@@ -61,9 +61,9 @@ experimentalStorageLaunch:
   celEngine: github.com/google/cel-go@v0.26.0
   files:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
-    sha256: 4ca150dd6817072f72fb0972537869070640ff9fe45c480ff75e1dbd41679465
+    sha256: 0c564dae76fbf15e0803b1251e399b711b8e039201afe8c90cb5acb9784cec34
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
-    sha256: 4a7ea054eae11959a59c86321f0ecc836d24ed0fd49e97128e1b13ec37b92a28
+    sha256: 478a7cf927d0196936d08fbcef005a82a1ed4cfcb481255d88599a81bd7589bd
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
     sha256: d0cf289e52510b01108ec44f6f501d6397b39cc19742189a7073f5181816ec43
   - path: deploy/confidential/pod-fields/main.go
@@ -75,25 +75,65 @@ experimentalStorageLaunch:
   - path: deploy/confidential/admission-test/go.sum
     sha256: 4929c00222a2f20f6e321f6d0f76bc9846ae6489bb273c284c4a2b492b5e8535
   - path: kubernetes-runtime/saw_kubernetes/launch_authority.py
-    sha256: e0c9f23565e315d52e118aa9eedd46987907bdad042fed7a028396382f3ace6b
+    sha256: 1611afe485ed2508a5578e94b5cb8c5072ede7c47843481e74b2676f456f054c
   - path: scripts/saw-confidential-launch.py
-    sha256: 7691148cfc35e29a93973fd0afee3b8a8dbc22026e4d4d2ce8a696f5b5cbed3a
+    sha256: 8b8206c2c58367ce36f7713c399544e33a7fabdd0eab1f18090fc7a25eed531a
   - path: kubernetes-runtime/saw_kubernetes/bootstrap_binding.py
-    sha256: c8944b9f34d58cd1c1373cbecbe7336d19533adc076e76797d6a8393811cf393
+    sha256: 815c56467c70c229e61f58b08724a6c00a4d5597657e46d1fe79651459b30d5f
   - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
-    sha256: 7469bb011cea7fbb6a810f973997717b08c678522d4debbea31ca18639c45d43
+    sha256: 9f9ab8dd1d4f9d1df884b63fa77e29bf98530c78a2b2fb577c08ab0fd1eaf8d4
   - path: scripts/confidential-artifacts.py
-    sha256: 18479018fef776e29bbc75953635e56a317bde58892e7a15b518a5f2d46a3e29
+    sha256: 464aea652886b019fcad6c020436ad4169880c4351c8fe6f3226063e55e3db18
   - path: deploy/confidential/admission-test/secret_template_test.go
     sha256: a2b7de9846692bb57583780b83cd7104a1e750b1f2cf8582dbef6e0bc4e2df5d
   - path: kubernetes-runtime/saw_kubernetes/storage_policy.py
-    sha256: 226b4380e1fee6355da049ee2f0c9afb8e45bc7638bedd4530f90f5fb5f7ce81
+    sha256: 7fc816a33d92b9bcfe503794ac680e558f50ce5b426094137b3e4fa07539a29d
   - path: kubernetes-runtime/saw_kubernetes/storage_runtime_policy.py
     sha256: 229ce25e9bd7f5f941f9f98068c098bc9c903f6b056a03f25d3e05c509b1d665
   - path: kubernetes-runtime/saw_kubernetes/policy_assets/rules.rego
     sha256: 1a755a5cf6cc6433ee79093a9cb48aff74a03dcf6e907da0157ea2860e32754d
   - path: kubernetes-runtime/saw_kubernetes/policy_assets/vendor-settings.json
     sha256: c542084030cab02298e56dff6f2e070827b519361cdfff1cdc0e5e0e52bdd887
+  - path: kubernetes-runtime/saw_kubernetes/storage_lifecycle.py
+    sha256: c34a3b16ccea7bc66c1bc3489372a8c00c40202c3b6978c6efbbee8d945d7287
+  - path: kubernetes-runtime/saw_kubernetes/compiler.py
+    sha256: 0e75d9040757ac69db15b5d25c49b212e79fcb8761c0e09783557cfb49046ba2
+  - path: kubernetes-runtime/saw_kubernetes/boundary.py
+    sha256: 2457700ea18f4b70e7f414a0e750eec1ba0cf1e8e18fd473ee7a0f334228bb10
+  - path: kubernetes-runtime/saw_kubernetes/adapters.py
+    sha256: aececa6fa83b1b4ba8e42a5d6fd569a80e57e497a688136912efeda83db291c8
+  - path: kubernetes-runtime/saw_kubernetes/reconcile.py
+    sha256: d63c1e64b3a5a887c3eb77ea28b28f173f97ceeb2111c3dbc3571631c47e9890
+  - path: kubernetes-runtime/saw_kubernetes/serve.py
+    sha256: a0402e2e34e6095560e9133f06752e5daf91da5d9dc7e8d651f4aaa0dec999dc
+  - path: kubernetes-runtime/saw_kubernetes/guest_initialize.py
+    sha256: 126b344b8cbe7dca91a9e920ce97b8b6faa912c36f56e44d07f61d6ffcb23c65
+  - path: kubernetes-runtime/saw_kubernetes/storage_approval.py
+    sha256: 4bf8b238537c274a35b16c975a19c6bede9bf46a0f4d6fe01051ed29cb23819f
+  - path: charts/saw-portal-container/templates/stack.yaml
+    sha256: 54efc1c7edb2f32acf8595a2d94d551225da1a3c2caa0e30a33f9aef9e0102be
+  - path: charts/saw-portal-container/templates/auto-enroll.yaml
+    sha256: 25e1d9546c89c09c835a63d79b0b1d22a63ac260ba31a4b8543047ba83ed405c
+  - path: charts/saw-portal-container/templates/enrolled-runtime.yaml
+    sha256: bff89eb777433c8ef8f4865ce4acb8581854faedfc50a2460be1704614b5e99b
+  - path: charts/saw-portal-container/files/enroll.py
+    sha256: 163d481acc3e85f8a2cab9f493f8238627b5cd124f8b2877b26adc82f094d3c3
+  - path: charts/saw-users/files/workspace.py
+    sha256: 56e1fecaac6a74c43c69e7915d4090d5f28013c52a7134e5979548c50b540524
+  - path: charts/saw-kubernetes-controller/templates/controller.yaml
+    sha256: a6c14b6ecb5b7253401635a1d86a58123a96080379b2a3a7a8fa18f0d65b3edc
+  - path: charts/openshell-saw-kubernetes/templates/gateway-config.yaml
+    sha256: f72939e47a35cccb25b8ef0a68f6895439bbcd9917c14b2a84952f6a3ef69b19
+  - path: charts/openshell-saw-kubernetes/values.schema.json
+    sha256: 7274d66651d37b3fbe4635193212e5d99b94b7cab28d89fb497aada70664a6ba
+  - path: deploy/confidential/openshell-confidential.patch
+    sha256: 0947bcc5d6b5433c66a01cee749a1fe88b85122fb105906d3b5ea78f8e6e0698
+  - path: charts/saw-users/templates/projector.yaml
+    sha256: fba15d38f11725d34b4009597e47b0288f19c954af9f874f23c900b06469097a
+  - path: charts/openshell-rhdh/files/workspace.py
+    sha256: 56e1fecaac6a74c43c69e7915d4090d5f28013c52a7134e5979548c50b540524
+  - path: kubernetes-runtime/saw_kubernetes/preflight.py
+    sha256: 19e7c08083378c0eed09b02e9f66c38cb4af6098ac164b9329bd774253d303d1
   nativeSidecarParser:
     repository: https://github.com/openshift/kata-containers
     revision: b17f640901e87e620ab74db428e8e0883cb91b81
@@ -108,7 +148,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: da263d146fe3c8e36395210a2f2e03561974336851cae512aa8449ac7f2d4617
+    sourceSHA256: ca1322f2a46cd34a4e384bc0a1ffc90ed4c7ca885d498301976eead23baad9d0
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

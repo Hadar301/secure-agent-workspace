@@ -155,7 +155,7 @@ def test_prepare_checks_both_complete_reserved_shapes(monkeypatch,enrolled,role)
     assert all('/secrets/' not in path for path in calls)
     data=json.loads(result['policy'].split('\n\npolicy_data := ',1)[1].replace(a.IDENTITY_MARKER,'null'))
     assert data['saw_storage']['podUID']==pod['metadata']['uid']
-    assert data['saw_storage']['storageBoundarySHA256']==a.digest(config)
+    assert data['saw_storage']['launchInputsSHA256']==storage_contract.launch_inputs_digest(config)
     actual={c['OCI']['Annotations'].get('io.kubernetes.cri.container-name'):c for c in data['containers'][1:]}
     for name,container in actual.items():
         tokens=[x for x in container['OCI']['Mounts'] if x['destination']==storage_contract.TOKEN_PATH]
@@ -319,3 +319,55 @@ def test_canonical_encoder_rejects_unsupported_input(change):
     elif change=='not-text': values['cdh.toml']={'private':'PRIVATE_INPUT'}
     else: values['policy.rego']='x'*(1024*1024+1)
     with pytest.raises(a.AttestationError,match='^AttestationInitdataRejected$'):a.encode_initdata(values)
+
+
+def test_measurement_does_not_depend_on_the_snapshots_that_approve_it(enrolled):
+    pod,config,objects=reserved(enrolled,'workload')
+    document,_=storage_contract.generator_input(pod,config,objects.__getitem__)
+    generated=m.assets()[0].decode().rstrip()+'\n\npolicy_data := '+json.dumps(fixture_generated(document,'workload'))
+    first=m._compile(pod,document,config,generated,PROFILE)
+    changed=copy.deepcopy(config)
+    for key in ('resourcePolicy','referenceValues','qualification'):changed['attestation']['references'][key]['sha256']='f'*64
+    changed['attestation']['referenceSet']='e'*64
+    assert a.digest(changed)!=a.digest(config)
+    assert storage_contract.launch_inputs_digest(changed)==storage_contract.launch_inputs_digest(config)
+    assert m._compile(pod,document,changed,generated,PROFILE)==first
+    # The full snapshot check still rejects a different live RVPS object.
+    expected=config['attestation']['references']
+    observations={'trustee':{'spec':{}},'resourcePolicy':{'data':{}},'referenceValues':{'data':{}}}
+    with pytest.raises(storage_contract.StorageContractError,match='^ConfidentialStorageTrusteeApprovalChanged$'):
+        storage_contract.verify_release_references(config,expected,observations)
+
+
+@pytest.mark.parametrize('change',['kbs','tee','runtime','image-policy','object-uid','subject','bundle','platform','attestation-code','trustee'])
+def test_measured_launch_inputs_keep_the_security_boundary(enrolled,change):
+    config,_=enrolled;before=storage_contract.launch_inputs_digest(config)
+    if change=='kbs':config['attestation']['kbsURL']='https://other.example.test'
+    elif change=='tee':config['attestation']['tee']='tdx'
+    elif change=='runtime':config['runtimeClass']['uid']='00000000-0000-4000-8000-000000009999'
+    elif change=='image-policy':config['attestation']['imagePolicy']['transports']['docker']['registry.example.test'][0]['keyPath']='/public/other.pem'
+    elif change=='object-uid':config['attestation']['references']['referenceValues']['uid']='00000000-0000-4000-8000-000000009999'
+    elif change=='platform':config['attestation']['references']['peerPods']['sha256']='f'*64
+    elif change=='attestation-code':config['attestation']['references']['attestationPolicy']['sha256']='f'*64
+    elif change=='trustee':config['attestation']['references']['trustee']['sha256']='f'*64
+    elif change=='subject':config['identity']['subject']='00000000-0000-4000-8000-000000009999';config['bundle']['subject']=config['identity']['subject']
+    else:config['bundle']['subject']='00000000-0000-4000-8000-000000009999'
+    try:after=storage_contract.launch_inputs_digest(config)
+    except storage_contract.StorageContractError:return
+    assert after!=before
+
+
+def test_complete_preparation_stays_stable_after_loading_its_reference(enrolled,monkeypatch):
+    pod,config,objects=reserved(enrolled,'workload');fake_generated(monkeypatch,'workload')
+    first=m.prepare_initdata(pod,config,objects.__getitem__,PROFILE)
+    changed=copy.deepcopy(config)
+    changed['attestation']['referenceSet']=a.digest({'measurement':first['initdata']['sha256']})
+    changed['attestation']['references']['referenceValues']['sha256']=a.digest({'loaded':first['initdata']['sha256']})
+    for resource in storage_admission.resources(changed):
+        kind='validatingadmissionpolicies' if resource['kind']=='ValidatingAdmissionPolicy' else 'validatingadmissionpolicybindings'
+        path='/apis/admissionregistration.k8s.io/v1/'+kind+'/'+resource['metadata']['name']
+        old=objects[path];resource['metadata']=old['metadata'];resource.update({k:old[k] for k in ('status',) if k in old});objects[path]=resource
+    second=m.prepare_initdata(pod,changed,objects.__getitem__,PROFILE)
+    assert second['request']['storageBoundarySHA256']!=first['request']['storageBoundarySHA256']
+    assert second['initdata']['annotation']==first['initdata']['annotation']
+    assert second['initdata']['sha256']==first['initdata']['sha256']

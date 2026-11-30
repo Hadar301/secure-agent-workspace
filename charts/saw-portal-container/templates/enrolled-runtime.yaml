@@ -135,6 +135,9 @@ spec:
             owner: {{ $u | quote }}
             registration: {{ $reg | quote }}
             installation: {{ $.Values.installationID | quote }}
+{{- with $b.confidentialAttestation.storageContracts }}
+            storageContracts: {{ . | toJson }}
+{{- end }}
 {{- end }}
           intent: saw-runtime-intent
           profile: saw-bom-profiles

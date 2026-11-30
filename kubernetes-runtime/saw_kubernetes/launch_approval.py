@@ -346,6 +346,9 @@ def storage_snapshot(pod, storage):
     if isinstance(storage, dict) and storage.get("schemaVersion") == 3:
         from . import storage_contract
         try:
+            if pod["metadata"]["labels"]["openshell.ai/boundary-role"] == "supervisor":
+                storage_contract.validate(storage)
+                return None
             return storage_contract.snapshot(storage, pod["metadata"]["labels"]["openshell.ai/boundary-role"])
         except (ValueError, KeyError, TypeError):
             raise LaunchError("ConfidentialStorageBoundaryRejected") from None

@@ -626,3 +626,50 @@ def test_schema2_compiler_does_not_accept_the_schema3_helper_path(enrolled):
     pod = observed(enrolled)
     with pytest.raises(a.AttestationError, match='^LaunchPolicyInputRejected$'):
         a.launch_policy_input(pod)
+
+
+def supervisor_observed(enrolled):
+    config,objects=enrolled
+    objects['/api/v1/namespaces/saw-alice'].update(kind='Namespace')
+    objects['/api/v1/namespaces/saw-alice']['metadata']['name']='saw-alice'
+    baseline=config['attestation']['launchPolicies']['default/notebook']['supervisor']['pod']
+    baseline['spec']['schedulingGates']=[{'name':a.MANUAL_LAUNCH_GATE}]
+    config['attestation']['policyDigest']=a.digest(config['attestation']['launchPolicies'])
+    for kind,item,identity in zip(('validatingadmissionpolicies','validatingadmissionpolicybindings'),storage_admission.resources(config),(uid(700),uid(701))):
+        item['metadata']['uid']=identity;ready_policy(item)
+        objects['/apis/admissionregistration.k8s.io/v1/'+kind+'/'+item['metadata']['name']]=item
+    pod=copy.deepcopy(baseline)
+    pod['metadata'].update(name='supervisor',uid=uid(105),resourceVersion='1',namespace=config['namespace']['name'],
+        ownerReferences=[{'kind':'Sandbox','apiVersion':'agents.x-k8s.io/v1beta1','name':'default--notebook',
+            'uid':uid(600),'controller':True,'blockOwnerDeletion':True}])
+    pod['metadata'].setdefault('labels',{})['openshell.ai/boundary-role']='supervisor'
+    pod['metadata'].setdefault('annotations',{})[a.ANNOTATION]=base64.b64encode(gzip.compress(b'public-reviewed-supervisor')).decode()
+    return pod
+
+
+def test_schema3_supervisor_keeps_its_nonroot_boundary(enrolled):
+    config,objects=enrolled;pod=supervisor_observed(enrolled)
+    assert m.verify(pod,config,objects.__getitem__)=={'storageBoundarySHA256':a.digest(config)}
+    assert launch_approval.storage_snapshot(pod,config) is None
+    request=launch_approval.capture(pod,objects['/api/v1/namespaces/saw-alice'],
+        objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote'],a.digest(config),
+        storage=config,read=objects.__getitem__,authority=config['authority'])
+    from saw_kubernetes import launch_authority
+    entry=launch_authority.entry_from_request(config['authority'],a.digest(config),request,
+        pod['metadata']['annotations'][a.ANNOTATION],'supervisor','b'*64)
+    assert entry['role']=='supervisor'
+    assert 'storageSHA256' not in request
+
+
+@pytest.mark.parametrize('change',['image','command','privilege','helper','runtime-uid','runtime-hash','namespace'])
+def test_schema3_supervisor_rejects_changed_launch_inputs(enrolled,change):
+    config,objects=enrolled;pod=supervisor_observed(enrolled)
+    if change=='image':pod['spec']['containers'][0]['image']='PRIVATE_INPUT'
+    elif change=='command':pod['spec']['containers'][0]['command']=['PRIVATE_INPUT']
+    elif change=='privilege':pod['spec']['containers'][0]['securityContext']['privileged']=True
+    elif change=='helper':pod['spec'].setdefault('initContainers',[]).append(copy.deepcopy(config['pods']['workload']['spec']['initContainers'][0]))
+    elif change=='runtime-uid':objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote']['metadata']['uid']=uid(999)
+    elif change=='runtime-hash':objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote']['overhead']={'podFixed':{'memory':'1Gi'}}
+    else:pod['metadata']['namespace']='foreign'
+    with pytest.raises((m.StorageContractError,ValueError)) as error:m.verify(pod,config,objects.__getitem__)
+    assert 'PRIVATE_INPUT' not in str(error.value)

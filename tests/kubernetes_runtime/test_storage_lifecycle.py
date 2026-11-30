@@ -1,0 +1,186 @@
+"""Sequential initialization uses public synthetic identities, not a cluster."""
+import copy
+from datetime import datetime,timedelta,timezone
+import json
+
+import pytest
+
+from saw_kubernetes import attestation as a,storage_contract,storage_admission,launch_approval,launch_authority
+from saw_kubernetes import storage_lifecycle as m
+from .test_storage_contract import enrolled,setup,bound_setup,observed,ready_policy,uid
+from .test_bootstrap_binding import bound
+
+NOW=datetime(2030,1,1,tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def initialized(bound):
+    _,config,objects,_,_=bound
+    config['lifecycle']={'mode':'administrator-sequential'}
+    for resource in storage_admission.all_resources(config):
+        name=resource['metadata']['name'];is_policy=resource['kind']=='ValidatingAdmissionPolicy'
+        kind='validatingadmissionpolicies' if is_policy else 'validatingadmissionpolicybindings'
+        identity=(801 if is_policy else 802) if name.endswith('-bootstrap-v3') else (700 if is_policy else 701)
+        resource['metadata']['uid']=uid(identity);ready_policy(resource)
+        objects['/apis/admissionregistration.k8s.io/v1/'+kind+'/'+name]=resource
+    cfg=config['authority'];boundary=a.digest(config)
+    obj={'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':cfg['configMap']['name'],'namespace':cfg['namespace']['name'],
+        'uid':cfg['configMap']['uid'],'resourceVersion':'1'},'data':{}}
+    obj['data']=launch_authority.initialize_patch(obj,cfg,boundary)[-1]['value']
+    path='/api/v1/namespaces/saw-alice/configmaps/'+cfg['configMap']['name'];objects[path]=obj
+    pod=observed((config,objects),'initializer')
+    request=launch_approval.capture(pod,objects['/api/v1/namespaces/saw-alice'],
+        objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote'],boundary,storage=config,read=objects.__getitem__,authority=cfg)
+    obj['data']=launch_authority.publish_patch(obj,cfg,boundary,request,pod['metadata']['annotations'][a.ANNOTATION],'initializer','a'*64)[-1]['value']
+    pod['spec']['schedulingGates']=[];pod['spec']['nodeName']=config['transportNode']['name']
+    pod['status']={'phase':'Succeeded','containerStatuses':[{'name':'initializer','state':{'terminated':{'exitCode':0,'finishedAt':'2029-12-31T23:59:00Z'}}}]}
+    owner=pod['metadata']['ownerReferences'][0]
+    job={'metadata':{'uid':owner['uid']},'status':{'conditions':[{'type':'Complete','status':'True'}]}}
+    objects['/apis/batch/v1/namespaces/saw-alice/jobs/'+owner['name']]=job
+    completion=m.capture(pod,config,objects.__getitem__)
+    obj['data']=launch_authority.revoke_patch(obj,cfg,boundary,pod['metadata']['uid'],
+        a.digest(launch_authority._entries(obj,cfg,boundary)[pod['metadata']['uid']]))[-1]['value']
+    objects['/api/v1/namespaces/saw-alice/pods']={'items':[]}
+    objects['/apis/batch/v1/namespaces/saw-alice/jobs']={'items':[]}
+    group=config['storage']['volumes'][0]['volumeID'].rsplit('/providers/',1)[0]
+    evidence={'schemaVersion':1,'completion':completion,'checkedAt':'2030-01-01T00:00:00Z','expiresAt':'2030-01-01T00:05:00Z',
+        'checks':{k:True for k in ('attestedInitializer','successfulCompletion','cloudVMRemoved','cloudDisksDetached','previousInstanceRevoked')},
+        'cloud':{'vm':{'id':group+'/providers/Microsoft.Compute/virtualMachines/initializer','vmId':uid(999)},
+                 'virtualMachines':{'items':[]},'disks':[{'id':v['volumeID'],'managedBy':None,'managedByExtended':[],'diskState':'Unattached'} for v in config['storage']['volumes']]}}
+    return pod,config,objects,obj,evidence
+
+
+def test_completion_and_cleanup_create_only_a_conflict_protected_public_patch(initialized):
+    _,config,objects,obj,evidence=initialized
+    before=copy.deepcopy(initialized)
+    patch=m.approve_patch(obj,config,evidence,a.digest(evidence),objects.__getitem__,now=NOW)
+    assert initialized==before
+    assert patch[0]=={'op':'test','path':'/metadata/uid','value':obj['metadata']['uid']}
+    assert patch[1]=={'op':'test','path':'/metadata/resourceVersion','value':'1'}
+    obj['data']=patch[-1]['value']
+    value=m.receipt(obj['data'],config['authority'],a.digest(config))
+    assert value['bundleSHA256']==a.digest(config['bundle'])
+    assert value['initializerPodUID']==evidence['completion']['initializerPodUID']
+    assert m.verify(config,objects.__getitem__)==a.digest(value)
+    assert m.approve_patch(obj,config,evidence,a.digest(evidence),objects.__getitem__,now=NOW)==[]
+
+
+@pytest.mark.parametrize('change',['missing','hash','expired','future','long','check','bundle','boundary','vm','vm-id','disk','foreign-disk','paging','pod','job','record','metadata','extra'])
+def test_cleanup_or_authority_gaps_block_publication(initialized,change):
+    pod,config,objects,obj,evidence=initialized
+    if change=='missing': del evidence['checks']['cloudVMRemoved']
+    elif change=='expired': evidence['expiresAt']='2030-01-01T00:00:00Z'
+    elif change=='future': evidence['checkedAt']='2030-01-01T00:01:00Z'
+    elif change=='long': evidence['expiresAt']='2030-01-01T00:30:00Z'
+    elif change=='check': evidence['checks']['attestedInitializer']=False
+    elif change=='bundle': evidence['completion']['bundleSHA256']='b'*64
+    elif change=='boundary': evidence['completion']['boundarySHA256']='b'*64
+    elif change=='vm': evidence['cloud']['virtualMachines']['items']=[evidence['cloud']['vm']]
+    elif change=='vm-id': evidence['cloud']['virtualMachines']['items']=[{**evidence['cloud']['vm'],'id':'another-name'}]
+    elif change=='disk': evidence['cloud']['disks'][0]['managedBy']='PRIVATE_INPUT'
+    elif change=='foreign-disk': evidence['cloud']['disks'][0]['id']='PRIVATE_INPUT'
+    elif change=='paging': objects['/api/v1/namespaces/saw-alice/pods']['metadata']={'continue':'page2'}
+    elif change=='pod': objects['/api/v1/namespaces/saw-alice/pods']['items']=[pod]
+    elif change=='job': objects['/apis/batch/v1/namespaces/saw-alice/jobs']['items']=[{'metadata':{'uid':evidence['completion']['jobUID']}}]
+    elif change=='record':
+        volume=config['storage']['volumes'][0];control=config['storage']['transport']['namespace']
+        objects['/apis/confidentialcontainers.org/v1alpha1/namespaces/'+control+'/peerpodvolumes/'+volume['recordName']]['spec']['vmID']='PRIVATE_INPUT'
+    elif change=='metadata': obj['metadata']['uid']=uid(9999)
+    elif change=='extra': evidence['unapproved']='PRIVATE_INPUT'
+    before=copy.deepcopy(obj)
+    with pytest.raises(m.LifecycleError) as error:
+        m.approve_patch(obj,config,evidence,'0'*64 if change=='hash' else a.digest(evidence),objects.__getitem__,now=NOW)
+    assert obj==before
+    assert 'PRIVATE_INPUT' not in str(error.value)
+
+
+def test_workload_cannot_prepare_without_completed_initialization(initialized):
+    _,config,objects,_,_=initialized
+    pod=observed((config,objects))
+    with pytest.raises(storage_contract.StorageContractError,match='^ConfidentialInitializationRequired$'):
+        storage_contract.verify(pod,config,objects.__getitem__)
+
+
+@pytest.mark.parametrize('change',['exit','running','spec','job','uid'])
+def test_capture_rejects_unverified_initializer_result(initialized,change):
+    pod,config,objects,obj,evidence=initialized
+    # Restore the exact previously reviewed entry before testing capture.
+    restored=copy.deepcopy(pod);restored.pop('status');restored['spec'].pop('nodeName');restored['spec']['schedulingGates']=config['pods']['initializer']['spec']['schedulingGates']
+    request=launch_approval.capture(restored,objects['/api/v1/namespaces/saw-alice'],objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote'],
+        a.digest(config),storage=config,read=objects.__getitem__,authority=config['authority'])
+    obj['data']=launch_authority.publish_patch(obj,config['authority'],a.digest(config),request,
+        restored['metadata']['annotations'][a.ANNOTATION],'initializer','a'*64)[-1]['value']
+    if change=='exit': pod['status']['containerStatuses'][0]['state']['terminated']['exitCode']=1
+    elif change=='running': pod['status']['phase']='Running'
+    elif change=='spec': pod['spec']['containers'][0]['command']=['PRIVATE_INPUT']
+    elif change=='job':
+        owner=pod['metadata']['ownerReferences'][0];objects['/apis/batch/v1/namespaces/saw-alice/jobs/'+owner['name']]['status']['conditions']=[]
+    else: pod['metadata']['uid']=uid(888)
+    with pytest.raises(m.LifecycleError,match='^ConfidentialInitializerCompletionRejected$'):m.capture(pod,config,objects.__getitem__)
+
+
+def test_native_admission_requires_initialization_before_workload_stage(initialized,tmp_path):
+    import shutil
+    if not shutil.which('saw-admission-eval'):pytest.skip('Build the pinned CEL evaluator')
+    from .test_storage_admission_decisions import decisions
+    from .test_bootstrap_admission import evaluate
+    _,config,objects,_,evidence=initialized
+    policy,cases=decisions(config,(config,objects))
+    for case in cases:
+        data=case['input']['params']['data'];obj=case['input']['object']
+        key='pod.'+obj['metadata'].get('uid','')+'.'
+        if data.get(key+'role')=='workload':
+            data.update({key+'bootstrapSecretName':next(v['secret']['secretName'] for v in obj['spec']['volumes'] if v['name']=='openshell-sandbox-bootstrap'),
+                         key+'bootstrapSecretUID':uid(803),key+'bootstrapSHA256':'a'*64})
+        if obj['metadata'].get('labels',{}).get('openshell.ai/boundary-role')=='workload' and a.ANNOTATION in obj['metadata'].get('annotations',{}):
+            case['allowed']=False
+    sample=copy.deepcopy(next(v for v in cases if v['name']=='workload-admin-stages-approved-policy'))
+    sample['name']='initialization-unlocks-reviewed-workload';sample['allowed']=True
+    values={'version':'1',**evidence['completion'],'evidenceSHA256':a.digest(evidence)}
+    sample['input']['params']['data'].update({m.PREFIX+k:v for k,v in values.items()})
+    cases.append(sample)
+    missing=copy.deepcopy(sample);missing['name']='changed-bundle-remains-blocked';missing['allowed']=False
+    missing['input']['params']['data'][m.PREFIX+'bundleSHA256']='c'*64;cases.append(missing)
+    evaluate(tmp_path,policy,cases)
+
+
+def revocable(initialized):
+    pod,config,objects,obj,_=initialized
+    restored=copy.deepcopy(pod);restored.pop('status');restored['spec'].pop('nodeName');restored['spec']['schedulingGates']=config['pods']['initializer']['spec']['schedulingGates']
+    request=launch_approval.capture(restored,objects['/api/v1/namespaces/saw-alice'],objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote'],
+        a.digest(config),storage=config,read=objects.__getitem__,authority=config['authority'])
+    obj['data']=launch_authority.publish_patch(obj,config['authority'],a.digest(config),request,
+        restored['metadata']['annotations'][a.ANNOTATION],'initializer','a'*64)[-1]['value']
+    entry=launch_authority._entries(obj,config['authority'],a.digest(config))[pod['metadata']['uid']]
+    references={}
+    for key in ('trustee','resourcePolicy','referenceValues'):
+        expected=config['attestation']['references'][key]
+        value={'metadata':{'uid':expected['uid'],'generation':1},'spec':{'replicas':1},
+            'status':{'observedGeneration':1,'readyReplicas':1,'availableReplicas':1,'updatedReplicas':1}} if key=='trustee' else {
+                'metadata':{'uid':expected['uid']},'data':{'revocation':'public-reviewed-snapshot'}}
+        objects[expected['path']]=value
+        references[key]={'path':expected['path'],'uid':expected['uid'],'sha256':a.digest(value['spec' if key=='trustee' else 'data'])}
+    proof={'schemaVersion':1,'boundarySHA256':a.digest(config),'podUID':pod['metadata']['uid'],'entrySHA256':a.digest(entry),
+        'checkedAt':'2030-01-01T00:00:00Z','expiresAt':'2030-01-01T00:05:00Z',
+        'checks':{'trusteeAccessRevoked':True,'trusteeLoadedHashesMatch':True},'references':references}
+    return config,objects,obj,proof
+
+
+def test_public_removal_requires_a_loaded_revocation_review(initialized):
+    config,objects,_,proof=revocable(initialized)
+    assert m.verify_revocation(config,proof['podUID'],proof['entrySHA256'],proof,a.digest(proof),objects.__getitem__,now=NOW)==a.digest(proof)
+    with pytest.raises(m.LifecycleError,match='^ConfidentialInstanceRevocationRequired$'):m.verify_retirement(config,objects.__getitem__)
+
+
+@pytest.mark.parametrize('change',['expiry','claim','uid','object','role','rollout','digest'])
+def test_revocation_review_rejects_a_changed_or_unverified_snapshot(initialized,change):
+    config,objects,_,proof=revocable(initialized)
+    if change=='expiry':proof['expiresAt']='2030-01-01T00:00:00Z'
+    elif change=='claim':proof['checks']['trusteeAccessRevoked']=False
+    elif change=='uid':proof['podUID']=uid(777)
+    elif change=='object':objects[proof['references']['resourcePolicy']['path']]['data']['revocation']='PRIVATE_INPUT'
+    elif change=='role':proof['references']['resourcePolicy']['path']='/api/v1/namespaces/foreign/configmaps/foreign'
+    elif change=='rollout':objects[proof['references']['trustee']['path']]['status']['readyReplicas']=0
+    else:proof['entrySHA256']='b'*64
+    with pytest.raises(m.LifecycleError,match='^ConfidentialInstanceRevocationReviewRejected$'):
+        m.verify_revocation(config,proof['podUID'],proof['entrySHA256'],proof,a.digest(proof),objects.__getitem__,now=NOW)

@@ -25,6 +25,9 @@
 {{- $policyConfidentialSupervisors := dict }}
 {{- $policyConfidentialWorkloads := dict }}
 {{- $reviewSlots := dict "supervisor" list "workload" list }}
+{{- $storageAuthority := dict }}
+{{- $storageAccount := "" }}
+{{- $storageReviewers := list }}
 {{- if $confidentialEnabled }}
 {{- if not $site.kataRuntimeClass }}{{ fail "confidential attestation requires an approved Kata RuntimeClass" }}{{ end }}
 {{- $confidentialBinding := dig "enrollment" "intent" "bindings" "confidentialAttestation" ($site.preparedConfidential | default dict) $site }}
@@ -51,12 +54,25 @@
 {{- $workloadPlacement := dict "runtime_class_name" $workload.runtime_class_name "init_data" $workload.init_data }}
 {{- if $supervisor.manual_launch_review }}{{- $_ := set $supervisorPlacement "manual_launch_review" true }}{{- end }}
 {{- if $workload.manual_launch_review }}{{- $_ := set $workloadPlacement "manual_launch_review" true }}{{- end }}
+{{- with $workload.experimental_storage_json }}{{- $_ := set $workloadPlacement "experimental_storage_json" . }}{{- end }}
 {{- $_ := set $confidentialSupervisors $slotKey $supervisorPlacement }}
 {{- $_ := set $confidentialWorkloads $slotKey $workloadPlacement }}
 {{- $_ := set $policyConfidentialSupervisors $resourceName (omit $supervisorPlacement "manual_launch_review") }}
-{{- $_ := set $policyConfidentialWorkloads $resourceName (omit $workloadPlacement "manual_launch_review") }}
+{{- $_ := set $policyConfidentialWorkloads $resourceName (omit $workloadPlacement "manual_launch_review" "experimental_storage_json") }}
 {{- if $supervisor.manual_launch_review }}{{- $_ := set $reviewSlots "supervisor" (append (get $reviewSlots "supervisor") $resourceName) }}{{- end }}
 {{- if $workload.manual_launch_review }}{{- $_ := set $reviewSlots "workload" (append (get $reviewSlots "workload") $resourceName) }}{{- end }}
+{{- end }}
+{{- $storageContracts := get $confidentialBinding "storageContracts" | default ($site.confidentialStorageContracts | default dict) }}
+{{- if $storageContracts }}
+{{- if or (ne (len $storageContracts) 1) (ne (len $targets) 1) }}{{ fail "ConfidentialStoragePlanRejected" }}{{ end }}
+{{- range $slotKey, $storage := $storageContracts }}
+{{- $payload := get (get $confidentialWorkloads $slotKey | default dict) "experimental_storage_json" | default "" | fromJson }}
+{{- $authority := $storage.authority }}
+{{- if or (ne (int ($payload.schema_version | default 0)) 3) (not (regexMatch "^[a-f0-9]{64}$" ($payload.boundary_sha256 | default ""))) (ne $storage.namespace.name $runtime) (ne $authority.namespace.name $runtime) (ne $authority.namespace.uid $storage.namespace.uid) (ne $authority.registration $reg) (ne $authority.slot (replace "/" "--" $slotKey)) }}{{ fail "ConfidentialStorageAuthorityRejected" }}{{ end }}
+{{- $storageAuthority = dict "enabled" true "configMapName" $authority.configMap.name "configMapUID" $authority.configMap.uid "namespaceUID" $authority.namespace.uid "registration" $authority.registration "slot" $authority.slot "boundarySHA256" $payload.boundary_sha256 }}
+{{- $storageAccount = $storage.storage.workspaceBinding.serviceAccount }}
+{{- $storageReviewers = $authority.approvalUsers }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- range $slot := $targets }}{{- if $slot.ui }}{{- $_ := set $namespaces (printf "saw-ui-%s" $slot.relayID) "ephemeral" }}{{- end }}{{- end }}
@@ -181,6 +197,11 @@ the identical resolved values instead of its own chart defaults. */}}
 {{- $_ := set $policy "confidentialSupervisors" $policyConfidentialSupervisors }}
 {{- $_ := set $policy "confidentialWorkloads" $policyConfidentialWorkloads }}
 {{- $_ := set $policy "confidentialReviewSlots" $reviewSlots }}
+{{- if $storageAuthority }}
+{{- $_ := set $policy "confidentialInstanceApproval" $storageAuthority }}
+{{- $_ := set $policy "confidentialLaunchApprovalUsers" $storageReviewers }}
+{{- $_ := set $policy "confidentialStorage" (dict "enabled" true "serviceAccount" $storageAccount) }}
+{{- end }}
 {{- end }}
 {{- $gw := $stack.gateway.values.kubernetes }}
 {{- $slots := dict }}

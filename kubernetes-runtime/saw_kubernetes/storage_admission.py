@@ -137,6 +137,15 @@ def resources(value):
               ' && '.join("params.data["+attestation.canonical(key)+"] == "+attestation.canonical(value) for key,value in {
                   'schemaVersion':'1','registration':config['identity']['registration'], 'slot':authority['slot'],
                   'namespaceUID':config['namespace']['uid'], 'boundarySHA256':digest}.items()), 'ConfidentialStorageAuthorityChanged')
+        if 'lifecycle' in config:
+            from . import storage_lifecycle
+            expected_init={'version':'1','boundarySHA256':digest,'bundleSHA256':attestation.digest(config['bundle']),
+                'namespaceUID':config['namespace']['uid'],'registration':config['identity']['registration'],'slot':authority['slot']}
+            initialized=" && ".join("params.data["+attestation.canonical(storage_lifecycle.PREFIX+k)+"] == "+attestation.canonical(v) for k,v in expected_init.items())
+            initialized=(attestation.canonical(sorted(storage_lifecycle.PREFIX+k for k in storage_lifecycle.FIELDS))+".all(k,k in params.data) && "+initialized)
+            check("variables.role != 'workload' || (variables.gated && !variables.hasInitdata) || ("+initialized+")",'ConfidentialInitializationRequired')
+            check("variables.role != 'initializer' || (variables.gated && !variables.hasInitdata) || !("+
+                  attestation.canonical(storage_lifecycle.PREFIX+'version')+" in params.data)",'ConfidentialInitializationAlreadyComplete')
         check("variables.role in ['initializer','workload'] && variables.owners.size() == 1 && "
               "has(variables.owners[0].controller) && variables.owners[0].controller && "
               "has(variables.owners[0].blockOwnerDeletion) && variables.owners[0].blockOwnerDeletion && "

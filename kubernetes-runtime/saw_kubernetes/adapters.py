@@ -104,10 +104,13 @@ class KubernetesResourceVerifier:
     The OpenShell driver still performs its own admission at create/restart.
     """
 
-    def __init__(self, read_json, verify_boundary):
+    def __init__(self, read_json, verify_boundary, *, read_public=None):
         if not callable(read_json) or not callable(verify_boundary):
             raise ContractError("resource reader and boundary verifier are required")
+        if read_public is not None and not callable(read_public):
+            raise ContractError("public reader must be callable")
         self.read, self.verify_boundary = read_json, verify_boundary
+        self.read_public=read_public
 
     @staticmethod
     def _identity(obj, uid):
@@ -118,7 +121,7 @@ class KubernetesResourceVerifier:
 
     def verify_confidential(self, plan):
         """Require the enrolled live boundary before confidential create/start."""
-        if (plan.get("schemaVersion") != 2 or plan.get("mode") != "kata"
+        if (plan.get("schemaVersion") not in (2,3) or plan.get("mode") != "kata"
                 or plan.get("requestedPlacement") != {
                     "supervisor": "confidential", "workload": "confidential"}):
             raise ContractError("invalid confidential placement contract", safe_reason="PlacementRejected")
@@ -130,6 +133,18 @@ class KubernetesResourceVerifier:
         The reconciler still checks authenticated gateway identity and retained
         workspace/sandbox IDs. This method grants no create/start capability.
         """
+        self._verify_namespace(plan)
+        if plan.get("schemaVersion")==3:
+            from . import storage_contract,storage_lifecycle
+            if self.read_public is None:
+                raise ContractError("retirement verifier is required",safe_reason="ConfidentialInstanceRevocationRequired")
+            try:
+                for config in storage_contract.validate_plan(plan).values():
+                    storage_lifecycle.verify_retirement(config,self.read_public)
+            except (storage_contract.StorageContractError,storage_lifecycle.LifecycleError) as error:
+                raise ContractError(str(error),safe_reason=str(error)) from None
+
+    def _verify_namespace(self,plan):
         namespace = self.read("namespace", plan["namespace"])
         meta = self._identity(namespace, plan["namespaceUID"])
         if meta.get("labels", {}).get(OWNER) != plan["ownerID"]:
@@ -141,7 +156,7 @@ class KubernetesResourceVerifier:
 
     def verify_attachments(self, plan):
         """Frontend-owned Running passes already verified the boundary before opening the gateway."""
-        self.verify_shutdown(plan)
+        self._verify_namespace(plan)
         for reference in plan["claims"]:
             obj = self.read("persistentvolumeclaim", reference["name"], plan["namespace"])
             meta = self._identity(obj, reference["uid"])
@@ -169,7 +184,7 @@ class KubernetesResourceVerifier:
             if meta.get("labels", {}).get("openshell.ai/sandbox-attachable") != "true":
                 raise ContractError("RuntimeClass has not been approved")
             placement = {k: obj.get(k) for k in ("handler", "overhead", "scheduling")}
-            confidential = (plan.get("schemaVersion") == 2 and plan.get("mode") == "kata"
+            confidential = (plan.get("schemaVersion") in (2,3) and plan.get("mode") == "kata"
                             and plan.get("requestedPlacement") == {
                                 "supervisor": "confidential", "workload": "confidential"})
             expected_handler = "kata-remote" if confidential else "kata"

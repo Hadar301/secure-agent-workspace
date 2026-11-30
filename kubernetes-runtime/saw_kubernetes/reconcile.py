@@ -194,12 +194,17 @@ class Reconciler:
                                 safe_reason="InvalidIntent")
         body = {k: v for k, v in plan.items() if k != "revision"}
         schema = plan.get("schemaVersion")
-        if (plan.get("sourceRevision") != SOURCE_REVISION or schema not in (1, 2)
+        if (plan.get("sourceRevision") != SOURCE_REVISION or schema not in (1, 2, 3)
                 or digest(body) != plan.get("revision")
                 or (schema == 1 and "attestation" in plan)
-                or (schema == 2 and not isinstance(plan.get("attestation"), dict))):
+                or (schema in (2,3) and not isinstance(plan.get("attestation"), dict))):
             raise ContractError("invalid or modified compiled plan", safe_reason="InvalidPlan")
-        if schema == 2:
+        if schema == 3:
+            from . import storage_contract
+            try: storage_contract.validate_plan(plan)
+            except storage_contract.StorageContractError:
+                raise ContractError("invalid storage plan",safe_reason="InvalidPlan") from None
+        if schema in (2,3):
             if (plan.get("mode") != "kata" or plan.get("requestedPlacement") !=
                     {"supervisor": "confidential", "workload": "confidential"}):
                 raise ContractError("confidential placement differs from the approved plan",
@@ -227,7 +232,7 @@ class Reconciler:
             if previous.get("generation", 0) > generation or (previous.get("generation") == generation and previous != intent):
                 raise ContractError("stale generation or conflicting intent at the same generation",
                                     safe_reason="StaleIntent")
-            if schema == 2 and desired_state == "Running":
+            if schema in (2,3) and desired_state == "Running":
                 # Recheck enrolled driver, Trustee, measurements and placements
                 # before every RPC pass. Never infer approval from a plan flag.
                 self.verify_confidential(plan)

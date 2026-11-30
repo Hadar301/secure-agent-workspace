@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 from .core import shared
 from . import harness
-from . import attestation
+from . import attestation,storage_contract
 from . import provider as governed
 
 SOURCE_REVISION = "305c8b3d7bbdb97a6f2f7264c3ad43b0087c307f"
@@ -36,6 +36,9 @@ SAFE_FAILURE_REASONS = frozenset({
     "ProviderProfileMismatch", "AttestationIntegrationUnavailable",
     "SandboxStateMismatch", "SandboxDrift", "AttestationLaunchSpecMismatch",
     "ConfidentialHarnessUnsupported", "GuestImagePolicyKeyRejected",
+    "ConfidentialStoragePlanRejected", "ConfidentialStoragePlacementMismatch",
+    "ConfidentialStorageDriverPlacementRejected", "ConfidentialInitializationRequired",
+    "ConfidentialInitializationReceiptRejected", "ConfidentialInstanceRevocationRequired",
 })
 
 
@@ -244,7 +247,7 @@ REFRESH_MATERIAL = ("client_id", "client_secret", "refresh_token")
 def _confidential_configuration(value, mode, runtime_class):
     if value is None:
         return None
-    mapping(value, {"settings", "owner", "registration", "installation", "placements"},
+    mapping(value, {"settings", "owner", "registration", "installation", "placements", "storageContracts"},
             {"settings", "owner", "registration", "installation"}, "confidential attestation")
     supplied_placements = value.get("placements")
     if supplied_placements is not None and not isinstance(supplied_placements, dict):
@@ -270,6 +273,12 @@ def _confidential_configuration(value, mode, runtime_class):
               "installation": installation}
     if supplied_placements is not None:
         result["placements"] = supplied_placements
+    if "storageContracts" in value:
+        contracts=value["storageContracts"]
+        if not isinstance(contracts,dict) or len(contracts)!=1:
+            raise ContractError("experimental storage requires one slot",safe_reason="ConfidentialStoragePlanRejected")
+        try: result["storageContracts"]={slot:storage_contract.validate(v) for slot,v in contracts.items()}
+        except storage_contract.StorageContractError as error: raise ContractError(str(error),safe_reason=str(error)) from None
     return result
 
 
@@ -534,7 +543,7 @@ exec openclaw gateway""")
     claims = [r["name"] for r in all_refs]
     if len(claims) != len(set(claims)):
         raise ContractError("sharing retained claims between sandboxes is not supported")
-    plan = {"schemaVersion": 2 if confidential else 1, "sourceRevision": SOURCE_REVISION, "ownerID": owner,
+    plan = {"schemaVersion": 3 if confidential and "storageContracts" in confidential else 2 if confidential else 1, "sourceRevision": SOURCE_REVISION, "ownerID": owner,
             "namespace": config["namespace"], "namespaceUID": config["namespaceUID"],
             "ownerSubject": config["ownerSubject"], "mode": mode, "gatewayVersion": config["gatewayVersion"],
             "requestedPlacement": ({"supervisor": "confidential", "workload": "confidential"}
@@ -552,6 +561,13 @@ exec openclaw gateway""")
                 runtime_ref["name"])
         except attestation.AttestationError as exc:
             raise ContractError(str(exc), safe_reason=str(exc)) from None
+        if "storageContracts" in confidential:
+            try:
+                plan["storageContracts"]=confidential["storageContracts"]
+                plan["attestation"]=storage_contract.bind_placements(plan["attestation"],plan["storageContracts"])
+                storage_contract.validate_plan(plan)
+            except storage_contract.StorageContractError as error:
+                raise ContractError(str(error),safe_reason=str(error)) from None
         placements = plan["attestation"]["placements"]
         if confidential.get("placements") is not None and confidential["placements"] != placements:
             raise ContractError("enrolled confidential placements changed", safe_reason="PlacementRejected")

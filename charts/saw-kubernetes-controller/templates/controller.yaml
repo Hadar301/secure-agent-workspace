@@ -45,6 +45,37 @@ kind: ClusterRoleBinding
 metadata: {name: {{ $t }}-{{ $name }}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $t }}-{{ $name }}}
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $t }}}]
+{{- range $slot, $storage := (($c.confidentialAttestation | default dict).storageContracts | default dict) }}
+{{- if or (ne $storage.namespace.name $n) (ne $storage.authority.namespace.name $n) (ne $storage.bootstrapBinding.gatewayServiceAccount (printf "%s-gateway" $g)) }}{{ fail "storage approval scope differs from this controller" }}{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: {{ $t }}-{{ $name }}-storage}
+rules:
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    resourceNames: [{{ printf "saw-%s-storage-v3" $n | quote }}, {{ printf "saw-%s-bootstrap-v3" $n | quote }}, {{ printf "saw-%s-runtime-launch-writer" $n | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: {{ $t }}-{{ $name }}-storage}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $t }}-{{ $name }}-storage}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $t }}}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ $name }}-storage, namespace: {{ $n }}}
+rules:
+  - {apiGroups: [""], resources: [configmaps], resourceNames: [{{ $storage.authority.configMap.name | quote }}], verbs: [get]}
+  - {apiGroups: [""], resources: [serviceaccounts], resourceNames: [{{ $storage.bootstrapBinding.gatewayServiceAccount | quote }}], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ $name }}-storage, namespace: {{ $n }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-storage}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $t }}}]
+{{- end }}
 {{- with $c.confidentialAttestation }}
 {{- if or (ne (len .settings.references) 7) (not (hasKey .settings.references "peerPods")) (not (hasKey .settings.references "trustee")) (not (hasKey .settings.references "trusteeConfig")) (not (hasKey .settings.references "attestationPolicy")) (not (hasKey .settings.references "resourcePolicy")) (not (hasKey .settings.references "referenceValues")) (not (hasKey .settings.references "qualification")) }}{{ fail "confidential approval references are incomplete" }}{{- end }}
 {{- range $key, $ref := .settings.references }}

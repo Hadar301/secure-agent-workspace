@@ -124,10 +124,17 @@ def once(x):
                 for key in ("trusteeConfig", "trustee"):
                     cache.pop(attestation_settings["references"][key]["path"], None)
                 confidential=dict(settings=attestation_settings,owner=u,registration=r,installation=ident)
+                if "storageContracts" in x:
+                    from saw_kubernetes.storage_contract import validate
+                    values=x["storageContracts"]
+                    if not isinstance(values,dict) or len(values)!=1:raise PreflightError("ConfidentialStoragePlanRejected")
+                    confidential["storageContracts"]={slot:validate(value) for slot,value in values.items()}
         except RetryEnrollment:
             raise
         except attestation.AttestationError as exc:
             raise PreflightError(str(exc)) from None
+    if "storageContracts" in x and confidential is None:
+        raise PreflightError("ConfidentialStoragePlanRejected")
     if confidential is not None:
         cfg["confidentialAttestation"]=confidential
         cfg["confidentialProviderPolicy"]=u+"-confidential-provider-policy"

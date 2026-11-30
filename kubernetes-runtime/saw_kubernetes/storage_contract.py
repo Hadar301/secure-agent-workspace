@@ -8,7 +8,7 @@ import re
 import shlex
 import uuid
 
-from . import attestation, guest_initialize, storage_approval, bootstrap_binding
+from . import attestation, guest_initialize, storage_approval, bootstrap_binding, storage_lifecycle
 
 ROLES = ('initializer', 'workload')
 FIELDS = {'schemaVersion', 'identity', 'namespace', 'runtimeClass', 'attestation',
@@ -356,9 +356,11 @@ def validate(value):
     """Validate enrolled authority and helper shape, with no API or key reads."""
     try:
         from . import launch_authority
-        if (not isinstance(value, dict) or set(value) not in (FIELDS, FIELDS | {'bootstrapBinding'})
+        if (not isinstance(value, dict) or not FIELDS <= set(value) <= FIELDS | {'bootstrapBinding','lifecycle'}
                 or type(value['schemaVersion']) is not int or value['schemaVersion'] != 3
                 or len(attestation.canonical(value).encode()) > 1024 * 1024):
+            raise ValueError()
+        if 'lifecycle' in value and value['lifecycle']!={'mode':'administrator-sequential'}:
             raise ValueError()
         if 'bootstrapBinding' in value:
             bootstrap_binding.configuration(value['bootstrapBinding'])
@@ -428,7 +430,7 @@ def validate(value):
         if workload['image'] != value['pods']['workload']['spec']['containers'][-1]['image']:
             raise ValueError()
         return copy.deepcopy(value)
-    except bootstrap_binding.BootstrapError as error:
+    except (bootstrap_binding.BootstrapError,storage_lifecycle.LifecycleError) as error:
         raise StorageContractError(str(error)) from None
     except Exception:
         raise StorageContractError('ConfidentialStorageBoundaryRejected') from None
@@ -440,9 +442,16 @@ def verify(pod, value, read):
     config = validate(value)
     try:
         role = pod['metadata']['labels']['openshell.ai/boundary-role']
-        if role not in ROLES or pod['metadata']['namespace'] != config['namespace']['name']:
+        if role not in (*ROLES,'supervisor') or pod['metadata']['namespace'] != config['namespace']['name']:
             raise ValueError()
-        expected = config['pods'][role]
+        if role=='supervisor':
+            slot=config['identity']['workspace']+'/'+config['identity']['sandbox']
+            expected=config['attestation']['launchPolicies'][slot]['supervisor']['pod']
+            # Supervisors retain the schema-2 non-root shape. They never inherit
+            # disk helpers, projected storage authority or the workspace SCC.
+            attestation.launch_policy_input(pod)
+        else:
+            expected = config['pods'][role]
         actual_spec, expected_spec = copy.deepcopy((pod['spec'], expected['spec']))
         if role == 'workload' and 'bootstrapBinding' in config:
             bootstrap_binding.secret_name(pod)
@@ -453,14 +462,15 @@ def verify(pod, value, read):
             spec['schedulingGates'] = [g for g in spec.get('schedulingGates', []) if g.get('name') != 'openshell.ai/bootstrap']
         if not _equal(actual_spec, expected_spec):
             raise StorageContractError('ConfidentialStoragePodChanged')
-        if any(pod['metadata'].get('labels', {}).get(k) != v for k, v in expected['metadata']['labels'].items()):
+        if any(pod['metadata'].get('labels', {}).get(k) != v for k, v in expected['metadata'].get('labels',{}).items()):
             raise ValueError()
         annotations = pod['metadata'].get('annotations', {})
-        if any(annotations.get(k) != v for k, v in expected['metadata']['annotations'].items()):
+        if any(annotations.get(k) != v for k, v in expected['metadata'].get('annotations',{}).items()):
             raise ValueError()
-        if annotations.get('openshift.io/scc', expected['metadata']['annotations']['openshift.io/required-scc']) != expected['metadata']['annotations']['openshift.io/required-scc']:
+        expected_scc=expected['metadata'].get('annotations',{}).get('openshift.io/required-scc')
+        if expected_scc and annotations.get('openshift.io/scc',expected_scc)!=expected_scc:
             raise ValueError()
-        if any(k.startswith('io.katacontainers.config.') and k not in expected['metadata']['annotations']
+        if any(k.startswith('io.katacontainers.config.') and k not in expected['metadata'].get('annotations',{})
                and k != attestation.ANNOTATION for k in annotations):
             raise ValueError()
         runtime = read('/apis/node.k8s.io/v1/runtimeclasses/' + config['runtimeClass']['name'])
@@ -478,14 +488,17 @@ def verify(pod, value, read):
                 or any(node['metadata'].get('labels', {}).get(k) != v for k,v in runtime.get('scheduling', {}).get('nodeSelector', {}).items())):
             raise StorageContractError('ConfidentialStorageBoundaryChanged')
         storage_admission.verify(config, read)
-        result = storage_approval.verify(pod, snapshot(config, role), read)
-        fields = {'storageSHA256': result, 'storageBoundarySHA256': attestation.digest(config)}
+        fields = {'storageBoundarySHA256': attestation.digest(config)}
+        if role!='supervisor':
+            fields['storageSHA256']=storage_approval.verify(pod, snapshot(config, role), read)
+        if role=='workload' and 'lifecycle' in config:
+            fields['initializationSHA256']=storage_lifecycle.verify(config,read)
         if 'bootstrapBinding' in config:
             bootstrap_binding.verify_guard(config,read)
             if role == 'workload':
                 fields['bootstrapReference'] = bootstrap_binding.capture(pod,config,read)
         return fields
-    except bootstrap_binding.BootstrapError as error:
+    except (bootstrap_binding.BootstrapError,storage_lifecycle.LifecycleError) as error:
         raise StorageContractError(str(error)) from None
     except (StorageContractError, storage_approval.StorageError):
         raise
@@ -569,3 +582,123 @@ def generator_input(pod, value, read):
         raise
     except Exception:
         raise StorageContractError('ConfidentialStorageGeneratorInputRejected') from None
+
+
+
+def launch_inputs_digest(value):
+    """Seal launch authority without a cycle through its measurement approvals.
+
+    Full enrollment still pins the complete observation snapshots. The guest
+    measures their object identities and all executable/trust inputs. Snapshot
+    hashes and the RVPS set digest are verified at enrollment and release; they
+    cannot enter the preimage of the measurement they approve.
+    """
+    config=validate(value)
+    settings=config['attestation']
+    inputs={key:copy.deepcopy(value) for key,value in config.items() if key!='attestation'}
+    inputs['attestation']={key:copy.deepcopy(settings[key]) for key in (
+        'enabled','schemaVersion','tee','kbsURL','kbsCA','policyDigest','launchPolicies','imagePolicy','driver')}
+    dependent={'resourcePolicy','referenceValues','qualification'}
+    inputs['approvalObjects']={key:{field:ref[field] for field in (
+        ('path','uid') if key in dependent else ('path','uid','sha256'))}
+        for key,ref in settings['references'].items()}
+    return attestation.digest(inputs)
+
+
+def validate_site(site,mode):
+    """Validate optional storage inputs before an entry point changes state."""
+    try:
+        if not isinstance(site,dict):raise ValueError()
+        if 'confidentialStorageContracts' not in site:return None
+        contracts=site['confidentialStorageContracts']
+        if mode!='kata' or not isinstance(contracts,dict) or len(contracts)!=1:raise ValueError()
+        settings=attestation.validate(site)
+        if settings is None:raise ValueError()
+        for slot,value in contracts.items():
+            config=validate(value)
+            if (slot!=config['identity']['workspace']+'/'+config['identity']['sandbox']
+                    or not _equal(settings,attestation.validate({'attestation':config['attestation']}))):raise ValueError()
+            driver_placement(config)
+        return copy.deepcopy(contracts)
+    except Exception:
+        raise StorageContractError('ConfidentialStoragePlanRejected') from None
+
+
+def driver_placement(value):
+    """Derive an optional driver template from this exact enrolled boundary.
+
+    This grants no admission exception or measurement authority. The driver
+    still creates an inert, gated Pod. Its executable inputs must match the
+    stock generation and its actual bootstrap reference needs a fresh review.
+    """
+    config=validate(value)
+    try:
+        if (config.get('bootstrapBinding',{}).get('mode')!='per-pod'
+                or config.get('lifecycle')!={'mode':'administrator-sequential'}): raise ValueError()
+        expected=[{'name':'openshell.ai/bootstrap'},{'name':attestation.MANUAL_LAUNCH_GATE}]
+        if not _equal(config['pods']['workload']['spec']['schedulingGates'],expected): raise ValueError()
+        slot=config['identity']['workspace']+'/'+config['identity']['sandbox']
+        supervisor=config['attestation']['launchPolicies'][slot]['supervisor']['pod']
+        if {'name':attestation.MANUAL_LAUNCH_GATE} not in supervisor['spec'].get('schedulingGates',[]): raise ValueError()
+        return {'schema_version':3,'boundary_sha256':attestation.digest(config),
+                'pod_template':copy.deepcopy(config['pods']['workload'])}
+    except Exception:
+        raise StorageContractError('ConfidentialStorageDriverPlacementRejected') from None
+
+
+def bind_placements(base,contracts):
+    """Add only derived storage data to an already validated placement set."""
+    try:
+        if not isinstance(contracts,dict) or len(contracts)!=1 or set(contracts)!=set(base['placements']):raise ValueError()
+        result=copy.deepcopy(base)
+        for slot,value in contracts.items():
+            config=validate(value);identity=config['identity']
+            if (slot!=identity['workspace']+'/'+identity['sandbox']
+                    or base['identity']!={k:identity[k] for k in ('owner','registration','installation')}
+                    or base['settings_sha256']!=attestation.digest(attestation.validate({'attestation':config['attestation']}))
+                    or any(base['placements'][slot][role].get('manual_launch_review') is not True
+                           or base['placements'][slot][role]['runtime_class_name']!=config['runtimeClass']['name']
+                           for role in ('supervisor','workload'))):raise ValueError()
+            result['placements'][slot]['workload']['experimental_storage_json']=attestation.canonical(driver_placement(config))
+        return result
+    except StorageContractError:raise
+    except Exception:
+        raise StorageContractError('ConfidentialStoragePlacementMismatch') from None
+
+
+def validate_plan(plan):
+    """Validate schema 3 before a reconciler can perform any RPC or mutation."""
+    try:
+        if type(plan['schemaVersion']) is not int or plan['schemaVersion']!=3 or plan['mode']!='kata':raise ValueError()
+        contracts=plan['storageContracts']
+        if not isinstance(contracts,dict) or len(contracts)!=1:raise ValueError()
+        slots={w['name']+'/'+s['name'] for w in plan['workspaces'] for s in w['sandboxes']}
+        if slots!=set(contracts):raise ValueError()
+        for slot,config in contracts.items():
+            config=validate(config);identity=config['identity']
+            if (plan['namespace']!=config['namespace']['name'] or plan['namespaceUID']!=config['namespace']['uid']
+                    or plan['ownerID']!=identity['installation'] or plan['ownerSubject']!=identity['subject']
+                    or plan['runtimeClass']!=config['runtimeClass']):raise ValueError()
+            claims={(r['workspace'],r['name']):r['uid'] for r in plan['claims']}
+            if len(claims)!=3 or claims!={(identity['workspace'],v['claimName']):v['claimUID'] for v in config['storage']['volumes']}:raise ValueError()
+            base=attestation.placement_contract({'attestation':config['attestation']},identity['owner'],identity['registration'],
+                identity['installation'],[slot],config['runtimeClass']['name'])
+            if not _equal(plan['attestation'],bind_placements(base,contracts)):raise ValueError()
+        return copy.deepcopy(contracts)
+    except Exception:
+        raise StorageContractError('ConfidentialStoragePlanRejected') from None
+
+
+def initializer_job(value,name):
+    """Render one inert initializer Job. No retries, TTL or provider material."""
+    config=validate(value)
+    try:
+        _name(name,52)
+        if config.get('lifecycle')!={'mode':'administrator-sequential'}:raise ValueError()
+        template=copy.deepcopy(config['pods']['initializer'])
+        template['metadata'].pop('namespace')
+        template['metadata']['labels']['saw.redhat.com/slot']=config['authority']['slot']
+        return {'apiVersion':'batch/v1','kind':'Job','metadata':{'name':name,'namespace':config['namespace']['name']},
+                'spec':{'backoffLimit':0,'completions':1,'parallelism':1,'template':{'metadata':template['metadata'],'spec':template['spec']}}}
+    except Exception:
+        raise StorageContractError('ConfidentialInitializerJobRejected') from None

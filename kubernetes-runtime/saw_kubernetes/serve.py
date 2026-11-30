@@ -49,7 +49,7 @@ def main():
         if key not in data:
             raise ContractError("credential is not available yet", safe_reason="ProviderRejected")
         return base64.b64decode(data[key]).decode(), obj["metadata"]["resourceVersion"]
-    resources = KubernetesResourceVerifier(read, boundary)
+    resources = KubernetesResourceVerifier(read, boundary,read_public=get)
     endpoint = f"https://{config['gateway']}-gateway.{scope.namespace}.svc:17670"
     public_ca = read_public_ca(config["trustedNamespace"], config["gateway"], scope.owner_id, get)
     trust = TrustBundle(api.request, scope.namespace, config["trustedNamespace"], config["gateway"],
