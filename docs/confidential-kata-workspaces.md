@@ -2201,3 +2201,24 @@ context remains non-root with the same fixed numeric identity. Missing,
 duplicate or changed identity fields and extra environment variables fail.
 The complete Pod specification and environment still enter the native policy
 and measured launch input.
+
+
+### Quantity fields in native storage admission
+
+The native static checker can omit resource Quantity fields from its resolved
+OpenAPI declaration. A server dry-run of the policy can still pass before the
+asynchronous checker reports `undefined field` for Pod `overhead` or
+`emptyDir.sizeLimit`. Treat those warnings as a blocked deployment.
+
+The storage walker keeps these fields in the closed inventory. For a Quantity
+or map of Quantity values, it uses dynamic access only on that field's parent.
+It still checks absence, presence, map size, allowed keys and exact values.
+It does not skip these fields or cast the entire Pod. Kubernetes admission
+compiles `object` dynamically; the separate status checker resolves its schema.
+See the [Kubernetes CEL type-checking reference](https://kubernetes.io/docs/reference/using-api/cel/#type-checking).
+
+The source regression uses a typed schema with omitted fields and separate
+dynamic runtime cases. The full generated-policy decision cases reject added
+Pod overhead and emptyDir limits. Exact declared values pass; changed, missing
+or extra values fail. These source checks do not replace native API type
+checking, guest measurements or a reviewed live reservation.

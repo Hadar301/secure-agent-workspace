@@ -63,13 +63,15 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
     sha256: f3c161329af7e4aeca61a8facb21bb171ae7eb6fa3e78cf35c42ff4cc9545353
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
-    sha256: 492647954cc50e20511081ede207c45d3b10264c8caa5cdfeb8cae0f93b3f3a8
+    sha256: 97c5465bbf2325e888e8c2cb6159876f363e6b45d4826bb4c0f70818a7458251
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
     sha256: d0cf289e52510b01108ec44f6f501d6397b39cc19742189a7073f5181816ec43
   - path: deploy/confidential/pod-fields/main.go
     sha256: 67d951e09f3807b72bd26f86e707723f653672cf498ffb90d28912719da27ee5
   - path: deploy/confidential/admission-test/main.go
     sha256: eef0f468829abc5c1ebaf5d3cd91c1b4f9074f856b3b801ca7a3a89211045c96
+  - path: deploy/confidential/admission-test/quantity_test.go
+    sha256: 1e7e756239a38780fdec2db6b0f7928b4e497e2e422bac9d0acfd8974eec2d03
   - path: deploy/confidential/admission-test/go.mod
     sha256: 9fff74a409e70b978ba7b540dd29c3b21a8533ffedd2bd6f81131fb35de47076
   - path: deploy/confidential/admission-test/go.sum
@@ -160,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: 984398960d21b4f27372d2ab9eb35e8fefc3815cd32317a7cc3664961e096e00
+    sourceSHA256: c1fcbf307bbe1761d1b9de530bbb4c549ed2b921c9c04b7c4f5aa027f94207e2
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

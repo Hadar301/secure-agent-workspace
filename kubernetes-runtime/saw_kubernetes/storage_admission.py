@@ -40,6 +40,14 @@ def inventory():
     return value
 
 
+def _quantity_field(name, types):
+    # Native schema checking can omit Quantity's string/number union. Admission
+    # evaluates object dynamically. Cast only this known field's parent, so all
+    # presence, map membership and exact string-value checks remain enforced.
+    quantity = 'k8s.io/apimachinery/pkg/api/resource.Quantity'
+    return name == quantity or (types[name]['kind'] == 'map' and types[name]['item'] == quantity)
+
+
 def _walk(path, expected, name, types, *, skip=()):
     shape = types[name]
     kind = shape['kind']
@@ -52,7 +60,8 @@ def _walk(path, expected, name, types, *, skip=()):
                 continue
             if not re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9]*', key):
                 raise ValueError()
-            field = path + '.' + key
+            parent = 'dyn(' + path + ')' if _quantity_field(child, types) else path
+            field = parent + '.' + key
             if key not in expected:
                 rules.append('!has(' + field + ')')
             else:

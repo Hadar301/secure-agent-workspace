@@ -26,3 +26,15 @@ source in a Go module pinned to `k8s.io/api@v0.35.2`. It rejects another module
 version. Review inventory changes, update the source lock and repeat API server
 type checking before using a new inventory. Do not omit unknown fields to make
 an admission check pass.
+
+
+Run `go test -mod=readonly ./...` for the quantity access regression. Its
+minimal typed schema omits quantity fields to reproduce the static warning.
+It separately checks dynamic admission decisions for missing, added, changed,
+numeric and null values. It does not emulate a Kubernetes API server.
+
+The resource walker uses `dyn(parent)` only when the pinned field inventory
+identifies a Quantity or a map of Quantity values. This retains presence,
+map membership, size and exact string-value checks. Other fields keep their
+ordinary typed access. Native API type checking and live denial checks remain
+required before the real launch gate can open.

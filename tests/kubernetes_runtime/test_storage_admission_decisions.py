@@ -55,7 +55,7 @@ def decisions(config, enrolled):
         append(role+'-controller-cannot-release', running, staged, creator, False, approved)
         append(role+'-no-record-release', running, staged, 'admin@example.test', False)
         for change in ('foreign-pod','changed-policy','foreign-target','extra-host-volume','extra-sidecar','app-root',
-                       'wrapper-privilege','helper-command','secret-env','unknown-gate','role-escape','owner-change','service-account','role-account-escape','host-pid','host-network','kernel-params','token-mode','foreign-image'):
+                       'wrapper-privilege','helper-command','secret-env','unknown-gate','role-escape','owner-change','service-account','role-account-escape','host-pid','host-network','kernel-params','token-mode','foreign-image','added-overhead','added-size-limit','numeric-size-limit'):
             bad = copy.deepcopy(staged)
             if change=='foreign-pod': bad['metadata']['uid']='99999999-9999-4999-8999-999999999999'
             elif change=='changed-policy': bad['metadata']['annotations'][a.ANNOTATION]='changed-public-policy'
@@ -76,6 +76,9 @@ def decisions(config, enrolled):
             elif change=='host-network': bad['spec']['hostNetwork']=True
             elif change=='kernel-params': bad['metadata']['annotations']['io.katacontainers.config.hypervisor.kernel_params']='foreign-value'
             elif change=='token-mode': next(v for v in bad['spec']['volumes'] if v['name']=='api-identity')['projected']['defaultMode']=420
+            elif change=='added-overhead': bad['spec']['overhead']={'cpu':'250m'}
+            elif change in {'added-size-limit','numeric-size-limit'}:
+                next(v for v in bad['spec']['volumes'] if v['name']=='socket')['emptyDir']['sizeLimit'] = '16Mi' if change=='added-size-limit' else 16
             else: bad['spec']['containers'][-1]['image']='registry.example.test/foreign@sha256:'+'f'*64
             append(role+'-'+change,bad,staged,'admin@example.test',False,approved)
         bad_params=copy.deepcopy(approved); bad_params['metadata']['uid']='99999999-9999-4999-8999-999999999999'
@@ -98,3 +101,34 @@ def test_native_cel_authorization_decisions(enrolled,tmp_path):
     result=subprocess.run([BINARY,'--policy',str(policy_path),'--cases',str(cases_path)],capture_output=True,text=True,timeout=120)
     assert result.returncode==0,result.stderr
     assert str(len(cases))+' native CEL decisions passed' in result.stdout
+
+
+@pytest.mark.parametrize('kind', ['size-limit', 'overhead', 'resource-map'])
+def test_quantity_values_and_membership_stay_exact(kind, tmp_path):
+    fields=m.inventory()
+    if kind=='size-limit':
+        expected={'emptyDir':{'medium':'Memory','sizeLimit':'16Mi'}}
+        rules=m._walk('object',expected,'k8s.io/api/core/v1.Volume',fields['types'])
+        good=copy.deepcopy(expected);bad=copy.deepcopy(expected)
+        bad['emptyDir']['sizeLimit']='32Mi'
+    elif kind=='overhead':
+        expected={'overhead':{'cpu':'250m','memory':'120Mi'}}
+        rules=m._walk('object',expected,fields['root'],fields['types'])
+        good=copy.deepcopy(expected);bad=copy.deepcopy(expected)
+        bad['overhead']['memory']='240Mi'
+    else:
+        expected={'limits':{'memory':'128Mi'}}
+        rules=m._walk('object',expected,'k8s.io/api/core/v1.ResourceRequirements',fields['types'])
+        good=copy.deepcopy(expected);bad=copy.deepcopy(expected)
+        bad['limits']['cpu']='1'
+    missing=copy.deepcopy(expected)
+    if kind=='size-limit': del missing['emptyDir']['sizeLimit']
+    elif kind=='overhead': del missing['overhead']
+    else: del missing['limits']
+    definition={'spec':{'validations':[{'expression':' && '.join(rules)}]}}
+    cases=[{'name':name,'allowed':allowed,'input':{'object':obj,'oldObject':None,'params':None,'request':{}}}
+           for name,obj,allowed in [('exact',good,True),('changed',bad,False),('missing',missing,False)]]
+    policy_path=tmp_path/'quantity-policy.json';case_path=tmp_path/'cases.json'
+    policy_path.write_text(json.dumps(definition));case_path.write_text(json.dumps(cases))
+    result=subprocess.run([BINARY,'--policy',str(policy_path),'--cases',str(case_path)],capture_output=True,text=True,timeout=30)
+    assert result.returncode==0,result.stderr
