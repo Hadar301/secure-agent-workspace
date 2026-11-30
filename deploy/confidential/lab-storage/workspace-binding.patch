@@ -334,3 +334,23 @@ index 15906fa..9559b91 100644
  		if e != nil {
  			return e
  		}
+diff --git a/src/csi-wrapper/pkg/wrapper/podvmservice.go b/src/csi-wrapper/pkg/wrapper/podvmservice.go
+--- a/src/csi-wrapper/pkg/wrapper/podvmservice.go
++++ b/src/csi-wrapper/pkg/wrapper/podvmservice.go
+@@ -30,6 +30,7 @@ import (
+ 	"google.golang.org/grpc/credentials/insecure"
+ 	"google.golang.org/grpc/status"
+ 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
++	"k8s.io/client-go/rest"
+ )
+ 
+ type PodVMNodeService struct {
+@@ -37,6 +38,8 @@ type PodVMNodeService struct {
+ 	OwnershipSocket     string
+ 	LabVolumes          []LabVolume
+ 	labPlan             *labVolumePlan
++	Workspace           *WorkspaceBinding
++	WorkspaceAPI        *rest.Config
+ 	TargetEndpoint      string
+ 	Namespace           string
+ 	PeerpodvolumeClient *peerpodvolume.Clientset
