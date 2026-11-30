@@ -2176,6 +2176,22 @@ checks found no peer-pod VM and no attachment of the three retained disks.
 These checks establish a gated reservation only. Fresh Trustee measurements,
 workload SCC compatibility and the real RHDH workspace request remain open.
 
+The later notebook admission check also passed on 2026-11-30. The experimental
+storage SCC needed two reviewed settings: permit a writable notebook root and
+permit the existing OpenShell bootstrap Secret volume. The filesystem setting
+alone did not solve admission. A nonpersistent SCC diagnostic isolated the
+missing volume type before the corrected change. Helpers, the initializer,
+readiness and bootstrap containers retain explicit read-only roots. No
+Secret-read RBAC or provider Secret fallback was added.
+
+The complete notebook server dry-run used the installed Agent Sandbox
+controller identity. Its admitted specification matched the exact boundary,
+including API defaults and the peer-pod allocation. The native guards and
+public boundary header were updated together. The initializer's specification
+and UID stayed unchanged, and its local measured artifacts were regenerated
+for the shared boundary. No notebook Pod or VM was created. Trustee activation,
+guest initialization and the full RHDH request remain unqualified.
+
 
 ### Prepare the exact process before launch-policy generation
 
