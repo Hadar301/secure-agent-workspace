@@ -139,10 +139,58 @@ def trustee_config_digest(spec):
     return digest(stable)
 
 SAW_RESOURCE_NAME = re.compile(r"saw-[a-z0-9](?:[-a-z0-9]{0,17}[a-z0-9])?-[a-f0-9]{16}\Z")
+TRUSTEE_CONFIGMAP_VERSIONS = "kbs.confidentialcontainers.org/configmap-versions"
+
+
+def _trustee_snapshot_versions(template, volumes):
+    """Keep rollout metadata without a cycle through approved policy content.
+
+    Only the two mounted snapshot inputs have separate UID and complete-data
+    approvals. Preserve every other counter and the full Pod specification.
+    The final launch receipt still hashes the complete live Deployment spec.
+    """
+    try:
+        metadata = template.get("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError()
+        annotations = metadata.get("annotations", {})
+        if not isinstance(annotations, dict):
+            raise ValueError()
+        if TRUSTEE_CONFIGMAP_VERSIONS not in annotations:
+            return
+        raw = annotations[TRUSTEE_CONFIGMAP_VERSIONS]
+        if not isinstance(raw, str) or not raw:
+            raise ValueError()
+        names = set()
+        for role in ("resource-policy", "reference-values"):
+            volume, = [v for v in volumes if isinstance(v, dict) and v.get("name") == role]
+            if set(volume) != {"name", "configMap"} or not isinstance(volume["configMap"], dict):
+                raise ValueError()
+            name = volume["configMap"]["name"]
+            if not isinstance(name, str) or name in names:
+                raise ValueError()
+            names.add(name)
+        versions = {}
+        for entry in raw.split(","):
+            name, separator, version = entry.partition(":")
+            if (not separator or not name or len(name) > 253 or name in versions
+                    or any(len(label) > 63 or not re.fullmatch(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?", label)
+                           for label in name.split("."))
+                    or not version or any(not c.isprintable() or c.isspace() for c in version)):
+                raise ValueError()
+            # Resource versions are opaque strings, not integers.
+            versions[name] = version
+        if not names <= versions.keys():
+            raise ValueError()
+        annotations[TRUSTEE_CONFIGMAP_VERSIONS] = ",".join(
+            name + ":" + ("content-approved-separately" if name in names else versions[name])
+            for name in sorted(versions))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise AttestationError("TrusteeRolloutReferenceRejected") from None
 
 
 def trustee_deployment_digest(spec):
-    """Exclude only validated operator-generated SAW resource input mounts.
+    """Normalize separately approved resource mounts and snapshot counters.
 
     Membership is checked separately against KbsConfig. Keep operator images,
     commands, security settings, all non-SAW volumes, and repository mounts pinned.
@@ -150,10 +198,14 @@ def trustee_deployment_digest(spec):
     if not isinstance(spec, dict):
         raise AttestationError("TrusteeConfigurationRejected")
     stable = copy.deepcopy(spec)
-    pod = stable.get("template", {}).get("spec", {})
+    template = stable.get("template", {})
+    if not isinstance(template, dict) or not isinstance(template.get("spec", {}), dict):
+        raise AttestationError("TrusteeConfigurationRejected")
+    pod = template.get("spec", {})
     volumes = pod.get("volumes", [])
     if not isinstance(volumes, list):
         raise AttestationError("TrusteeConfigurationRejected")
+    _trustee_snapshot_versions(template, volumes)
     names = set()
     retained = []
     for volume in volumes:

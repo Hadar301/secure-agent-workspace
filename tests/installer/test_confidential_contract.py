@@ -1,5 +1,6 @@
 """Confidential contracts use public, cluster-independent fixtures only."""
 import base64
+import copy
 import gzip
 import hashlib
 import importlib.util
@@ -1748,6 +1749,111 @@ def add_trustee_resource_mount(spec, name):
     pod = spec["template"]["spec"]
     pod["volumes"].append({"name": name, "secret": {"secretName": name, "defaultMode": 420}})
     pod["initContainers"][0]["volumeMounts"].append({"name": name, "mountPath": "/tmp/kbs-secrets/" + name})
+
+
+@pytest.fixture
+def trustee_rollout_spec(trustee_deployment_spec):
+    spec = trustee_deployment_spec
+    spec["template"]["metadata"] = {"annotations": {a.TRUSTEE_CONFIGMAP_VERSIONS:
+        "broker-config:opaque-base,references:opaque-ref,attestation-policy:opaque-cpu,resource-policy:opaque-policy"}}
+    spec["template"]["spec"]["volumes"].extend([
+        {"name": "resource-policy", "configMap": {"name": "resource-policy", "defaultMode": 420}},
+        {"name": "reference-values", "configMap": {"name": "references", "defaultMode": 420}},
+    ])
+    return spec
+
+
+def test_trustee_snapshot_counters_are_not_measured_twice(trustee_rollout_spec):
+    spec = trustee_rollout_spec
+    before = copy.deepcopy(spec)
+    approved = a.trustee_deployment_digest(spec)
+    assert spec == before
+    spec["template"]["metadata"]["annotations"][a.TRUSTEE_CONFIGMAP_VERSIONS] = (
+        "resource-policy:new:opaque-policy,attestation-policy:opaque-cpu,"
+        "references:new:opaque-ref,broker-config:opaque-base")
+    assert a.trustee_deployment_digest(spec) == approved
+
+
+@pytest.mark.parametrize("change", ["other-version", "other-annotation", "image", "command", "security", "mount"])
+def test_trustee_rollout_normalization_keeps_other_inputs_pinned(trustee_rollout_spec, change):
+    spec = trustee_rollout_spec
+    approved = a.trustee_deployment_digest(spec)
+    if change == "other-version":
+        annotations = spec["template"]["metadata"]["annotations"]
+        annotations[a.TRUSTEE_CONFIGMAP_VERSIONS] = annotations[a.TRUSTEE_CONFIGMAP_VERSIONS].replace("opaque-cpu", "changed-cpu")
+    elif change == "other-annotation":
+        spec["template"]["metadata"]["annotations"]["example.test/approval"] = "changed"
+    else:
+        container = spec["template"]["spec"]["containers"][0]
+        if change == "image": container["image"] = "registry.example.test/other@sha256:" + "b" * 64
+        if change == "command": container["command"] = ["changed"]
+        if change == "security": container["securityContext"] = {"privileged": True}
+        if change == "mount": container["volumeMounts"][0]["mountPath"] = "/changed"
+    assert a.trustee_deployment_digest(spec) != approved
+
+
+@pytest.mark.parametrize("value", [None, 3, "", "references:one", "resource-policy:one,references:",
+    "resource-policy:one,references:two,references:duplicate", "resource-policy:one,references:two,broken",
+    "resource-policy:one,references:unreviewed\nvalue", "resource-policy:one,references:two,bad/name:three"])
+def test_trustee_rollout_metadata_rejects_unsupported_layouts(trustee_rollout_spec, value):
+    spec = trustee_rollout_spec
+    spec["template"]["metadata"]["annotations"][a.TRUSTEE_CONFIGMAP_VERSIONS] = value
+    with pytest.raises(a.AttestationError, match="^TrusteeRolloutReferenceRejected$"):
+        a.trustee_deployment_digest(spec)
+
+
+@pytest.mark.parametrize("change", ["missing-volume", "duplicate-volume", "secret-volume", "shared-configmap", "changed-source"])
+def test_trustee_rollout_counter_roles_require_exact_configmap_sources(trustee_rollout_spec, change):
+    spec = trustee_rollout_spec
+    volumes = spec["template"]["spec"]["volumes"]
+    source = next(v for v in volumes if v["name"] == "resource-policy")
+    if change == "missing-volume": volumes.remove(source)
+    if change == "duplicate-volume": volumes.append(copy.deepcopy(source))
+    if change == "secret-volume": source.update(secret={"secretName": "other"})
+    if change == "shared-configmap": source["configMap"]["name"] = "references"
+    if change == "changed-source": source["configMap"]["name"] = "different-policy"
+    with pytest.raises(a.AttestationError, match="^TrusteeRolloutReferenceRejected$"):
+        a.trustee_deployment_digest(spec)
+
+
+def _approved_rollout_objects(approved, trustee_rollout_spec):
+    site, objects = approved
+    ref = site["attestation"]["references"]["trustee"]
+    obj = objects[ref["path"]]
+    obj["spec"] = trustee_rollout_spec
+    obj["status"]["readyReplicas"] = 1
+    ref["sha256"] = a.trustee_deployment_digest(obj["spec"])
+    return site, objects, obj
+
+
+def test_trustee_rollout_versions_preserve_platform_content_checks(approved, trustee_rollout_spec):
+    site, objects, obj = _approved_rollout_objects(approved, trustee_rollout_spec)
+    annotations = obj["spec"]["template"]["metadata"]["annotations"]
+    annotations[a.TRUSTEE_CONFIGMAP_VERSIONS] = annotations[a.TRUSTEE_CONFIGMAP_VERSIONS].replace("opaque-ref", "next-ref")
+    assert a.verify_platform(site, objects.__getitem__) == a.digest(site["attestation"])
+
+
+@pytest.mark.parametrize("role,field", [(role, field) for role in ("resourcePolicy", "referenceValues") for field in ("uid", "data")])
+def test_trustee_snapshot_identity_and_full_content_remain_approved(approved, trustee_rollout_spec, role, field):
+    site, objects, _ = _approved_rollout_objects(approved, trustee_rollout_spec)
+    obj = objects[site["attestation"]["references"][role]["path"]]
+    if field == "uid": obj["metadata"]["uid"] = "22222222-2222-4222-8222-222222222222"
+    else: obj["data"]["unreviewed"] = "changed"
+    with pytest.raises(a.AttestationError, match="^AttestationApprovalChanged$"):
+        a.verify_platform(site, objects.__getitem__)
+
+
+def test_trustee_launch_receipt_still_pins_full_deployment(approved, trustee_rollout_spec):
+    from saw_kubernetes import launch_approval
+    site, objects, obj = _approved_rollout_objects(approved, trustee_rollout_spec)
+    refs = copy.deepcopy({k: site["attestation"]["references"][k] for k in ("trustee", "resourcePolicy", "referenceValues")})
+    refs["trustee"]["sha256"] = a.digest(obj["spec"])
+    launch_approval._references(objects.__getitem__, refs)
+    annotations = obj["spec"]["template"]["metadata"]["annotations"]
+    annotations[a.TRUSTEE_CONFIGMAP_VERSIONS] = annotations[a.TRUSTEE_CONFIGMAP_VERSIONS].replace("opaque-ref", "next-ref")
+    assert a.trustee_deployment_digest(obj["spec"]) == site["attestation"]["references"]["trustee"]["sha256"]
+    with pytest.raises(ValueError):
+        launch_approval._references(objects.__getitem__, refs)
 
 
 def test_trustee_resource_mounts_do_not_invalidate_code_approval(trustee_deployment_spec):

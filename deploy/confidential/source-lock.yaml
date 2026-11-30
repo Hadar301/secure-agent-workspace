@@ -162,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: fbe79177d7b377ebefd33d58070cd80c756b717f0a2a7499b62f835b08a31bc0
+    sourceSHA256: aeab1b10ec53e9dd9ff826c666b99c795b30f36090a77b64c3f467e77833442d
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

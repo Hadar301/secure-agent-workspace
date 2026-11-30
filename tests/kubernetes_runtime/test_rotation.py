@@ -110,6 +110,22 @@ def test_refresh_acknowledgement_and_guarded_reload():
     assert attestation.trustee_deployment_digest(api.objects[DEP]["spec"]) == api.ref["sha256"]
 
 
+def test_guarded_reload_accepts_separately_verified_snapshot_rollout():
+    api = Api()
+    template = api.objects[DEP]["spec"]["template"]
+    template["metadata"] = {"annotations": {attestation.TRUSTEE_CONFIGMAP_VERSIONS:
+        "policy-config:old-policy,reference-config:old-reference,base-config:unchanged"}}
+    template["spec"]["volumes"] = [
+        {"name": "resource-policy", "configMap": {"name": "policy-config"}},
+        {"name": "reference-values", "configMap": {"name": "reference-config"}},
+    ]
+    api.ref["sha256"] = attestation.trustee_deployment_digest(api.objects[DEP]["spec"])
+    template["metadata"]["annotations"][attestation.TRUSTEE_CONFIGMAP_VERSIONS] = (
+        "policy-config:new-policy,reference-config:new-reference,base-config:unchanged")
+    rotation.reload_trustee(api, api.ref, lambda: None, 10, clock=lambda: 0)
+    assert [e[0] for e in api.events].count("POST") == 1
+
+
 @pytest.mark.parametrize("case", ["foreign-owner", "foreign-registration", "foreign-vault", "store", "datafrom", "target", "not-ready", "unknown-eso"])
 def test_bad_resource_stops_before_mutation(case):
     api = Api()

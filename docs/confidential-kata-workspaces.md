@@ -296,8 +296,12 @@ for existing direct callers, but the charts use files.
 Enrollment reads KbsConfig again after changing membership and waits for the
 Trustee Deployment to include the exact resource input and finish its rollout.
 Approval hashing excludes only validated SAW Secret input volumes and their
-exact `secret-converter` mounts under `/tmp/kbs-secrets/`. All operator code,
-commands, security settings, non-SAW volumes, and repository mounts stay pinned.
+exact `secret-converter` mounts under `/tmp/kbs-secrets/`. It also normalizes
+only the resource-policy and reference-values counters in Trustee's
+`kbs.confidentialcontainers.org/configmap-versions` annotation. The mounted
+ConfigMap names, UIDs and full data stay approved separately. All other rollout
+counters, operator code, commands, security settings, non-SAW volumes and
+repository mounts stay pinned.
 This fixes first-registration approval invalidation. Shared resource-policy
 and RVPS approval scope, complete supervisor rotation, guest storage access,
 and live workspace qualification still require verification.
@@ -2296,3 +2300,38 @@ and a writable readiness mount can omit `readOnly: false`. A read-only gate
 mount still requires true. Value sources, changed IDs, missing gate protection
 and malformed booleans remain rejected. The full admitted Pod form stays sealed
 in the boundary and native guard.
+
+
+### Trustee rollout counters and measured approval
+
+The initializer-only activation stopped before guest launch. Updating the public
+resource policy and RVPS ConfigMaps changed the operator's ConfigMap-version
+annotation on the Trustee Pod template. The prior stable Deployment digest
+included these counters. The measured init-data therefore depended on the
+version of the policy and reference set that approved that same init-data.
+The normal reload check reported `RotationApprovalChanged`.
+
+The temporary public-resource release binding was revoked. The loaded
+default-deny policy was verified. Fresh vendor reference values were retained.
+The initializer stayed gated and unscheduled. No provider key or VM was used,
+and no qualification was published.
+
+The source fix normalizes only the two counters whose full ConfigMap data and
+UIDs have independent approvals. It requires the exact mounted ConfigMap roles,
+distinct source names and a complete, unambiguous version list. Unsupported
+metadata fails with `TrusteeRolloutReferenceRejected`. Other counters and all
+remaining Deployment fields still affect the stable digest. The final launch
+receipt separately hashes the complete live Deployment specification. A rollout
+after that receipt invalidates it even if its stable digest stays equal.
+
+Cluster-independent tests cover counter updates, malformed metadata, changed
+policy data or UIDs, unrelated Deployment drift, full launch receipts and the
+controlled reload path. Local replay of the actual pre-update and post-update
+specifications confirms that only this rollout metadata caused the mismatch.
+A source test or server dry-run is not guest attestation.
+
+This fix changes the enrolled checker-source hash. Deploy the tested host
+runtime, refresh the exact public boundary and native guards through review,
+and regenerate measured init-data and vendor references. Keep the existing Pod
+gated. A prior frozen activation approval does not cover the changed source or
+measurement. Require a new reviewed activation before any VM launch.
