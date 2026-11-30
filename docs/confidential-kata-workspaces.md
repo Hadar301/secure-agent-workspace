@@ -1871,9 +1871,11 @@ policy compilation, driver integration and real workspace tests remain pending.
 Do not enable the qualification record from these component results.
 
 
-Native policy readiness requires `status.typeChecking` to be present and
-`status.observedGeneration` to equal the current positive metadata generation.
-Warnings, absent status or stale status block launch. Apply this check to the
+Native policy readiness requires `status.observedGeneration` to equal the
+current positive metadata generation. The API can omit an empty
+`status.typeChecking` result after warnings clear. A present result must be an
+object with no expression warnings. Warnings, malformed results, absent status
+or stale status block launch. Apply this check to the
 storage policy, parent policy, bootstrap Secret guard and authority writer
 guard. A successful server dry-run does not supply this completion proof.
 
@@ -2157,6 +2159,22 @@ loading, the generator health endpoint, and all three portal consumers: the
 generator Deployment, provisioner Task and cleanup CronJob. Check the RHDH hook
 and frontend rollout separately. A completed runtime rollout does not qualify
 a confidential workspace request or Trustee credential release.
+
+On 2026-11-30, the updated runtime passed a credential-free image check and a
+live RHDH rollout check. The source hashes, canonical package imports, Kata
+catalog profile and prepared-registration function matched the selected source.
+Both Argo applications were Synced and Healthy. The generator, provisioner
+Task, cleanup CronJob and frontend CA initializer used the same pinned image.
+The generator and frontend rollouts completed. The generator returned HTTP 200
+for its health endpoint.
+
+The reviewed initializer also passed a full Pod server dry-run under the Job
+controller identity. The real Job then created one Pod whose complete admitted
+specification matched the approved API form. Its confidential launch gate
+remained held, with no node assignment, init-data or started container. Azure
+checks found no peer-pod VM and no attachment of the three retained disks.
+These checks establish a gated reservation only. Fresh Trustee measurements,
+workload SCC compatibility and the real RHDH workspace request remain open.
 
 
 ### Prepare the exact process before launch-policy generation
