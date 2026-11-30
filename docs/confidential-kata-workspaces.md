@@ -2008,3 +2008,12 @@ not be carried forward. Initialization evidence must stay bound to the same
 immutable inputs. Until that transition is implemented and tested, this source
 work does not enable a real workspace or replacement. Image builds and local
 passes do not qualify hardware attestation, provider release or lifecycle tests.
+
+
+The broad regression run recorded 3228 passing cases. Three remaining failures
+were Linux-only checks run on macOS. A fourth found drift between the cloud-init
+and golden-image bundle-verification scripts. The image chart now links to the
+canonical script. All four cases pass in a Linux source-validation build, and
+15 applicable image-chart checks pass locally. The run also skipped 28 cases
+and one unavailable test module. These results do not qualify the skipped cases
+or the live confidential workspace.
