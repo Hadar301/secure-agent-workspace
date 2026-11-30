@@ -61,7 +61,7 @@ experimentalStorageLaunch:
   celEngine: github.com/google/cel-go@v0.26.0
   files:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
-    sha256: 46ddf73fc7a78e2f3f3055cd3031b087e4b9f1c9e6f811ef31656835959370ae
+    sha256: f3c161329af7e4aeca61a8facb21bb171ae7eb6fa3e78cf35c42ff4cc9545353
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
     sha256: 492647954cc50e20511081ede207c45d3b10264c8caa5cdfeb8cae0f93b3f3a8
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
@@ -83,7 +83,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
     sha256: 9f9ab8dd1d4f9d1df884b63fa77e29bf98530c78a2b2fb577c08ab0fd1eaf8d4
   - path: scripts/confidential-artifacts.py
-    sha256: 949461a3d27207984337dc7161a254c86fc48cb13b13ef23f216042ac9f7b8ca
+    sha256: 6af527cbde88e2be34f8890d2fc2497b6bbef48db97f5fa04020b64bd075b11d
   - path: deploy/confidential/admission-test/secret_template_test.go
     sha256: a2b7de9846692bb57583780b83cd7104a1e750b1f2cf8582dbef6e0bc4e2df5d
   - path: kubernetes-runtime/saw_kubernetes/storage_policy.py
@@ -97,7 +97,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/storage_lifecycle.py
     sha256: 2fa84359b82e42087eef42d0bb5f613286947fa6bcf626477882b7e0f9141a15
   - path: kubernetes-runtime/saw_kubernetes/compiler.py
-    sha256: 85d3c43785a732f3162da7abc56da6670b7273ce9e7ab5e0ec4add543142430a
+    sha256: dcb2f7cf6428e13d6d9d188d7f59c450c13f0cbfaa09b2f6d75d3d4e31827ff2
   - path: kubernetes-runtime/saw_kubernetes/boundary.py
     sha256: 2457700ea18f4b70e7f414a0e750eec1ba0cf1e8e18fd473ee7a0f334228bb10
   - path: kubernetes-runtime/saw_kubernetes/adapters.py
@@ -160,7 +160,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: 63f1d596875e58096a0c7dfe4abfc14b47b49dfb7c61ad1e8cff5a063566a9a8
+    sourceSHA256: 984398960d21b4f27372d2ab9eb35e8fefc3815cd32317a7cc3664961e096e00
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

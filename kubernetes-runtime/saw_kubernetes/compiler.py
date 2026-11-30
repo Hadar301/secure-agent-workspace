@@ -284,13 +284,8 @@ def _confidential_configuration(value, mode, runtime_class):
     return result
 
 
-def compile_profile_files(files, config, gateway_profiles=None):
-    """Compile stock SAW ConfigMap data with administrator-approved bindings.
-
-    The shared VM/Kubernetes core owns document parsing, models and semantic
-    validation. This adapter adds only backend capabilities, attachment approval
-    inputs and the pinned Kubernetes driver envelope. No credentials are read.
-    """
+def _profile_inputs(files):
+    """Parse the canonical BOM and validate its supported capabilities."""
     if not isinstance(files, dict) or any(not isinstance(k, str) or not isinstance(v, str)
                                           for k, v in files.items()):
         raise ContractError("profile data must be a mapping of flat file names to YAML text")
@@ -303,6 +298,324 @@ def compile_profile_files(files, config, gateway_profiles=None):
         # Parser errors may contain input snippets. The controller publishes
         # status; do not accidentally turn that into a profile/secret echo.
         raise ContractError("profile documents fail shared SAW schema or semantic validation") from None
+    return profiles, bundles
+
+
+def _workspace_providers(workspace, config, approved, owner, confidential):
+    """Validate provider references without fetching credential values."""
+    providers = []
+    for provider in workspace.providers:
+        if not provider.enabled:
+            continue
+        name(provider.name, "provider")
+        name(provider.type, "provider type")
+        # All semantic checks (references, credentialFree, governed names)
+        # live in the common core. OpenShell owns the credential once the
+        # reconciler hands it over; the plan only names where it comes from.
+        entry = {"metadata": {"name": provider.name, "labels": {
+            MANAGED: "kubernetes-runtime", OWNER: owner}}, "type": provider.type}
+        if provider.credentials_spec or provider.refresh_strategy not in ("", "oauth2_refresh_token"):
+            raise ContractError("provider requires an unported credential/refresh capability or approval")
+        if provider.credential_free:
+            if provider.type == "custom-inference":
+                raise ContractError("custom inference requires a bound credential")
+            if provider.type not in approved:
+                raise ContractError("credential-free provider requires administrator approval")
+        else:
+            ref = {"secret": provider.credential_secret, "key": provider.credential_secret_key,
+                   "type": provider.type}
+            if provider.refresh_strategy:
+                ref["refresh"] = provider.refresh_strategy
+            if ref not in config.get("credentialBindings", []):
+                raise ContractError("provider credential is not one the site approved")
+            if confidential is not None:
+                public_bindings = [{**binding, "refresh": bool(binding.get("refresh"))}
+                                   for binding in config.get("credentialBindings", [])]
+                entry["credentials"] = governed.checked_marker(
+                    provider, public_bindings, config.get("customInferenceURL"))
+            else:
+                entry["credentialRef"] = {"secret": ref["secret"], "key": ref["key"]}
+            if provider.refresh_strategy and confidential is None:
+                # OpenShell refreshes the access token from this material
+                # (in the same Secret) once the reconciler configures it.
+                entry["refresh"] = {"strategy": provider.refresh_strategy, "material": list(REFRESH_MATERIAL)}
+        providers.append(entry)
+    return providers
+
+
+def _sandbox_spec(workspace, sandbox, config, bindings, bundles, providers,
+                  confidential, gateway_profiles=None):
+    """Build the exact public process once; callers enforce launch approval."""
+    ws_name = name(workspace.name, "workspace")
+    name(sandbox.name, "sandbox")
+    if sandbox.gpu_enabled:
+        raise ContractError("container workspaces do not support GPU device requests")
+    command = ["sh", "-c", "sleep infinity"]
+    gate_digest = None
+    private_browser = None
+    storage_configuration = (confidential.get("storageContracts", {}).get(f"{ws_name}/{sandbox.name}")
+                             if confidential is not None else None)
+    if sandbox.env or sandbox.model or sandbox.agent != "openclaw":
+        raise ContractError("harness/UI/inference/env capability is not yet ported to Kubernetes")
+    if sandbox.ui and (sandbox.type not in ("openclaw","nemoclaw") or sandbox.ui != {"route": True}
+                       or not bindings.get(f"{ws_name}/{sandbox.name}", {}).get("browser")):
+        raise ContractError("UI route capability requires the matching approved OpenClaw browser binding")
+    if sandbox.type in ("openclaw", "nemoclaw"):
+        inference_provider, info = _compatible_inference(workspace, sandbox, config)
+        if not any(p["metadata"]["name"] == inference_provider.name and
+                   (p.get("credentials") if confidential is not None else p.get("credentialRef"))
+                   for p in providers):
+            raise ContractError("agent requires an explicitly bound inference credential")
+        kind = inference_provider.type
+        script = _openclaw_startup(kind, info)
+        browser = bindings.get(f"{ws_name}/{sandbox.name}", {}).get("browser")
+        extra = ""
+        if browser is not None:
+            if "toolGate" not in bindings[f"{ws_name}/{sandbox.name}"]:
+                raise ContractError("browser requires the read-only tool gate for its relay proof")
+            mapping(browser, {"origin", "ownerLogin"}, {"origin", "ownerLogin"}, "browser")
+            origin, login = browser["origin"], browser["ownerLogin"]
+            if (not isinstance(origin, str) or not re.fullmatch(r"https://[a-z0-9.-]+", origin)
+                    or not isinstance(login, str) or not NAME.fullmatch(login)):
+                raise ContractError("browser requires an explicit HTTPS origin and owner login")
+            extra = ("const proof = fs.readFileSync('/sandbox/.saw/trusted/relay-proof','ascii');\n"
+                     "if (!/^[a-f0-9]{64}$/.test(proof)) throw new Error('invalid browser relay proof');\n"
+                     "config.gateway.trustedProxies = ['127.0.0.1/32','::1/128'];\n"
+                     "config.gateway.controlUi = {allowedOrigins:[" + json.dumps(origin) + "]};\n"
+                     "config.gateway.auth = {mode:'trusted-proxy',password:config.gateway.auth.token,"
+                     "trustedProxy:{userHeader:'x-saw-relay-identity',allowUsers:[" + json.dumps(config["ownerSubject"]) + " + '.' + proof],"
+                     "allowLoopback:true,deviceAutoApprove:{enabled:true,scopes:['operator.read','operator.write']}}};\n")
+            if storage_configuration is not None:
+                private_browser = storage_configuration.get("browserProof")
+                if private_browser is None:
+                    raise ContractError("ConfidentialBrowserProofRequired", safe_reason="ConfidentialBrowserProofRequired")
+                try:
+                    browser_proof.validate(private_browser, storage_configuration["identity"])
+                except browser_proof.BrowserProofError as error:
+                    raise ContractError(str(error), safe_reason=str(error)) from None
+                extra = extra[extra.index("config.gateway.trustedProxies"):]
+                extra = extra.replace(json.dumps(config["ownerSubject"]) + " + '.' + proof", json.dumps(config["ownerSubject"]))
+        script = script.replace("@SAW_BROWSER_CONFIG@\n", extra)
+        command = ["sh", "-ec", script, "saw-openclaw", info["model"]]
+    elif sandbox.type != "generic" or sandbox.inference:
+        raise ContractError("agent or inference capability is not yet ported to Kubernetes")
+    if storage_configuration is not None and storage_configuration.get("browserProof") and private_browser is None:
+        raise ContractError("ConfidentialBrowserProofBindingRejected", safe_reason="ConfidentialBrowserProofBindingRejected")
+    if not IMAGE.fullmatch(sandbox.image):
+        raise ContractError("sandbox image must be pinned by sha256 digest")
+    references = sandbox.providers
+    if len(set(references)) != len(references):
+        raise ContractError("sandbox provider references must be unique")
+    key = f"{ws_name}/{sandbox.name}"
+    if key not in bindings:
+        raise ContractError(f"{key} requires an administrator-approved retained workspace PVC")
+    if sandbox.type not in ("openclaw", "nemoclaw") and "browser" in bindings[key]:
+        raise ContractError("browser settings require an OpenClaw sandbox")
+    driver, refs = _storage(bindings[key], ws_name, whole_volume=confidential is not None)
+    if "toolGate" in bindings[key]:
+        if sandbox.type not in ("openclaw", "nemoclaw"):
+            raise ContractError("toolGate requires an OpenClaw sandbox")
+        login = bindings[key]["toolGate"]["ownerLogin"]
+        if browser and login != browser["ownerLogin"]:
+            raise ContractError("browser and tool gate owners must match")
+        identity = shared.tool_gate_identity(login, config["ownerSubject"], ws_name, sandbox.name)
+        assets = Path(shared.__file__).parent
+        receipt_key = bindings[key]["toolGate"].get("receiptKey")
+        local_audit = bindings[key]["toolGate"].get("localAudit") is True
+        try:
+            enrolled = harness.binding_for(sandbox, bundles)
+            rules = harness.tool_rules(bundles[enrolled["name"]] if enrolled else None)
+            _, _, gate_digest, _ = shared.tool_gate_bundle(assets, identity, receipt_key, rules, whole_volume=confidential is not None)
+        except shared.InstallerError as exc:
+            raise ContractError(str(exc)) from exc
+        script = Path(__file__).with_name("tool_gate_preflight.js").read_text()
+        if bindings[key]["toolGate"].get("modelSelector") is True:
+            if not (receipt_key or local_audit):
+                raise ContractError("mutable model requires a trusted gate")
+            # The shared model resolver validates the original choice.
+            # The command is stable across an owner's later selections.
+            command[-1] = "model-from-gate"
+            command[2] = command[2].replace("const model = process.argv[2];", """
+const selection = JSON.parse(fs.readFileSync('/sandbox/.saw/trusted/model.json','utf8'));
+if (!Number.isSafeInteger(selection.generation) || selection.generation < 1 ||
+    typeof selection.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(selection.model))
+  throw new Error('invalid published model');
+const model = selection.model;
+""")
+            if kind in {"custom-inference", "nvidia"}:
+                command[2] = command[2].replace("[A-Za-z0-9._-]{0,99}", r"[A-Za-z0-9._\/-]{0,99}")
+            script = script.replace("for (const path of treeFiles(root).sort()) {",
+                "for (const path of treeFiles(root).sort()) {\n  if (path === root + '/model.json') continue;")
+        if browser and private_browser is None:
+            script = script.replace("for (const path of treeFiles(root).sort()) {",
+                "for (const path of treeFiles(root).sort()) {\n  if (path === root + '/relay-proof') continue;")
+        if receipt_key or local_audit:
+            # Keep the VM-style file preflight for previously published plans.
+            script = script[:script.index("if (!fs.lstatSync(audit)")] + ("""
+// Best-effort audit: the plugin appends each tool decision here, as in VM mode.
+fs.closeSync(fs.openSync(audit, O_WRONLY | O_APPEND | fs.constants.O_CREAT | O_NOFOLLOW, 0o600));
+if (!fs.lstatSync(audit).isFile()) throw new Error('audit trail must be a regular file');
+""" if local_audit else "") + """
+config.plugins = {allow:['saw-tool-gate'],load:{paths:[root+'/plugin']},
+                  entries:{'saw-tool-gate':{enabled:true}}};
+config.tools = {allow:['read','write','exec']};
+"""
+            command[2] = command[2].replace("exec openclaw gateway", """openclaw plugins list --json > "$TMPDIR/saw-plugins.json"
+node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1])).plugins.find(x=>x.id==="saw-tool-gate");if(!p?.enabled||p.status!=="loaded"||p.rootDir!=="/sandbox/.saw/trusted/plugin")process.exit(1)' "$TMPDIR/saw-plugins.json"
+exec openclaw gateway""")
+            if browser:
+                command[2] = command[2].replace("scopes:['operator.read','operator.write']",
+                    "scopes:['operator.read','operator.write','operator.approvals']")
+        command[2] = command[2].replace("const target = process.env.OPENCLAW_CONFIG_PATH;",
+            script.replace("@SAW_GATE_DIGEST@", gate_digest) + "\nconst target = process.env.OPENCLAW_CONFIG_PATH;")
+    gate = bindings[key].get("toolGate", {})
+    try:
+        expected_harness = harness.binding_for(sandbox, bundles)
+        if expected_harness != gate.get("harness"):
+            raise ContractError("sandbox harness differs from its enrolled binding")
+        if confidential is not None and "storageContracts" in confidential:
+            try:
+                initialization = confidential["storageContracts"][key]["bundle"]
+                published = guest_initialize.publication_harness(initialization)
+                if (initialization["gateDigest"] != gate_digest
+                        or (None if published is None else {"name": published.name, "digest": published.digest}) != expected_harness
+                        or (published is not None and harness.bundle_tree(published) != harness.bundle_tree(bundles[expected_harness["name"]]))
+                        or (initialization.get("publication", {}).get("model", {}).get("model")
+                            != (info["model"] if gate.get("modelSelector") is True else None))):
+                    raise ValueError()
+            except (ValueError, KeyError, TypeError, shared.InstallerError):
+                raise ContractError("ConfidentialInitializerPublicationMismatch",
+                                    safe_reason="ConfidentialInitializerPublicationMismatch") from None
+        if expected_harness:
+            if not (gate.get("receiptKey") or gate.get("localAudit")) or sandbox.type not in ("openclaw", "nemoclaw"):
+                raise ContractError("harness requires an enrolled agent and its tool gate")
+            provider_types = {p.type for p in workspace.providers if p.enabled and p.name in sandbox.providers}
+            # The providers the gateway serves, as in VM mode; enrollment has
+            # no gateway yet and leaves this check to the controller.
+            catalog = (None if gateway_profiles is None else
+                       {t: gateway_profiles[t] for t in provider_types if t in gateway_profiles})
+            harness.configure(command, driver, bundles[expected_harness["name"]], workspace, sandbox, catalog,
+                              whole_volume=confidential is not None)
+    except shared.InstallerError as exc:
+        raise ContractError(str(exc)) from exc
+    if confidential is not None and "toolGate" in bindings[key]:
+        paths = shared.tool_gate_paths(whole_volume=True)
+        # Hash the nested bundle, but check the actual PVC mount roots.
+        command[2] = (command[2]
+            .replace("mountOptions(root)", "mountOptions(" + json.dumps(paths["trustedMount"]) + ")")
+            .replace("mountOptions('/sandbox/.saw/audit')",
+                     "mountOptions(" + json.dumps(paths["auditMount"]) + ")")
+            .replace("/sandbox/.saw/trusted", paths["trusted"])
+            .replace("/sandbox/.saw/audit/", paths["audit"] + "/"))
+    if private_browser is not None:
+        try:
+            command[2] = browser_proof.startup(command[2], private_browser, storage_configuration["identity"])
+        except browser_proof.BrowserProofError as error:
+            raise ContractError(str(error), safe_reason=str(error)) from None
+    spec = {"template": {"image": sandbox.image, "driver_config": {"kubernetes": driver}},
+            "providers": sorted(references), "command": command, "tty": False}
+    if sandbox.type in ("openclaw", "nemoclaw"):
+        # The boundary binary runs before the main command and inherits
+        # image TMPDIR. OpenShift assigns a distinct UID per namespace.
+        spec["template"]["environment"] = {"TMPDIR": "/tmp"}
+    return key, spec, refs
+
+
+def prepare_confidential_process(files, inputs):
+    """Prepare the measured process without producing an executable plan.
+
+    This local artifact has no placement, policy, qualification or release
+    authority. Normal compilation always retains its separate approval checks.
+    """
+    try:
+        required = {"schemaVersion", "identity", "bindings", "credentialBindings", "bundle"}
+        mapping(inputs, required | {"browserProof", "modelInputs", "customInferenceURL"},
+                required, "process preparation")
+        if type(inputs["schemaVersion"]) is not int or inputs["schemaVersion"] != 1:
+            raise ValueError()
+        identity = inputs["identity"]
+        mapping(identity, {"owner", "subject", "registration", "installation", "workspace", "sandbox"},
+                {"owner", "subject", "registration", "installation", "workspace", "sandbox"}, "identity")
+        name(identity["owner"], "owner", 19)
+        for field in ("subject", "installation"):
+            if str(uuid.UUID(identity[field])) != identity[field] or uuid.UUID(identity[field]).int == 0:
+                raise ValueError()
+        attestation.resource(identity["owner"], identity["registration"], "inference")
+        slot = name(identity["workspace"], "workspace") + "/" + name(identity["sandbox"], "sandbox")
+        profiles, bundles = _profile_inputs(files)
+        enabled = [(workspace, sandbox) for _, workspace in shared.enabled_workspaces(profiles)
+                   for sandbox in workspace.sandboxes if sandbox.enabled]
+        if len(enabled) != 1:
+            raise ValueError()
+        workspace, sandbox = enabled[0]
+        if (workspace.name + "/" + sandbox.name != slot
+                or sandbox.type not in ("openclaw", "nemoclaw")
+                or not isinstance(inputs["bindings"], dict) or set(inputs["bindings"]) != {slot}):
+            raise ValueError()
+        bundle = guest_initialize.public_input(canonical(inputs["bundle"]))
+        if any(bundle[key] != identity[key] for key in ("owner", "subject", "workspace", "sandbox")):
+            raise ValueError()
+        storage = {"identity": identity, "bundle": bundle}
+        if "browserProof" in inputs:
+            storage["browserProof"] = browser_proof.validate(inputs["browserProof"], identity)
+        confidential = {"storageContracts": {slot: storage}}
+        credentials = inputs["credentialBindings"]
+        if not isinstance(credentials, list) or not 1 <= len(credentials) <= 16:
+            raise ValueError()
+        for entry in credentials:
+            mapping(entry, {"secret", "key", "type", "refresh"}, {"secret", "key", "type"}, "credential reference")
+        expected = []
+        for provider in workspace.providers:
+            if provider.enabled and not provider.credential_free:
+                entry = {"secret": provider.credential_secret, "key": provider.credential_secret_key,
+                         "type": provider.type}
+                if provider.refresh_strategy:
+                    entry["refresh"] = provider.refresh_strategy
+                expected.append(entry)
+        if sorted(map(canonical, credentials)) != sorted(map(canonical, expected)):
+            raise ValueError()
+        model_inputs = inputs.get("modelInputs", {})
+        if not isinstance(model_inputs, dict):
+            raise ValueError()
+        allowed_inputs = set()
+        def public_references(value):
+            if isinstance(value, dict):
+                if "secretKeyRef" in value:
+                    ref = value["secretKeyRef"]
+                    allowed_inputs.add(ref["name"] + "." + ref["key"])
+                for nested in value.values():
+                    public_references(nested)
+            elif isinstance(value, list):
+                for nested in value:
+                    public_references(nested)
+        public_references(sandbox.inference)
+        credential_inputs = {e["secret"] + "." + e["key"] for e in credentials}
+        if (set(model_inputs) - (allowed_inputs - credential_inputs)
+                or any(not isinstance(value, str) or len(value) > 4096 for value in model_inputs.values())):
+            raise ValueError()
+        config = {"ownerID": identity["installation"], "ownerSubject": identity["subject"],
+                  "bindings": inputs["bindings"], "credentialBindings": credentials, "modelInputs": model_inputs}
+        if "customInferenceURL" in inputs:
+            config["customInferenceURL"] = inputs["customInferenceURL"]
+        providers = _workspace_providers(workspace, config, [], identity["installation"], confidential)
+        _, spec, _ = _sandbox_spec(workspace, sandbox, config, inputs["bindings"], bundles, providers, confidential)
+        process = {"version": 1, "command": spec["command"], "tty": spec["tty"],
+                   "await_main_process_attachment": False}
+        return {"kind": "ConfidentialProcessPreparation", "status": "prepared-unqualified",
+                "identity": dict(identity), "sandboxSpec": spec, "mainProcessSpec": process,
+                "processSHA256": digest(process)}
+    except (ContractError, ValueError, TypeError, KeyError, AttributeError, OSError, RecursionError, shared.InstallerError):
+        raise ContractError("ConfidentialProcessPreparationRejected") from None
+
+
+def compile_profile_files(files, config, gateway_profiles=None):
+    """Compile stock SAW ConfigMap data with administrator-approved bindings.
+
+    The shared VM/Kubernetes core owns document parsing, models and semantic
+    validation. This adapter adds only backend capabilities, attachment approval
+    inputs and the pinned Kubernetes driver envelope. No credentials are read.
+    """
+    profiles, bundles = _profile_inputs(files)
     mapping(config, {"ownerID", "namespace", "namespaceUID", "ownerSubject", "mode",
                      "workloadRuntimeClass", "workloadRuntimeClassUID", "workloadRuntimeClassDigest", "bindings",
                      "approvedCredentialFreeProviders", "gatewayVersion", "retiredSandboxes", "modelInputs", "credentialBindings", "customInferenceURL", "confidentialAttestation"},
@@ -349,220 +662,16 @@ def compile_profile_files(files, config, gateway_profiles=None):
     workspaces, all_refs, used_bindings = [], [], set()
     for _, workspace in shared.enabled_workspaces(profiles):
         ws_name = name(workspace.name, "workspace")
-        providers = []
-        for provider in workspace.providers:
-            if not provider.enabled:
-                continue
-            name(provider.name, "provider")
-            name(provider.type, "provider type")
-            # All semantic checks (references, credentialFree, governed names)
-            # live in the common core. OpenShell owns the credential once the
-            # reconciler hands it over; the plan only names where it comes from.
-            entry = {"metadata": {"name": provider.name, "labels": {
-                MANAGED: "kubernetes-runtime", OWNER: owner}}, "type": provider.type}
-            if provider.credentials_spec or provider.refresh_strategy not in ("", "oauth2_refresh_token"):
-                raise ContractError("provider requires an unported credential/refresh capability or approval")
-            if provider.credential_free:
-                if provider.type == "custom-inference":
-                    raise ContractError("custom inference requires a bound credential")
-                if provider.type not in approved:
-                    raise ContractError("credential-free provider requires administrator approval")
-            else:
-                ref = {"secret": provider.credential_secret, "key": provider.credential_secret_key,
-                       "type": provider.type}
-                if provider.refresh_strategy:
-                    ref["refresh"] = provider.refresh_strategy
-                if ref not in config.get("credentialBindings", []):
-                    raise ContractError("provider credential is not one the site approved")
-                if confidential is not None:
-                    public_bindings = [{**binding, "refresh": bool(binding.get("refresh"))}
-                                       for binding in config.get("credentialBindings", [])]
-                    entry["credentials"] = governed.checked_marker(
-                        provider, public_bindings, config.get("customInferenceURL"))
-                else:
-                    entry["credentialRef"] = {"secret": ref["secret"], "key": ref["key"]}
-                if provider.refresh_strategy and confidential is None:
-                    # OpenShell refreshes the access token from this material
-                    # (in the same Secret) once the reconciler configures it.
-                    entry["refresh"] = {"strategy": provider.refresh_strategy, "material": list(REFRESH_MATERIAL)}
-            providers.append(entry)
+        providers = _workspace_providers(workspace, config, approved, owner, confidential)
         sandboxes = []
         for sandbox in workspace.sandboxes:
             if not sandbox.enabled:
                 continue
-            name(sandbox.name, "sandbox")
-            if sandbox.gpu_enabled:
-                raise ContractError("container workspaces do not support GPU device requests")
-            command = ["sh", "-c", "sleep infinity"]
-            gate_digest = None
-            private_browser = None
-            storage_configuration = (confidential.get("storageContracts", {}).get(f"{ws_name}/{sandbox.name}")
-                                     if confidential is not None else None)
-            if sandbox.env or sandbox.model or sandbox.agent != "openclaw":
-                raise ContractError("harness/UI/inference/env capability is not yet ported to Kubernetes")
-            if sandbox.ui and (sandbox.type not in ("openclaw","nemoclaw") or sandbox.ui != {"route": True}
-                               or not bindings.get(f"{ws_name}/{sandbox.name}", {}).get("browser")):
-                raise ContractError("UI route capability requires the matching approved OpenClaw browser binding")
-            if sandbox.type in ("openclaw", "nemoclaw"):
-                inference_provider, info = _compatible_inference(workspace, sandbox, config)
-                if not any(p["metadata"]["name"] == inference_provider.name and
-                           (p.get("credentials") if confidential is not None else p.get("credentialRef"))
-                           for p in providers):
-                    raise ContractError("agent requires an explicitly bound inference credential")
-                kind = inference_provider.type
-                script = _openclaw_startup(kind, info)
-                browser = bindings.get(f"{ws_name}/{sandbox.name}", {}).get("browser")
-                extra = ""
-                if browser is not None:
-                    if "toolGate" not in bindings[f"{ws_name}/{sandbox.name}"]:
-                        raise ContractError("browser requires the read-only tool gate for its relay proof")
-                    mapping(browser, {"origin", "ownerLogin"}, {"origin", "ownerLogin"}, "browser")
-                    origin, login = browser["origin"], browser["ownerLogin"]
-                    if (not isinstance(origin, str) or not re.fullmatch(r"https://[a-z0-9.-]+", origin)
-                            or not isinstance(login, str) or not NAME.fullmatch(login)):
-                        raise ContractError("browser requires an explicit HTTPS origin and owner login")
-                    extra = ("const proof = fs.readFileSync('/sandbox/.saw/trusted/relay-proof','ascii');\n"
-                             "if (!/^[a-f0-9]{64}$/.test(proof)) throw new Error('invalid browser relay proof');\n"
-                             "config.gateway.trustedProxies = ['127.0.0.1/32','::1/128'];\n"
-                             "config.gateway.controlUi = {allowedOrigins:[" + json.dumps(origin) + "]};\n"
-                             "config.gateway.auth = {mode:'trusted-proxy',password:config.gateway.auth.token,"
-                             "trustedProxy:{userHeader:'x-saw-relay-identity',allowUsers:[" + json.dumps(config["ownerSubject"]) + " + '.' + proof],"
-                             "allowLoopback:true,deviceAutoApprove:{enabled:true,scopes:['operator.read','operator.write']}}};\n")
-                    if storage_configuration is not None:
-                        private_browser = storage_configuration.get("browserProof")
-                        if private_browser is None:
-                            raise ContractError("ConfidentialBrowserProofRequired", safe_reason="ConfidentialBrowserProofRequired")
-                        try:
-                            browser_proof.validate(private_browser, storage_configuration["identity"])
-                        except browser_proof.BrowserProofError as error:
-                            raise ContractError(str(error), safe_reason=str(error)) from None
-                        extra = extra[extra.index("config.gateway.trustedProxies"):]
-                        extra = extra.replace(json.dumps(config["ownerSubject"]) + " + '.' + proof", json.dumps(config["ownerSubject"]))
-                script = script.replace("@SAW_BROWSER_CONFIG@\n", extra)
-                command = ["sh", "-ec", script, "saw-openclaw", info["model"]]
-            elif sandbox.type != "generic" or sandbox.inference:
-                raise ContractError("agent or inference capability is not yet ported to Kubernetes")
-            if storage_configuration is not None and storage_configuration.get("browserProof") and private_browser is None:
-                raise ContractError("ConfidentialBrowserProofBindingRejected", safe_reason="ConfidentialBrowserProofBindingRejected")
-            if not IMAGE.fullmatch(sandbox.image):
-                raise ContractError("sandbox image must be pinned by sha256 digest")
-            references = sandbox.providers
-            if len(set(references)) != len(references):
-                raise ContractError("sandbox provider references must be unique")
-            key = f"{ws_name}/{sandbox.name}"
-            if key not in bindings:
-                raise ContractError(f"{key} requires an administrator-approved retained workspace PVC")
+            key, spec, refs = _sandbox_spec(
+                workspace, sandbox, config, bindings, bundles, providers,
+                confidential, gateway_profiles)
             used_bindings.add(key)
-            if sandbox.type not in ("openclaw", "nemoclaw") and "browser" in bindings[key]:
-                raise ContractError("browser settings require an OpenClaw sandbox")
-            driver, refs = _storage(bindings[key], ws_name, whole_volume=confidential is not None)
             all_refs.extend(refs)
-            if "toolGate" in bindings[key]:
-                if sandbox.type not in ("openclaw", "nemoclaw"):
-                    raise ContractError("toolGate requires an OpenClaw sandbox")
-                login = bindings[key]["toolGate"]["ownerLogin"]
-                if browser and login != browser["ownerLogin"]:
-                    raise ContractError("browser and tool gate owners must match")
-                identity = shared.tool_gate_identity(login, config["ownerSubject"], ws_name, sandbox.name)
-                assets = Path(shared.__file__).parent
-                receipt_key = bindings[key]["toolGate"].get("receiptKey")
-                local_audit = bindings[key]["toolGate"].get("localAudit") is True
-                try:
-                    enrolled = harness.binding_for(sandbox, bundles)
-                    rules = harness.tool_rules(bundles[enrolled["name"]] if enrolled else None)
-                    _, _, gate_digest, _ = shared.tool_gate_bundle(assets, identity, receipt_key, rules, whole_volume=confidential is not None)
-                except shared.InstallerError as exc:
-                    raise ContractError(str(exc)) from exc
-                script = Path(__file__).with_name("tool_gate_preflight.js").read_text()
-                if bindings[key]["toolGate"].get("modelSelector") is True:
-                    if not (receipt_key or local_audit):
-                        raise ContractError("mutable model requires a trusted gate")
-                    # The shared model resolver validates the original choice.
-                    # The command is stable across an owner's later selections.
-                    command[-1] = "model-from-gate"
-                    command[2] = command[2].replace("const model = process.argv[2];", """
-const selection = JSON.parse(fs.readFileSync('/sandbox/.saw/trusted/model.json','utf8'));
-if (!Number.isSafeInteger(selection.generation) || selection.generation < 1 ||
-    typeof selection.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(selection.model))
-  throw new Error('invalid published model');
-const model = selection.model;
-""")
-                    if kind in {"custom-inference", "nvidia"}:
-                        command[2] = command[2].replace("[A-Za-z0-9._-]{0,99}", r"[A-Za-z0-9._\/-]{0,99}")
-                    script = script.replace("for (const path of treeFiles(root).sort()) {",
-                        "for (const path of treeFiles(root).sort()) {\n  if (path === root + '/model.json') continue;")
-                if browser and private_browser is None:
-                    script = script.replace("for (const path of treeFiles(root).sort()) {",
-                        "for (const path of treeFiles(root).sort()) {\n  if (path === root + '/relay-proof') continue;")
-                if receipt_key or local_audit:
-                    # Keep the VM-style file preflight for previously published plans.
-                    script = script[:script.index("if (!fs.lstatSync(audit)")] + ("""
-// Best-effort audit: the plugin appends each tool decision here, as in VM mode.
-fs.closeSync(fs.openSync(audit, O_WRONLY | O_APPEND | fs.constants.O_CREAT | O_NOFOLLOW, 0o600));
-if (!fs.lstatSync(audit).isFile()) throw new Error('audit trail must be a regular file');
-""" if local_audit else "") + """
-config.plugins = {allow:['saw-tool-gate'],load:{paths:[root+'/plugin']},
-                  entries:{'saw-tool-gate':{enabled:true}}};
-config.tools = {allow:['read','write','exec']};
-"""
-                    command[2] = command[2].replace("exec openclaw gateway", """openclaw plugins list --json > "$TMPDIR/saw-plugins.json"
-node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1])).plugins.find(x=>x.id==="saw-tool-gate");if(!p?.enabled||p.status!=="loaded"||p.rootDir!=="/sandbox/.saw/trusted/plugin")process.exit(1)' "$TMPDIR/saw-plugins.json"
-exec openclaw gateway""")
-                    if browser:
-                        command[2] = command[2].replace("scopes:['operator.read','operator.write']",
-                            "scopes:['operator.read','operator.write','operator.approvals']")
-                command[2] = command[2].replace("const target = process.env.OPENCLAW_CONFIG_PATH;",
-                    script.replace("@SAW_GATE_DIGEST@", gate_digest) + "\nconst target = process.env.OPENCLAW_CONFIG_PATH;")
-            gate = bindings[key].get("toolGate", {})
-            try:
-                expected_harness = harness.binding_for(sandbox, bundles)
-                if expected_harness != gate.get("harness"):
-                    raise ContractError("sandbox harness differs from its enrolled binding")
-                if confidential is not None and "storageContracts" in confidential:
-                    try:
-                        initialization = confidential["storageContracts"][key]["bundle"]
-                        published = guest_initialize.publication_harness(initialization)
-                        if (initialization["gateDigest"] != gate_digest
-                                or (None if published is None else {"name": published.name, "digest": published.digest}) != expected_harness
-                                or (published is not None and harness.bundle_tree(published) != harness.bundle_tree(bundles[expected_harness["name"]]))
-                                or (initialization.get("publication", {}).get("model", {}).get("model")
-                                    != (info["model"] if gate.get("modelSelector") is True else None))):
-                            raise ValueError()
-                    except (ValueError, KeyError, TypeError, shared.InstallerError):
-                        raise ContractError("ConfidentialInitializerPublicationMismatch",
-                                            safe_reason="ConfidentialInitializerPublicationMismatch") from None
-                if expected_harness:
-                    if not (gate.get("receiptKey") or gate.get("localAudit")) or sandbox.type not in ("openclaw", "nemoclaw"):
-                        raise ContractError("harness requires an enrolled agent and its tool gate")
-                    provider_types = {p.type for p in workspace.providers if p.enabled and p.name in sandbox.providers}
-                    # The providers the gateway serves, as in VM mode; enrollment has
-                    # no gateway yet and leaves this check to the controller.
-                    catalog = (None if gateway_profiles is None else
-                               {t: gateway_profiles[t] for t in provider_types if t in gateway_profiles})
-                    harness.configure(command, driver, bundles[expected_harness["name"]], workspace, sandbox, catalog,
-                                      whole_volume=confidential is not None)
-            except shared.InstallerError as exc:
-                raise ContractError(str(exc)) from exc
-            if confidential is not None and "toolGate" in bindings[key]:
-                paths = shared.tool_gate_paths(whole_volume=True)
-                # Hash the nested bundle, but check the actual PVC mount roots.
-                command[2] = (command[2]
-                    .replace("mountOptions(root)", "mountOptions(" + json.dumps(paths["trustedMount"]) + ")")
-                    .replace("mountOptions('/sandbox/.saw/audit')",
-                             "mountOptions(" + json.dumps(paths["auditMount"]) + ")")
-                    .replace("/sandbox/.saw/trusted", paths["trusted"])
-                    .replace("/sandbox/.saw/audit/", paths["audit"] + "/"))
-            if private_browser is not None:
-                try:
-                    command[2] = browser_proof.startup(command[2], private_browser, storage_configuration["identity"])
-                except browser_proof.BrowserProofError as error:
-                    raise ContractError(str(error), safe_reason=str(error)) from None
-            spec = {"template": {"image": sandbox.image, "driver_config": {"kubernetes": driver}},
-                    "providers": sorted(references), "command": command, "tty": False}
-            if sandbox.type in ("openclaw", "nemoclaw"):
-                # The boundary binary runs before the main command and inherits
-                # image TMPDIR. OpenShift assigns a distinct UID per namespace.
-                spec["template"]["environment"] = {"TMPDIR": "/tmp"}
             if confidential is not None:
                 try:
                     attestation.verify_launch_spec(confidential["settings"], key, spec)

@@ -238,7 +238,12 @@ def _pod_shape(config, role, pod):
                 name, value = entry['name'], entry['value']
                 if ((name == 'TMPDIR' and value == '/tmp')
                         or (name == 'OPENSHELL_TELEMETRY_ENABLED' and value in {'true','false'})
-                        or (name == 'OPENSHELL_OCI_IMAGE_USER' and re.fullmatch(r'[0-9]{1,10}(?::[0-9]{1,10})?', value))
+                        or (name == 'OPENSHELL_OCI_IMAGE_USER' and (
+                            re.fullmatch(r'[0-9]{1,10}(?::[0-9]{1,10})?', value)
+                            # The pinned driver clears the image identity only
+                            # with its exact resolved non-root UID and GID.
+                            or (value == '' and all({'name': key, 'value': '65534'} in environment
+                                for key in ('OPENSHELL_SANDBOX_UID', 'OPENSHELL_SANDBOX_GID')))))
                         or (name in {'OPENSHELL_SANDBOX_UID','OPENSHELL_SANDBOX_GID'} and value == '65534')):
                     continue
                 raise ValueError()

@@ -2157,3 +2157,47 @@ loading, the generator health endpoint, and all three portal consumers: the
 generator Deployment, provisioner Task and cleanup CronJob. Check the RHDH hook
 and frontend rollout separately. A completed runtime rollout does not qualify
 a confidential workspace request or Trustee credential release.
+
+
+### Prepare the exact process before launch-policy generation
+
+The local `process-input` action prepares the supervisor's exact main-process
+JSON before its launch policy exists. It uses the same BOM parser, provider
+reference checks and process builder as normal compilation. It does not use a
+legacy probe policy or create a temporary qualification record.
+
+```sh
+uv run --locked python scripts/confidential-artifacts.py process-input \
+  --process-inputs reviewed-public-process.json \
+  --output prepared-process.json
+```
+
+The input is a closed JSON object with `files` and `inputs`. `files` contains the
+rendered BOM ConfigMap's public data. `inputs` has `schemaVersion: 1`, `identity`,
+`bindings`, `credentialBindings` and `bundle`. The identity contains `owner`,
+`subject`, `registration`, `installation`, `workspace` and `sandbox`. The bindings
+contain only the selected slot and its observed PVC references. The bundle is
+the canonical public initializer input. Add `browserProof` for the confidential
+browser path. Optional `modelInputs` can select only the profile's declared
+public inference inputs. `customInferenceURL` uses the existing provider checks.
+Provider values and approval or qualification fields are rejected.
+
+The result is a `ConfidentialProcessPreparation` with status
+`prepared-unqualified`, the sandbox specification and `mainProcessSpec`. It has
+no executable plan schema, placements, policy approval or qualification. The
+command creates a new mode-0600 file and refuses to overwrite it. It makes no
+API call, reads no credential and prints no process or manifest contents.
+
+Use this output to prepare the exact supervisor template. Final policy and
+init-data generation still use the actual gated Pod and its API identity.
+Normal compilation still verifies the measured process and every enrollment,
+placement and qualification gate. A prepared process cannot start a workspace.
+
+
+The pinned OpenShell driver emits an empty `OPENSHELL_OCI_IMAGE_USER` with
+explicit resolved UID and GID variables. The storage contract accepts that
+empty form only when both resolved values are `65534`. The application security
+context remains non-root with the same fixed numeric identity. Missing,
+duplicate or changed identity fields and extra environment variables fail.
+The complete Pod specification and environment still enter the native policy
+and measured launch input.

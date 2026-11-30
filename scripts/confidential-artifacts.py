@@ -25,7 +25,8 @@ def site_for_profile(site, profile):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input","storage-admission","storage-driver","storage-initializer"])
+    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input","storage-admission","storage-driver","storage-initializer","process-input"])
+    parser.add_argument("--process-inputs", help="Local JSON with public files and preparation inputs")
     parser.add_argument("--values")
     parser.add_argument("--owner")
     parser.add_argument("--subject")
@@ -51,6 +52,9 @@ def main():
     elif args.action in {"storage-admission","storage-driver","storage-initializer"}:
         if not args.storage_boundary or not args.output:
             parser.error("storage-admission requires --storage-boundary and --output")
+    elif args.action == "process-input":
+        if not args.process_inputs or not args.output:
+            parser.error("process-input requires --process-inputs and --output")
     elif args.action == "initializer-input":
         if not all([args.owner, args.subject, args.workspace, args.sandbox]):
             parser.error("initializer-input requires --owner, --subject, --workspace and --sandbox")
@@ -59,6 +63,34 @@ def main():
     if args.publication and args.action != "initializer-input":
         parser.error("--publication is only valid for initializer-input")
     try:
+        if args.action == "process-input":
+            sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
+            from saw_kubernetes.compiler import prepare_confidential_process, ContractError
+            try:
+                def unique(pairs):
+                    result = {}
+                    for key, value in pairs:
+                        if key in result:
+                            raise ValueError()
+                        result[key] = value
+                    return result
+                with open(args.process_inputs, "rb") as stream:
+                    raw = stream.read(2 * 1024 * 1024 + 1)
+                if len(raw) > 2 * 1024 * 1024:
+                    raise ValueError()
+                data = json.loads(raw, object_pairs_hook=unique)
+                if not isinstance(data, dict) or set(data) != {"files", "inputs"}:
+                    raise ValueError()
+                result = prepare_confidential_process(data["files"], data["inputs"])
+                encoded = json.dumps(result, sort_keys=True, separators=(",", ":")) + "\n"
+                fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as stream:
+                    stream.write(encoded)
+            except (ContractError, OSError, ValueError, TypeError, KeyError, RecursionError):
+                print("ConfidentialProcessPreparationRejected", file=sys.stderr)
+                return 1
+            print("Prepared unqualified process input; no plan or approval was created.")
+            return 0
         if args.action in {"storage-admission","storage-driver","storage-initializer"}:
             sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
             from saw_kubernetes import storage_admission, storage_contract

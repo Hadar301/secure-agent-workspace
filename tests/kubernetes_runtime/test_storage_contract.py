@@ -673,3 +673,36 @@ def test_schema3_supervisor_rejects_changed_launch_inputs(enrolled,change):
     else:pod['metadata']['namespace']='foreign'
     with pytest.raises((m.StorageContractError,ValueError)) as error:m.verify(pod,config,objects.__getitem__)
     assert 'PRIVATE_INPUT' not in str(error.value)
+
+
+def test_pinned_driver_empty_image_user_requires_resolved_identity(enrolled):
+    config, _ = enrolled
+    environment = [{'name':'OPENSHELL_OCI_IMAGE_USER','value':''},
+                   {'name':'OPENSHELL_SANDBOX_UID','value':'65534'},
+                   {'name':'OPENSHELL_SANDBOX_GID','value':'65534'}]
+    config['pods']['workload']['spec']['containers'][0]['env'] = environment
+    assert m.validate(config) == config
+
+
+@pytest.mark.parametrize('change',['missing-uid','missing-gid','uid','gid','duplicate','extra'])
+def test_empty_image_user_rejects_unresolved_or_changed_identity(enrolled,change):
+    config, _ = enrolled
+    env = [{'name':'OPENSHELL_OCI_IMAGE_USER','value':''},
+           {'name':'OPENSHELL_SANDBOX_UID','value':'65534'},
+           {'name':'OPENSHELL_SANDBOX_GID','value':'65534'}]
+    if change=='missing-uid':env.pop(1)
+    elif change=='missing-gid':env.pop(2)
+    elif change=='uid':env[1]['value']='0'
+    elif change=='gid':env[2]['value']='0'
+    elif change=='duplicate':env.append(dict(env[0]))
+    else:env.append({'name':'UNAPPROVED_IDENTITY','value':'PRIVATE_INPUT'})
+    if change == 'missing-uid': env = [e for e in env if e['name'] != 'OPENSHELL_SANDBOX_UID']
+    elif change == 'missing-gid': env = [e for e in env if e['name'] != 'OPENSHELL_SANDBOX_GID']
+    elif change == 'uid': env[1]['value'] = '0'
+    elif change == 'gid': env[2]['value'] = '0'
+    elif change == 'duplicate': env.append({'name':'OPENSHELL_SANDBOX_UID','value':'65534'})
+    else: env.append({'name':'UNAPPROVED_INPUT','value':'PRIVATE_INPUT'})
+    config['pods']['workload']['spec']['containers'][0]['env'] = env
+    with pytest.raises(m.StorageContractError) as error:m.validate(config)
+    assert str(error.value) == 'ConfidentialStorageBoundaryRejected'
+    assert 'PRIVATE_INPUT' not in str(error.value)
