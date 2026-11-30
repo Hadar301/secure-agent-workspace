@@ -113,3 +113,18 @@ def test_source_lock_and_container_context_include_the_policy_inventory():
     for entry in lock['files']:
         assert hashlib.sha256((root/entry['path']).read_bytes()).hexdigest() == entry['sha256']
     assert '!kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json' in (root/'kubernetes-runtime/Containerfile.dockerignore').read_text().splitlines()
+
+
+@pytest.mark.parametrize('status,allowed', [
+    ({'observedGeneration':2},True),
+    ({'observedGeneration':2,'typeChecking':{}},True),
+    ({'observedGeneration':2,'typeChecking':{'expressionWarnings':[]}},True),
+    ({'observedGeneration':1},False),
+    ({},False),
+    ({'observedGeneration':True},False),
+    ({'observedGeneration':2,'typeChecking':None},False),
+    ({'observedGeneration':2,'typeChecking':{'expressionWarnings':[{'warning':'synthetic diagnostic'}]}},False),
+    ({'observedGeneration':2,'typeChecking':{'expressionWarnings':{}}},False),
+])
+def test_completed_generation_without_an_empty_result_field(status,allowed):
+    assert m.typechecked({'metadata':{'generation':2},'status':status}) is allowed

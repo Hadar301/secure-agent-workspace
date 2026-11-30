@@ -229,7 +229,12 @@ def _pod_shape(config, role, pod):
         if container.get('envFrom') or any('valueFrom' in env for env in container.get('env', [])):
             raise ValueError()
         if role == 'workload' and container['name'] == 'agent':
-            environment = container.get('env', [])
+            environment = copy.deepcopy(container.get('env', []))
+            # EnvVar.value is omitted by the API for a literal empty string.
+            # Only this driver identity field can use that representation.
+            for entry in environment:
+                if entry == {'name':'OPENSHELL_OCI_IMAGE_USER'}:
+                    entry['value'] = ''
             if len({e['name'] for e in environment}) != len(environment):
                 raise ValueError()
             for entry in environment:
@@ -342,7 +347,9 @@ def _pod_shape(config, role, pod):
                     raise ValueError()
                 data_role = by_claim[by_name[mount['name']]]
                 fixed = {'name':mount['name'],'mountPath':'/'+data_role,'mountPropagation':'HostToContainer','readOnly':data_role=='gate'}
-                if not _equal(mount, fixed):
+                actual_mount = dict(mount)
+                actual_mount.setdefault('readOnly', False)
+                if not _equal(actual_mount, fixed):
                     raise ValueError()
             elif container['name'] == 'openshell-sandbox-bootstrap':
                 if mount['name'] not in {'openshell-sandbox-bootstrap','openshell-runtime','openshell-runtime-state'}:

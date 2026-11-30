@@ -244,10 +244,14 @@ def typechecked(obj):
     """Require completed asynchronous checking for this exact generation."""
     meta=obj.get('metadata',{});status=obj.get('status',{})
     generation=meta.get('generation')
+    # ApplyStatus can omit an empty typeChecking object after warnings clear.
+    # The controller's matching observedGeneration is still required.
+    checking=status.get('typeChecking',{})
+    warnings=checking.get('expressionWarnings') if isinstance(checking,dict) else None
     return (type(generation) is int and generation>0
         and type(status.get('observedGeneration')) is int and status['observedGeneration']==generation
-        and isinstance(status.get('typeChecking'),dict)
-        and not status['typeChecking'].get('expressionWarnings'))
+        and isinstance(checking,dict)
+        and (warnings is None or isinstance(warnings,list) and not warnings))
 
 
 def verify(config, read):

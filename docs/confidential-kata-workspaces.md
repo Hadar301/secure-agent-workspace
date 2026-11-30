@@ -2222,3 +2222,25 @@ dynamic runtime cases. The full generated-policy decision cases reject added
 Pod overhead and emptyDir limits. Exact declared values pass; changed, missing
 or extra values fail. These source checks do not replace native API type
 checking, guest measurements or a reviewed live reservation.
+
+
+A completed native status may omit its empty `typeChecking` object after the
+controller clears old warnings. Readiness requires a positive generation,
+that exact integer `observedGeneration`, and no reported warnings. Missing or
+stale `observedGeneration` still blocks deployment. Null or malformed `typeChecking`
+results also fail. See the [Kubernetes status controller](https://github.com/kubernetes/kubernetes/blob/v1.35.2/pkg/controller/validatingadmissionpolicystatus/controller.go).
+
+
+Before rendering the closed storage guard, obtain the API-defaulted PodTemplate
+form. Bind RuntimeClass overhead and placement from the approved class. Check
+the platform Pod mutators with dry-run input and verify TLS. Finish with a full
+Pod server dry-run through the actual admission chain before creating a Job.
+Use SCC subject reviews for authorization; do not copy an unapproved group or
+security context from a review candidate into the enrolled Pod.
+
+The validator accepts two equivalent API serialization forms: the driver can
+omit the empty OCI image-user value only with both explicit IDs fixed to 65534;
+and a writable readiness mount can omit `readOnly: false`. A read-only gate
+mount still requires true. Value sources, changed IDs, missing gate protection
+and malformed booleans remain rejected. The full admitted Pod form stays sealed
+in the boundary and native guard.

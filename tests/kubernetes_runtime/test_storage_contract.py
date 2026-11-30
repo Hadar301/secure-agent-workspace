@@ -706,3 +706,35 @@ def test_empty_image_user_rejects_unresolved_or_changed_identity(enrolled,change
     with pytest.raises(m.StorageContractError) as error:m.validate(config)
     assert str(error.value) == 'ConfidentialStorageBoundaryRejected'
     assert 'PRIVATE_INPUT' not in str(error.value)
+
+
+@pytest.mark.parametrize('change',['canonical','missing-uid','missing-gid','root-uid','value-from','duplicate'])
+def test_api_omitted_empty_identity_retains_nonroot_binding(enrolled,change):
+    config,_=enrolled
+    env=[{'name':'OPENSHELL_OCI_IMAGE_USER'},
+         {'name':'OPENSHELL_SANDBOX_UID','value':'65534'},
+         {'name':'OPENSHELL_SANDBOX_GID','value':'65534'}]
+    if change=='missing-uid':env.pop(1)
+    elif change=='missing-gid':env.pop(2)
+    elif change=='root-uid':env[1]['value']='0'
+    elif change=='value-from':env[0]['valueFrom']={'fieldRef':{'fieldPath':'metadata.name'}}
+    elif change=='duplicate':env.append(dict(env[0]))
+    config['pods']['workload']['spec']['containers'][0]['env']=env
+    if change=='canonical':assert m.validate(config)==config
+    else:
+        with pytest.raises(m.StorageContractError):m.validate(config)
+
+
+@pytest.mark.parametrize('change',['omitted-false','omitted-true','numeric-false'])
+def test_readiness_mount_api_boolean_defaults_stay_exact(enrolled,change):
+    config,_=enrolled
+    readiness=next(c for c in config['pods']['workload']['spec']['initContainers'] if c['name']=='saw-volume-readiness')
+    if change=='omitted-false':
+        for mount in readiness['volumeMounts']:
+            if mount['readOnly'] is False:del mount['readOnly']
+        assert m.validate(config)==config
+    else:
+        selected=next(v for v in readiness['volumeMounts'] if v['readOnly'] is (change=='omitted-true'))
+        if change=='omitted-true':del selected['readOnly']
+        else:selected['readOnly']=0
+        with pytest.raises(m.StorageContractError):m.validate(config)
