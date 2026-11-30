@@ -136,11 +136,20 @@ def test_native_admission_requires_initialization_before_workload_stage(initiali
             case['allowed']=False
     sample=copy.deepcopy(next(v for v in cases if v['name']=='workload-admin-stages-approved-policy'))
     sample['name']='initialization-unlocks-reviewed-workload';sample['allowed']=True
-    values={'version':'1',**evidence['completion'],'evidenceSHA256':a.digest(evidence)}
+    values={'version':'2',**evidence['completion'],'evidenceSHA256':a.digest(evidence)}
     sample['input']['params']['data'].update({m.PREFIX+k:v for k,v in values.items()})
     cases.append(sample)
     missing=copy.deepcopy(sample);missing['name']='changed-bundle-remains-blocked';missing['allowed']=False
     missing['input']['params']['data'][m.PREFIX+'bundleSHA256']='c'*64;cases.append(missing)
+    carried=copy.deepcopy(sample);carried['name']='carried-origin-is-provenance';carried['input']['params']['data'][m.PREFIX+'originBoundarySHA256']='b'*64;cases.append(carried)
+    wrong_inputs=copy.deepcopy(sample);wrong_inputs['name']='changed-initialization-inputs-denied';wrong_inputs['allowed']=False
+    wrong_inputs['input']['params']['data'][m.PREFIX+'launchInputsSHA256']='d'*64;cases.append(wrong_inputs)
+    bad_origin=copy.deepcopy(sample);bad_origin['name']='malformed-initialization-origin-denied';bad_origin['allowed']=False
+    bad_origin['input']['params']['data'][m.PREFIX+'originBoundarySHA256']='not-a-digest';cases.append(bad_origin)
+    legacy=copy.deepcopy(sample);legacy['name']='legacy-receipt-pins-exact-current-boundary'
+    legacy['input']['params']['data'][m.PREFIX+'version']='1'
+    for field in ('launchInputsSHA256','originBoundarySHA256'):legacy['input']['params']['data'].pop(m.PREFIX+field)
+    cases.append(legacy)
     evaluate(tmp_path,policy,cases)
 
 

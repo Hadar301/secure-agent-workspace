@@ -2001,13 +2001,45 @@ This avoids making reference measurements part of their own preimage. Changed
 images, commands, identity, storage, runtime or trust inputs still change the
 measurement or fail validation. No exact snapshot check was removed.
 
-A guarded transition of the public approval header is still under design review.
-Loading an actual Pod measurement changes the full enrollment digest. The old
-header must not be reused with that digest, and outstanding Pod approvals must
-not be carried forward. Initialization evidence must stay bound to the same
-immutable inputs. Until that transition is implemented and tested, this source
-work does not enable a real workspace or replacement. Image builds and local
-passes do not qualify hardware attestation, provider release or lifecycle tests.
+The guarded public approval transition is implemented and tested. It changes
+only the existing authority ConfigMap data with exact UID/resourceVersion
+preconditions. It requires both full configurations, a fresh named administrator
+review, no Pod approvals, inert reservations, no pending storage Job, detached
+disks, exact current admission and Trustee/RVPS snapshots, and equal immutable
+launch-input digests. The gateway can remain on its default runtime. The command
+performs a server dry run and repeats all checks before the real write.
+
+Initialization receipt version 2 records the immutable launch-input digest and
+original enrollment digest. A permitted transition changes only its current
+enrollment digest. It preserves its completion, attestation-review and cleanup
+evidence. A legacy record can upgrade only after its exact previous full
+configuration passes all checks. No transition can create initialization evidence
+or carry a Pod approval. A source, image, identity, runtime, storage or trust
+change requires normal re-enrollment. Image builds and source passes do not
+qualify hardware attestation, provider release or lifecycle tests.
+
+The source-only transition does not enable a live workspace. Prepare and review
+the exact canary resources before activation or provider-key use.
+
+```sh
+uv run --locked python scripts/saw-confidential-launch.py transition-approval \
+  --context "$CONTEXT" --namespace "$WORKSPACE_NAMESPACE" \
+  --storage-approval "$NEXT_STORAGE_FILE" \
+  --boundary-sha256 "$NEXT_STORAGE_SHA256" \
+  --previous-storage-approval "$PREVIOUS_STORAGE_FILE" \
+  --previous-boundary-sha256 "$PREVIOUS_STORAGE_SHA256" \
+  --approval "$TRANSITION_REVIEW_FILE" \
+  --approved-sha256 "$TRANSITION_REVIEW_SHA256"
+```
+
+The public review names both full digests, the shared `launchInputsSHA256`, the
+previous record's `initializationSHA256` (the canonical digest of null when no
+record exists), and a UTC review window of at most 600 seconds. All four checks
+must be true: `immutableInputsReviewed`, `allWorkspaceVMsRemoved`,
+`cloudInventoryComplete`, and `trusteeLoadedHashesMatch`. Its cloud snapshot
+contains `removedVMs`, the complete `virtualMachines.items` list, and the three
+exact disks with no attachment. This is an explicit administrator assertion,
+not an automatic Azure query. An old review cannot authorize a changed input.
 
 
 The broad regression run recorded 3228 passing cases. Three remaining failures

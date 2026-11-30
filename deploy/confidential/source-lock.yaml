@@ -63,7 +63,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
     sha256: 0c564dae76fbf15e0803b1251e399b711b8e039201afe8c90cb5acb9784cec34
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
-    sha256: 478a7cf927d0196936d08fbcef005a82a1ed4cfcb481255d88599a81bd7589bd
+    sha256: 492647954cc50e20511081ede207c45d3b10264c8caa5cdfeb8cae0f93b3f3a8
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
     sha256: d0cf289e52510b01108ec44f6f501d6397b39cc19742189a7073f5181816ec43
   - path: deploy/confidential/pod-fields/main.go
@@ -77,7 +77,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/launch_authority.py
     sha256: 1611afe485ed2508a5578e94b5cb8c5072ede7c47843481e74b2676f456f054c
   - path: scripts/saw-confidential-launch.py
-    sha256: 8b8206c2c58367ce36f7713c399544e33a7fabdd0eab1f18090fc7a25eed531a
+    sha256: 794d83f9ccadb881662065a73e3a5bfef6d2de55377de8826bf780eb66419fa0
   - path: kubernetes-runtime/saw_kubernetes/bootstrap_binding.py
     sha256: 815c56467c70c229e61f58b08724a6c00a4d5597657e46d1fe79651459b30d5f
   - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
@@ -95,7 +95,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/policy_assets/vendor-settings.json
     sha256: c542084030cab02298e56dff6f2e070827b519361cdfff1cdc0e5e0e52bdd887
   - path: kubernetes-runtime/saw_kubernetes/storage_lifecycle.py
-    sha256: c34a3b16ccea7bc66c1bc3489372a8c00c40202c3b6978c6efbbee8d945d7287
+    sha256: 2fa84359b82e42087eef42d0bb5f613286947fa6bcf626477882b7e0f9141a15
   - path: kubernetes-runtime/saw_kubernetes/compiler.py
     sha256: 0e75d9040757ac69db15b5d25c49b212e79fcb8761c0e09783557cfb49046ba2
   - path: kubernetes-runtime/saw_kubernetes/boundary.py
@@ -148,7 +148,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: ca1322f2a46cd34a4e384bc0a1ffc90ed4c7ca885d498301976eead23baad9d0
+    sourceSHA256: 0d4def427582e3ee4c11addaa714d55adbb6e24b53b842981c50ab5338d18c61
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

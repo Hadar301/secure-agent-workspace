@@ -139,10 +139,16 @@ def resources(value):
                   'namespaceUID':config['namespace']['uid'], 'boundarySHA256':digest}.items()), 'ConfidentialStorageAuthorityChanged')
         if 'lifecycle' in config:
             from . import storage_lifecycle
-            expected_init={'version':'1','boundarySHA256':digest,'bundleSHA256':attestation.digest(config['bundle']),
+            expected_init={'boundarySHA256':digest,'bundleSHA256':attestation.digest(config['bundle']),
                 'namespaceUID':config['namespace']['uid'],'registration':config['identity']['registration'],'slot':authority['slot']}
             initialized=" && ".join("params.data["+attestation.canonical(storage_lifecycle.PREFIX+k)+"] == "+attestation.canonical(v) for k,v in expected_init.items())
-            initialized=(attestation.canonical(sorted(storage_lifecycle.PREFIX+k for k in storage_lifecycle.FIELDS))+".all(k,k in params.data) && "+initialized)
+            present=attestation.canonical(sorted(storage_lifecycle.PREFIX+k for k in storage_lifecycle.LEGACY_FIELDS))+".all(k,k in params.data)"
+            key=lambda field:attestation.canonical(storage_lifecycle.PREFIX+field)
+            legacy="params.data["+key('version')+"] == '1' && !("+key('launchInputsSHA256')+" in params.data) && !("+key('originBoundarySHA256')+" in params.data)"
+            current=("params.data["+key('version')+"] == '2' && "+key('launchInputsSHA256')+" in params.data && "+key('originBoundarySHA256')+" in params.data && "
+                "params.data["+key('launchInputsSHA256')+"] == "+attestation.canonical(storage_contract.launch_inputs_digest(config))+" && "
+                "params.data["+key('originBoundarySHA256')+"].matches('^[a-f0-9]{64}$')")
+            initialized=present+" && "+initialized+" && (("+legacy+") || ("+current+"))"
             check("variables.role != 'workload' || (variables.gated && !variables.hasInitdata) || ("+initialized+")",'ConfidentialInitializationRequired')
             check("variables.role != 'initializer' || (variables.gated && !variables.hasInitdata) || !("+
                   attestation.canonical(storage_lifecycle.PREFIX+'version')+" in params.data)",'ConfidentialInitializationAlreadyComplete')

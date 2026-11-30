@@ -16,7 +16,7 @@ from saw_kubernetes import attestation, launch_approval as launch, launch_author
 
 
 OPERATIONS = ["reserve", "capture", "stage", "release", "initialize-authority",
-              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "compile-storage-policy", "compile-storage-initdata", "bind-bootstrap-policy", "capture-initialization", "approve-initialization"]
+              "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "policy-input", "compile-storage-policy", "compile-storage-initdata", "bind-bootstrap-policy", "capture-initialization", "approve-initialization", "transition-approval"]
 
 
 def unique(pairs):
@@ -63,7 +63,7 @@ def execute(args, client):
     if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", args.namespace)
             or not re.fullmatch(r"[a-f0-9]{64}", args.boundary_sha256)):
         raise launch.LaunchError("ConfidentialLaunchNameRejected")
-    no_pod = args.operation in {"initialize-authority", "revoke-instance", "approve-initialization"}
+    no_pod = args.operation in {"initialize-authority", "revoke-instance", "approve-initialization", "transition-approval"}
     if not no_pod and (not args.pod or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", args.pod) or ".." in args.pod):
         raise launch.LaunchError("ConfidentialLaunchNameRejected")
     storage = load(args.storage_approval) if args.storage_approval else None
@@ -75,7 +75,7 @@ def execute(args, client):
         if config is not None and config != storage["authority"]:
             raise launch.LaunchError("ConfidentialLaunchAuthorityChanged")
         config = storage["authority"]
-    if args.operation in {"initialize-authority", "plan-instance", "approve-instance", "revoke-instance", "bind-storage"} and config is None:
+    if args.operation in {"initialize-authority", "plan-instance", "approve-instance", "revoke-instance", "bind-storage", "transition-approval"} and config is None:
         raise launch.LaunchError("ConfidentialLaunchAuthorityRequired")
     if config is not None and config["namespace"]["name"] != args.namespace:
         raise launch.LaunchError("ConfidentialLaunchAuthorityChanged")
@@ -141,6 +141,18 @@ def execute(args, client):
                 raise launch.LaunchError("ConfidentialInstanceApprovalWriteUnconfirmed")
         return result
 
+    if args.operation == "transition-approval":
+        if (storage is None or config is None or not args.previous_storage_approval
+                or not args.previous_boundary_sha256 or not args.approval or not args.approved_sha256):
+            raise launch.LaunchError("ConfidentialApprovalTransitionReviewRequired")
+        previous=storage_contract.validate(load(args.previous_storage_approval))
+        if attestation.digest(previous)!=args.previous_boundary_sha256:
+            raise launch.LaunchError("ConfidentialStorageBoundaryChanged")
+        evidence=load(args.approval)
+        obj=mutate_authority(lambda current:storage_lifecycle.transition_patch(
+            current,previous,storage,evidence,args.approved_sha256,read))
+        return {"reason":"ConfidentialApprovalTransitioned","dataSHA256":attestation.digest(obj["data"]),
+                "boundarySHA256":args.boundary_sha256}
     if args.operation == "initialize-authority":
         obj = mutate_authority(lambda current: authority.initialize_patch(current, config, args.boundary_sha256))
         return {"reason": "ConfidentialLaunchAuthorityInitialized", "uid": obj["metadata"]["uid"],
@@ -338,7 +350,7 @@ def parser():
     for field in ("context", "namespace", "boundary-sha256"):
         result.add_argument("--" + field, required=True)
     for field in ("pod", "storage-approval", "manifest", "approval", "approved-sha256", "authority",
-                  "initdata-annotation", "pod-uid", "pod-sha256", "measurement-review-sha256", "entry-sha256", "output", "runtime-profile"):
+                  "initdata-annotation", "pod-uid", "pod-sha256", "measurement-review-sha256", "entry-sha256", "output", "runtime-profile", "previous-storage-approval", "previous-boundary-sha256"):
         result.add_argument("--" + field)
     return result
 
