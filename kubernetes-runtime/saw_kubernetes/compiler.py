@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 from .core import shared
 from . import harness
-from . import attestation,storage_contract,guest_initialize
+from . import attestation,storage_contract,guest_initialize,browser_proof
 from . import provider as governed
 
 SOURCE_REVISION = "305c8b3d7bbdb97a6f2f7264c3ad43b0087c307f"
@@ -39,7 +39,8 @@ SAFE_FAILURE_REASONS = frozenset({
     "ConfidentialStoragePlanRejected", "ConfidentialStoragePlacementMismatch",
     "ConfidentialStorageDriverPlacementRejected", "ConfidentialInitializationRequired",
     "ConfidentialInitializationReceiptRejected", "ConfidentialInstanceRevocationRequired",
-    "ConfidentialInitializerPublicationMismatch",
+    "ConfidentialInitializerPublicationMismatch", "ConfidentialBrowserProofRequired",
+    "ConfidentialBrowserProofBindingRejected", "ConfidentialBrowserProofCommandRejected",
 })
 
 
@@ -394,6 +395,9 @@ def compile_profile_files(files, config, gateway_profiles=None):
                 raise ContractError("container workspaces do not support GPU device requests")
             command = ["sh", "-c", "sleep infinity"]
             gate_digest = None
+            private_browser = None
+            storage_configuration = (confidential.get("storageContracts", {}).get(f"{ws_name}/{sandbox.name}")
+                                     if confidential is not None else None)
             if sandbox.env or sandbox.model or sandbox.agent != "openclaw":
                 raise ContractError("harness/UI/inference/env capability is not yet ported to Kubernetes")
             if sandbox.ui and (sandbox.type not in ("openclaw","nemoclaw") or sandbox.ui != {"route": True}
@@ -424,10 +428,22 @@ def compile_profile_files(files, config, gateway_profiles=None):
                              "config.gateway.auth = {mode:'trusted-proxy',password:config.gateway.auth.token,"
                              "trustedProxy:{userHeader:'x-saw-relay-identity',allowUsers:[" + json.dumps(config["ownerSubject"]) + " + '.' + proof],"
                              "allowLoopback:true,deviceAutoApprove:{enabled:true,scopes:['operator.read','operator.write']}}};\n")
+                    if storage_configuration is not None:
+                        private_browser = storage_configuration.get("browserProof")
+                        if private_browser is None:
+                            raise ContractError("ConfidentialBrowserProofRequired", safe_reason="ConfidentialBrowserProofRequired")
+                        try:
+                            browser_proof.validate(private_browser, storage_configuration["identity"])
+                        except browser_proof.BrowserProofError as error:
+                            raise ContractError(str(error), safe_reason=str(error)) from None
+                        extra = extra[extra.index("config.gateway.trustedProxies"):]
+                        extra = extra.replace(json.dumps(config["ownerSubject"]) + " + '.' + proof", json.dumps(config["ownerSubject"]))
                 script = script.replace("@SAW_BROWSER_CONFIG@\n", extra)
                 command = ["sh", "-ec", script, "saw-openclaw", info["model"]]
             elif sandbox.type != "generic" or sandbox.inference:
                 raise ContractError("agent or inference capability is not yet ported to Kubernetes")
+            if storage_configuration is not None and storage_configuration.get("browserProof") and private_browser is None:
+                raise ContractError("ConfidentialBrowserProofBindingRejected", safe_reason="ConfidentialBrowserProofBindingRejected")
             if not IMAGE.fullmatch(sandbox.image):
                 raise ContractError("sandbox image must be pinned by sha256 digest")
             references = sandbox.providers
@@ -475,7 +491,7 @@ const model = selection.model;
                         command[2] = command[2].replace("[A-Za-z0-9._-]{0,99}", r"[A-Za-z0-9._\/-]{0,99}")
                     script = script.replace("for (const path of treeFiles(root).sort()) {",
                         "for (const path of treeFiles(root).sort()) {\n  if (path === root + '/model.json') continue;")
-                if browser:
+                if browser and private_browser is None:
                     script = script.replace("for (const path of treeFiles(root).sort()) {",
                         "for (const path of treeFiles(root).sort()) {\n  if (path === root + '/relay-proof') continue;")
                 if receipt_key or local_audit:
@@ -536,6 +552,11 @@ exec openclaw gateway""")
                              "mountOptions(" + json.dumps(paths["auditMount"]) + ")")
                     .replace("/sandbox/.saw/trusted", paths["trusted"])
                     .replace("/sandbox/.saw/audit/", paths["audit"] + "/"))
+            if private_browser is not None:
+                try:
+                    command[2] = browser_proof.startup(command[2], private_browser, storage_configuration["identity"])
+                except browser_proof.BrowserProofError as error:
+                    raise ContractError(str(error), safe_reason=str(error)) from None
             spec = {"template": {"image": sandbox.image, "driver_config": {"kubernetes": driver}},
                     "providers": sorted(references), "command": command, "tty": False}
             if sandbox.type in ("openclaw", "nemoclaw"):

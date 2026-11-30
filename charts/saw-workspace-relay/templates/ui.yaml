@@ -119,7 +119,7 @@ spec:
       - {name: session, emptyDir: {medium: Memory, sizeLimit: 2Mi}}
       - {name: config, configMap: {name: {{ $n }}}}
       - name: proof
-        secret: {secretName: relay-credentials, items: [{key: relay-proof, path: relay-proof}]}
+        secret: {secretName: {{ ternary "relay-browser-proof" "relay-credentials" $v.browserProof.enabled }}, items: [{key: relay-proof, path: relay-proof}]}
       - name: credential
         secret: {secretName: relay-credentials, defaultMode: 0440, items: [{key: client-secret, path: client-secret}]}
 ---

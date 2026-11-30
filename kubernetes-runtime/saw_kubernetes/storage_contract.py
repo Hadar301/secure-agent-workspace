@@ -8,7 +8,7 @@ import re
 import shlex
 import uuid
 
-from . import attestation, guest_initialize, storage_approval, bootstrap_binding, storage_lifecycle
+from . import attestation, guest_initialize, storage_approval, bootstrap_binding, storage_lifecycle, browser_proof
 
 ROLES = ('initializer', 'workload')
 FIELDS = {'schemaVersion', 'identity', 'namespace', 'runtimeClass', 'attestation',
@@ -356,7 +356,7 @@ def validate(value):
     """Validate enrolled authority and helper shape, with no API or key reads."""
     try:
         from . import launch_authority
-        if (not isinstance(value, dict) or not FIELDS <= set(value) <= FIELDS | {'bootstrapBinding','lifecycle'}
+        if (not isinstance(value, dict) or not FIELDS <= set(value) <= FIELDS | {'bootstrapBinding','lifecycle','browserProof'}
                 or type(value['schemaVersion']) is not int or value['schemaVersion'] != 3
                 or len(attestation.canonical(value).encode()) > 1024 * 1024):
             raise ValueError()
@@ -375,6 +375,8 @@ def validate(value):
             _uid(identity[field])
         if not re.fullmatch(r'[a-f0-9]{16}', identity['registration']):
             raise ValueError()
+        if 'browserProof' in value:
+            browser_proof.validate(value['browserProof'], identity)
         node = value['transportNode']
         if set(node) != {'name', 'uid'}:
             raise ValueError()
@@ -430,7 +432,7 @@ def validate(value):
         if workload['image'] != value['pods']['workload']['spec']['containers'][-1]['image']:
             raise ValueError()
         return copy.deepcopy(value)
-    except (bootstrap_binding.BootstrapError,storage_lifecycle.LifecycleError) as error:
+    except (bootstrap_binding.BootstrapError,storage_lifecycle.LifecycleError,browser_proof.BrowserProofError) as error:
         raise StorageContractError(str(error)) from None
     except Exception:
         raise StorageContractError('ConfidentialStorageBoundaryRejected') from None
@@ -498,7 +500,7 @@ def verify(pod, value, read):
             if role == 'workload':
                 fields['bootstrapReference'] = bootstrap_binding.capture(pod,config,read)
         return fields
-    except (bootstrap_binding.BootstrapError,storage_lifecycle.LifecycleError) as error:
+    except (bootstrap_binding.BootstrapError,storage_lifecycle.LifecycleError,browser_proof.BrowserProofError) as error:
         raise StorageContractError(str(error)) from None
     except (StorageContractError, storage_approval.StorageError):
         raise

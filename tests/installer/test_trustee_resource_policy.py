@@ -174,3 +174,22 @@ def test_cli_errors_do_not_expose_approval_values(tmp_path):
 ])
 def test_protocol_denial_is_distinct_from_authentication_failure(status, body, expected):
     assert is_policy_denial(status, body) is expected
+
+
+@pytest.mark.parametrize('role',['supervisor','initializer'])
+def test_only_workload_can_be_approved_for_browser_proof(approval,role):
+    approval['bindings'][0].update(role=role,resources=['browser-proof'])
+    with pytest.raises(PolicyError,match='^TrusteeMeasurementApprovalRejected$'):
+        render(approval)
+
+
+def test_workload_browser_release_keeps_provider_and_foreign_resources_denied(approval,claims,evaluate):
+    approval['bindings'][0].update(role='workload',resources=['image-policy','browser-proof'])
+    own=['default','saw-alice-0123456789abcdef','browser-proof']
+    assert evaluate(approval,claims,own) is True
+    for path in [own[:-1]+['inference'],own[:-1]+['web-search'],
+                 ['default','saw-bob-0123456789abcdef','browser-proof'],
+                 ['default','saw-alice-fedcba9876543210','browser-proof']]:
+        assert evaluate(approval,claims,path) is False
+    claims['submods']['cpu0']['ear.veraison.annotated-evidence']['init_data']='d'*64
+    assert evaluate(approval,claims,own) is False

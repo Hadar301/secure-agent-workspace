@@ -738,7 +738,8 @@ def test_create_writes_vault_and_the_registry(portal, world):
     assert "/api/v1/namespaces/saw-portal/secrets/saw-req-1" not in fake.objects, "request consumed"
 
 
-def test_confidential_create_checks_vault_metadata_without_writing_keys(portal, world, monkeypatch):
+@pytest.mark.parametrize("browser", [False, True])
+def test_confidential_create_checks_vault_metadata_without_writing_keys(portal, world, monkeypatch, browser):
     fake, signer = world
     refs = {
         "inference": "secret/data/hub/saw-alice/credentials/inference",
@@ -752,6 +753,8 @@ def test_confidential_create_checks_vault_metadata_without_writing_keys(portal, 
     }, "kata")
     site["attestation"] = {"enabled": True}
     site["credentialReferences"] = {"data-science": refs}
+    if browser:
+        site["confidentialStorageContracts"] = {"default/notebook": {"browserProof": {"schemaVersion": 1}}}
     monkeypatch.setenv("SAW_DEPLOYMENT_MODES", '["vm", "kata"]')
     monkeypatch.setenv("SAW_CONTAINER_SITES", json.dumps({"alice": site}))
     monkeypatch.setattr(portal, "check_workspace_preflight", lambda *args: None)
@@ -764,11 +767,19 @@ def test_confidential_create_checks_vault_metadata_without_writing_keys(portal, 
     })
 
     assert portal.main(["create", "saw-req-confidential"]) == 0
-    assert fake.metadata_reads == [
-        "hub/saw-alice/credentials/inference", "hub/saw-alice/credentials/web-search"]
-    assert fake.vault_writes == []
+    expected = ["hub/saw-alice/credentials/inference", "hub/saw-alice/credentials/web-search"]
+    if browser:
+        expected.append(KEYS + "/browser-proof")
+        assert fake.vault_writes == [KEYS + "/browser-proof"]
+        assert set(fake.vault[KEYS + "/browser-proof"]) == {"relay-proof"}
+    else:
+        assert fake.vault_writes == []
+    assert fake.metadata_reads == expected
     entry = json.loads(fake.objects[REGISTRY]["data"]["user.json"])
     assert entry["credentialReferences"] == refs
+    if browser:
+        assert entry["browserProofReference"] == "secret/data/" + KEYS + "/browser-proof"
+        assert fake.vault[KEYS + "/browser-proof"]["relay-proof"] not in json.dumps(entry)
     assert entry["values"]["deployment"]["mode"] == "kata"
     assert "api_key" not in json.dumps(entry)
     assert "/api/v1/namespaces/saw-portal/secrets/saw-req-confidential" not in fake.objects
@@ -2726,3 +2737,37 @@ def test_invalid_site_file_never_uses_environment_fallback(portal, tmp_path, mon
     with pytest.raises(portal.PortalError) as error:
         portal.container_site("alice")
     assert marker not in str(error.value)
+
+
+@pytest.mark.parametrize('existing',[False,True])
+def test_browser_proof_create_uses_metadata_and_cas_without_value_reads(portal,existing):
+    from types import SimpleNamespace
+    reference='secret/data/hub/saw-alice/0123456789abcdef/browser-proof'
+    vault=object.__new__(portal.Vault);vault.kv='secret';vault.token='synthetic-token'
+    calls=[]
+    def call(method,path,body=None,**kwargs):
+        calls.append((method,path,body))
+        if method=='GET':return {'data':{}} if existing else None
+        return {}
+    vault.http=SimpleNamespace(call=call)
+    vault.ensure_browser_proof(reference)
+    assert calls[0][:2]==('GET','/v1/secret/metadata/hub/saw-alice/0123456789abcdef/browser-proof')
+    if existing:assert len(calls)==1
+    else:
+        assert len(calls)==2
+        method,path,payload=calls[1]
+        assert method=='POST' and path=='/v1/secret/data/hub/saw-alice/0123456789abcdef/browser-proof'
+        assert payload['options']=={'cas':0} and set(payload['data'])=={'relay-proof'}
+        assert len(payload['data']['relay-proof'])==64
+        assert 'api_key' not in payload['data']
+
+
+@pytest.mark.parametrize('reference',[
+    'secret/data/hub/saw-alice/credentials/browser-proof',
+    'secret/data/hub/saw-alice/0123456789abcdef/inference',
+    'secret/data/hub/saw-alice/0123456789abcdef/../browser-proof',
+    'other/data/hub/saw-alice/0123456789abcdef/browser-proof'])
+def test_browser_proof_create_rejects_nonregistration_paths_before_http(portal,reference):
+    vault=object.__new__(portal.Vault);vault.kv='secret'
+    with pytest.raises(portal.PortalError,match='^browser proof reference is invalid$'):
+        vault.ensure_browser_proof(reference)

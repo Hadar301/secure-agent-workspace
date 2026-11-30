@@ -4,6 +4,8 @@
 !kubernetes-runtime/Containerfile
 !kubernetes-runtime/build-sdk.py
 !kubernetes-runtime/sdk-lock.json
+!kubernetes-runtime/sdk_profiles.py
+!kubernetes-runtime/sdk-confidential-lock.json
 !kubernetes-runtime/saw_kubernetes/
 !kubernetes-runtime/saw_kubernetes/*.py
 !kubernetes-runtime/saw_kubernetes/*.js

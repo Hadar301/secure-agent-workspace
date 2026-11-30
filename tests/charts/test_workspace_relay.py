@@ -161,3 +161,36 @@ def test_identity_creation_waits_for_its_registrar_secret():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[2] / "charts/saw-workspace-relay/templates/identity.yaml").read_text()
     assert re.search(r'activeDeadlineSeconds: \{\{ if eq \$action "delete" \}\}300\{\{ else \}\}1800\{\{ end \}\}', source)
+
+
+@pytest.mark.parametrize('foreign',[False,True])
+def test_confidential_browser_proof_stays_in_trusted_ui_namespace(tmp_path,foreign):
+    values=dict(enabled=True,clientID='site-agent',keycloakNamespace='kc',keycloakProvisionerSecret='kc-admin',
+        issuer='https://kc.example/realms/openshell',trustedNamespace='trusted',gatewayNamespace='saw-alice',
+        installationID='installation',gateway='gateway',workspace='default',workspaceID='workspace-id',sandbox='notebook',
+        ownerLogin='alice',ownerSubject='owner',subject='relay',imageBuildNamespace='build',
+        sdkImage='registry.example.test/sdk@sha256:'+'f'*64,host='alice.apps.example',egress=[{'ports':[{'port':443}]}],
+        browserProof={'enabled':True,'reference':'secret/data/hub/saw-alice/0123456789abcdef/browser-proof',
+            'registration':'0123456789abcdef','secretStore':'vault-backend'})
+    if foreign:values['browserProof']['reference']=values['browserProof']['reference'].replace('saw-alice','saw-bob')
+    path=tmp_path/'values.yaml';path.write_text(yaml.safe_dump(values))
+    output=run_helm(['helm','template','relay',str(CHART),'-n','ui','-f',str(path)],capture_output=True,text=True)
+    if foreign:
+        assert output.returncode!=0 and 'BrowserProofReferenceRejected' in output.stderr
+        return
+    assert output.returncode==0,output.stderr
+    resources=[obj for obj in yaml.safe_load_all(output.stdout) if obj]
+    assert not any(obj['kind']=='Secret' and obj['metadata'].get('namespace')=='saw-alice' for obj in resources)
+    proof=next(obj for obj in resources if obj['kind']=='ExternalSecret')
+    assert proof['spec']['data']==[{'secretKey':'relay-proof','remoteRef':{
+        'key':values['browserProof']['reference'],'property':'relay-proof'}}]
+    proof_role=next(obj for obj in resources if obj['kind']=='Role' and obj['metadata']['name']=='relay-browser-proof')
+    assert proof_role['rules']==[{'apiGroups':[''],'resources':['secrets'],'resourceNames':['relay-browser-proof'],'verbs':['get']}]
+    assert proof_role['metadata']['namespace']=='ui'
+    pod=next(obj for obj in resources if obj['kind']=='Deployment')['spec']['template']['spec']
+    assert next(v for v in pod['volumes'] if v['name']=='proof')['secret']['secretName']=='relay-browser-proof'
+    jobs=[obj for obj in resources if obj['kind']=='Job' and obj['metadata']['namespace']=='kc']
+    for job in jobs:
+        env=job['spec']['template']['spec']['containers'][0]['env']
+        assert {'name':'TRUSTEE_BROWSER_PROOF','value':'true'} in env
+        assert not any(item['name'] in {'RUNTIME_NAMESPACE','PROOF_NAME'} for item in env)

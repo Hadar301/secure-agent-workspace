@@ -22,6 +22,9 @@ func env(name, fallback string) string {
 }
 
 func run() error {
+	if len(os.Args) >= 2 && os.Args[1] == "browser-proof-exec" {
+		return browserProof(os.Args[2:])
+	}
 	if len(os.Args) >= 3 && os.Args[1] == "supervise" {
 		return confidential(os.Args[2:])
 	}

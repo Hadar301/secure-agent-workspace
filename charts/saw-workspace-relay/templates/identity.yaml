@@ -13,6 +13,7 @@ metadata:
   labels: {saw.redhat.com/runtime-owner: {{ $v.installationID | quote }}}
   annotations: {argocd.argoproj.io/sync-options: 'Prune=false,Delete=false'}
 type: Opaque
+{{- if not $v.browserProof.enabled }}
 ---
 apiVersion: v1
 kind: Secret
@@ -32,6 +33,19 @@ kind: RoleBinding
 metadata: {name: {{ $n }}-proof, namespace: {{ $v.gatewayNamespace }}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $n }}-proof}
 subjects: [{kind: ServiceAccount, name: {{ $n }}-identity, namespace: {{ $v.keycloakNamespace }}}]
+{{- else }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: {{ $n }}-browser-proof, namespace: {{ $ui }}}
+rules: [{apiGroups: [""], resources: [secrets], resourceNames: [relay-browser-proof], verbs: [get]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: {{ $n }}-browser-proof, namespace: {{ $ui }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $n }}-browser-proof}
+subjects: [{kind: ServiceAccount, name: {{ $n }}-identity, namespace: {{ $v.keycloakNamespace }}}]
+{{- end }}
 ---
 apiVersion: v1
 kind: Secret
@@ -130,8 +144,13 @@ spec:
         - {name: PUBLIC_SUBJECT_MAP, value: {{ $v.publicSubjectMap | default "saw-portal-relay-subject" }}}
         - {name: PUBLIC_SUBJECT_NAMESPACE, value: {{ $v.trustedNamespace }}}
         {{- end }}
+        {{- if $v.browserProof.enabled }}
+        - {name: TRUSTEE_BROWSER_PROOF, value: "true"}
+        - {name: BROWSER_PROOF_REGISTRATION, value: {{ $v.browserProof.registration | quote }}}
+        {{- else }}
         - {name: RUNTIME_NAMESPACE, value: {{ $v.gatewayNamespace | quote }}}
         - {name: PROOF_NAME, value: {{ $n }}-browser-proof}
+        {{- end }}
         - {name: PROVISIONER_NAMESPACE, value: {{ $v.keycloakNamespace | quote }}}
         - {name: REGISTRATION_STATE, value: {{ $n }}-registration-state}
         - {name: UI_NAMESPACE, value: {{ $ui }}}

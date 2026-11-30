@@ -38,7 +38,7 @@ def source_digest():
         'bootstrap_binding.py','storage_contract.py','storage_admission.py',
         'launch_approval.py','launch_authority.py','attestation.py','storage_policy.py',
         'storage_runtime_policy.py','storage_lifecycle.py','storage_approval.py','prepare_gate.py','harness.py',
-        'compiler.py','boundary.py','adapters.py','reconcile.py','serve.py','guest_initialize.py','preflight.py','crio_policy.py','policy_assets/rules.rego',
+        'browser_proof.py','compiler.py','boundary.py','adapters.py','reconcile.py','serve.py','guest_initialize.py','preflight.py','crio_policy.py','policy_assets/rules.rego',
         'policy_assets/vendor-settings.json')})
 
 

@@ -1,0 +1,29 @@
+{{- if and .Values.enabled .Values.browserProof.enabled }}
+{{- $v := .Values }}
+{{- $p := $v.browserProof }}
+{{- $pattern := printf "^[A-Za-z0-9_-]+/data/([A-Za-z0-9_-]+/)*saw-%s/%s/browser-proof$" $v.ownerLogin $p.registration }}
+{{- if or (not (regexMatch "^[a-f0-9]{16}$" $p.registration)) (not (regexMatch $pattern $p.reference)) (ne $v.gatewayNamespace (printf "saw-%s" $v.ownerLogin)) (not $p.secretStore) }}{{ fail "BrowserProofReferenceRejected" }}{{ end }}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: relay-browser-proof
+  labels:
+    saw.redhat.com/runtime-owner: {{ $v.installationID | quote }}
+    saw.redhat.com/portal-owner: {{ $v.ownerLogin | quote }}
+    saw.redhat.com/registration: {{ $p.registration | quote }}
+spec:
+  refreshInterval: 1m
+  secretStoreRef: {kind: ClusterSecretStore, name: {{ $p.secretStore | quote }}}
+  target:
+    name: relay-browser-proof
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      metadata:
+        labels:
+          saw.redhat.com/runtime-owner: {{ $v.installationID | quote }}
+          saw.redhat.com/registration: {{ $p.registration | quote }}
+  data:
+  - secretKey: relay-proof
+    remoteRef: {key: {{ $p.reference | quote }}, property: relay-proof}
+{{- end }}

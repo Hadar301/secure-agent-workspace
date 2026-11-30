@@ -2060,6 +2060,47 @@ The compiler rejects a publication that differs from the enrolled profile.
 The ordinary gate preparation Job is omitted for this storage path. The
 confidential controller receives no provider Secret read grants.
 
-Browser proof delivery remains under source development. Public initialization
-never accepts that proof or provider credentials. These source checks do not
-qualify a confidential notebook or the NVIDIA inference path.
+Public initialization never accepts browser proof or provider credentials.
+These source checks do not qualify a confidential notebook or NVIDIA inference.
+Use `confidential-artifacts.py initializer-input --publication <public-json>`
+to prepare the measured harness/model publication through the same validator.
+
+
+### Confidential browser proof source path
+
+Schema-3 browser workspaces require a closed `browserProof` binding. It binds
+owner, subject, registration, slot, and the exact registration-specific KBS
+resource. The binding changes the measured launch boundary. An old supervisor
+command or measurement cannot start the new wrapper.
+
+The portal creates the internal proof in the registration's Vault path after
+preflight and reservation. It uses KV v2 CAS zero and reads metadata only. The
+registry contains only `browserProofReference`. Make and GitOps require the
+same pre-provisioned public reference. Provider references remain separate.
+
+External Secrets copies only this proof into the trusted UI namespace. The
+Trustee bridge publishes a separate `browser-proof` resource. The UI identity
+Job gets named read-only access. It cannot project the proof into a workspace
+Secret. Trustee permits the approved workload measurement to fetch this resource.
+It denies inference keys to the workload and denies the proof to supervisors
+and initializers. The measurement, not the labels or public binding, supplies
+identity authority.
+
+The Go helper fetches through guest-local CDH with a 300-second bound. It
+merges the proof into a sealed anonymous memory file. A Node preload replaces
+the inherited descriptor with a read-only descriptor that closes on exec. It
+removes its preload environment before OpenClaw starts children. The public
+configuration file does not receive the proof. The wrapper disables compile-cache
+process replacement to preserve this descriptor. This path requires the helper
+in the reviewed workload image; `deploy/confidential/workload.Containerfile`
+packages it using explicit pinned build inputs.
+
+Local Linux tests used the pinned OpenClaw 2026.11.8 image. The installed helper
+fetched one synthetic proof and the real gateway reached readiness. The tests
+found no copy in captured output or writable test files. This does not prove
+live Trustee attestation, confinement of tool processes, owner browser access,
+or NVIDIA inference. Those checks remain in the live acceptance matrix.
+
+No live Vault roles, credentials, release policy, image approval, or workspace
+were changed for these source tests. The confidential qualification fields
+remain unset. Signed image publication and the exact live canary need review.

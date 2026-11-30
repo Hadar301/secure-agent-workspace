@@ -43,6 +43,7 @@ def main():
     parser.add_argument("--runtime-profile", help="Reviewed public CRI-O profile JSON")
     parser.add_argument("--output")
     parser.add_argument("--job-name")
+    parser.add_argument("--publication", help="Reviewed public harness/model publication JSON")
     args=parser.parse_args()
     if args.action in ("launch-input", "launch-policy"):
         if not args.pod or not args.output or (args.action == "launch-policy" and not args.policy):
@@ -55,6 +56,8 @@ def main():
             parser.error("initializer-input requires --owner, --subject, --workspace and --sandbox")
     elif not args.values or not args.owner or not args.registration:
         parser.error("this action requires --values, --owner and --registration")
+    if args.publication and args.action != "initializer-input":
+        parser.error("--publication is only valid for initializer-input")
     try:
         if args.action in {"storage-admission","storage-driver","storage-initializer"}:
             sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
@@ -87,7 +90,23 @@ def main():
             sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
             from saw_kubernetes.guest_initialize import configuration, InitializationError
             try:
-                result = configuration(args.owner, args.subject, args.workspace, args.sandbox)
+                publication = None
+                if args.publication:
+                    with open(args.publication, "rb") as stream:
+                        raw = stream.read(131073)
+                    if len(raw) > 131072:
+                        raise InitializationError("ConfidentialInitializerInputRejected")
+                    def unique(pairs):
+                        value = {}
+                        for key, item in pairs:
+                            if key in value:
+                                raise InitializationError("ConfidentialInitializerInputRejected")
+                            value[key] = item
+                        return value
+                    publication = json.loads(raw, object_pairs_hook=unique)
+                    if not isinstance(publication, dict):
+                        raise InitializationError("ConfidentialInitializerInputRejected")
+                result = configuration(args.owner, args.subject, args.workspace, args.sandbox, publication=publication)
             except InitializationError as error:
                 print(str(error), file=sys.stderr)
                 return 1

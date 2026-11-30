@@ -87,7 +87,11 @@ def render(approval, now=None):
             if (expiry <= now or expiry.strftime("%Y-%m-%dT%H:%M:%SZ") != item["expiresAt"]):
                 raise ValueError()
             resources = item["resources"]
-            permitted = {"image-policy", "inference", "web-search"} if item["role"] == "supervisor" else {"image-policy"}
+            permitted = {
+                "supervisor": {"image-policy", "inference", "web-search"},
+                "workload": {"image-policy", "browser-proof"},
+                "initializer": {"image-policy"},
+            }[item["role"]]
             if (not isinstance(resources, list) or not resources
                     or any(not isinstance(r, str) or r not in permitted for r in resources)
                     or len(set(resources)) != len(resources)):

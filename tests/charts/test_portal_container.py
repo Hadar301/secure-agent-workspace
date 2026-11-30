@@ -982,3 +982,16 @@ def test_confidential_first_install_renders_without_published_enrollment():
     assert len(json.loads(bootstrap["data"]["config.json"])["reference"]) == 31
     provider = [o for o in docs if o["kind"] == "ExternalSecret"]
     assert provider and all(o["metadata"]["namespace"] == "trustee-system" for o in provider)
+
+
+@pytest.mark.parametrize('reserved',['image-policy','browser-proof'])
+def test_confidential_provider_cannot_use_reserved_trustee_resource(reserved):
+    site=copy.deepcopy(SITE)
+    site['kataRuntimeClass']={'name':'kata-remote','uid':'11111111-1111-4111-8111-111111111111','sha256':'a'*64}
+    site['attestation']={'enabled':True,'references':confidential_references()}
+    confidential_site(site,structural=True)
+    site['providerPolicy']['bindings'][0]['secret']=reserved
+    values=dict(site=site,owner=U,ownerSubject=site['subject'],registration=REG,
+        installationID=user()['installationID'],vaultPrefix=user()['vaultPrefix'],**{'global':GLOBAL})
+    with pytest.raises(AssertionError,match='confidential credential resource is reserved'):
+        render('saw-portal-container',U,'saw-'+U,values)

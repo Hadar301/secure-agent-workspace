@@ -55,10 +55,19 @@ spec:
         host: {{ $u }}-{{ $target.workspace }}-{{ $target.sandbox }}-ui.apps.{{ $.Values.global.clusterDomain }}
         sdkImage: {{ $e.image }}
         imageBuildNamespace: {{ include "portal.pullNamespace" $e | quote }}
+        {{- with $site.browserProofReference }}
+        browserProof:
+          enabled: true
+          reference: {{ . | quote }}
+          registration: {{ $reg | quote }}
+          secretStore: {{ $.Values.secretStore | quote }}
+        {{- end }}
         egress: {{ $r.egress | toJson }}
   ignoreDifferences:
     - {group: "", kind: Secret, name: ui-{{ $rid }}-registration-state, namespace: {{ $r.keycloakNamespace }}, jsonPointers: [/data]}
+    {{- if not $site.browserProofReference }}
     - {group: "", kind: Secret, name: ui-{{ $rid }}-browser-proof, namespace: {{ $ns }}, jsonPointers: [/data, /immutable]}
+    {{- end }}
     - {group: "", kind: Secret, name: relay-credentials, namespace: {{ $ui }}, jsonPointers: [/data]}
   syncPolicy:
     automated: {prune: true, selfHeal: true}

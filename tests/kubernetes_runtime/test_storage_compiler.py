@@ -203,3 +203,55 @@ def test_initializer_publication_must_match_compiled_profile(compilable,change):
     with pytest.raises(ContractError,match='^ConfidentialInitializerPublicationMismatch$') as error:
         compile_profile_files(files,config)
     assert error.value.safe_reason=='ConfidentialInitializerPublicationMismatch'
+
+
+def test_browser_requires_an_enrolled_workload_resource(compilable):
+    from saw_kubernetes import ContractError
+    files,config=compilable
+    config['bindings']['default/notebook']['browser']={'origin':'https://ui.example.test','ownerLogin':'alice'}
+    with pytest.raises(ContractError,match='^ConfidentialBrowserProofRequired$'):
+        compile_profile_files(files,config)
+
+
+def test_browser_startup_requires_a_new_measured_supervisor_command(compilable,monkeypatch):
+    from saw_kubernetes import ContractError,browser_proof
+    files,config=compilable
+    cfg=config['confidentialAttestation']['storageContracts']['default/notebook']
+    cfg['browserProof']=browser_proof.configuration(cfg['identity'])
+    config['bindings']['default/notebook']['browser']={'origin':'https://ui.example.test','ownerLogin':'alice'}
+    captured=[];real=a.verify_launch_spec
+    def observe(settings,key,spec):
+        captured.append(copy.deepcopy(spec))
+        return real(settings,key,spec)
+    monkeypatch.setattr(a,'verify_launch_spec',observe)
+    with pytest.raises(ContractError,match='^AttestationLaunchSpecMismatch$'):
+        compile_profile_files(files,config)
+    command=captured[-1]['command'][2]
+    assert 'browser-proof-exec' in command
+    assert 'readFileSync(\'/sandbox/.saw/gate-volume/bundle/relay-proof' not in command
+    assert " + '.' + proof" not in command
+    supervisor=cfg['attestation']['launchPolicies']['default/notebook']['supervisor']
+    entry=next(item for item in supervisor['pod']['spec']['containers'][0]['env'] if item['name']=='OPENSHELL_MAIN_PROCESS_SPEC')
+    before=entry['value']
+    entry['value']=a.canonical({'version':1,'command':captured[-1]['command'],
+        'tty':False,'await_main_process_attachment':False})
+    rules,encoded=supervisor['template'].split('\n\npolicy_data := ',1)
+    data=json.loads(encoded.replace(a.IDENTITY_MARKER,'null'));data.pop('saw_identity')
+    env=data['containers'][1]['OCI']['Process']['Env']
+    env[env.index(entry['name']+'='+before)]=entry['name']+'='+entry['value']
+    supervisor['template']=a.compile_launch_policy(supervisor['pod'],rules+'\n\npolicy_data := '+json.dumps(data))
+    cfg['attestation']['policyDigest']=a.digest(cfg['attestation']['launchPolicies'])
+    config['confidentialAttestation']['settings']=cfg['attestation']
+    monkeypatch.setattr(a,'verify_launch_spec',real)
+    plan=compile_profile_files(files,config)
+    assert plan['schemaVersion']==3
+    assert plan['workspaces'][0]['sandboxes'][0]['spec']['command']==captured[-1]['command']
+
+
+def test_unused_browser_authority_is_not_enrolled(compilable):
+    from saw_kubernetes import ContractError,browser_proof
+    files,config=compilable
+    cfg=config['confidentialAttestation']['storageContracts']['default/notebook']
+    cfg['browserProof']=browser_proof.configuration(cfg['identity'])
+    with pytest.raises(ContractError,match='^ConfidentialBrowserProofBindingRejected$'):
+        compile_profile_files(files,config)

@@ -50,6 +50,7 @@ import http.server
 import json
 import os
 import re
+import secrets
 import ssl
 import sys
 import time
@@ -382,6 +383,23 @@ class Vault:
         except HttpError:
             raise PortalError("Vault credential reference check is unavailable") from None
         return result is not None
+
+    def ensure_browser_proof(self, reference):
+        """Create one internal UI proof with KV v2 CAS; never read its value."""
+        prefix = self.kv + "/data/"
+        if not isinstance(reference, str) or not reference.startswith(prefix):
+            raise PortalError("browser proof reference is invalid")
+        relative = reference[len(prefix):]
+        if not re.fullmatch(r"(?:[A-Za-z0-9_-]+/)*saw-[a-z0-9-]+/[a-f0-9]{16}/browser-proof", relative):
+            raise PortalError("browser proof reference is invalid")
+        if self.metadata_exists(reference):
+            return
+        try:
+            self.http.call("POST", f"/v1/{self.kv}/data/" + relative,
+                           {"options": {"cas": 0}, "data": {"relay-proof": secrets.token_hex(32)}}, headers=self._h())
+        except HttpError:
+            if not self.metadata_exists(reference):
+                raise PortalError("browser proof publication is unavailable") from None
 
     def destroy(self, path):
         self.http.call("DELETE", f"/v1/{self.kv}/metadata/{path}", headers=self._h(), ok404=True)
@@ -1984,7 +2002,17 @@ def handle(action, request_name):
                     slots=sandbox_targets(user,generation,catalog[profile])
                     entry["uiNamespaces"]=sorted({"saw-ui-"+slot["relayID"] for slot in slots.values() if slot["ui"]})
                 entry["intentGeneration"] = previous.get("intentGeneration", 0) + 1
+            browser_reference = None
+            if confidential_credentials and any(isinstance(value, dict) and value.get("browserProof")
+                    for value in (site.get("confidentialStorageContracts") or {}).values()):
+                browser_reference = _attestation.browser_proof_reference(entry["vaultPrefix"], user, generation)
+                if previous and previous.get("browserProofReference") != browser_reference:
+                    raise PortalError("changing browser proof references requires a new registration")
+                entry["browserProofReference"] = browser_reference
             cm = reserve_credentials(k8s, ns, name, cm, entry, user)
+            if browser_reference is not None:
+                vault = vault or vault_client()
+                vault.ensure_browser_proof(browser_reference)
             if not confidential_credentials:
                 vault = vault or vault_client()
                 for secret, values in secrets.items():
@@ -2077,7 +2105,13 @@ def finish_delete(user):
     prefix = vault_prefix(user, entry_generation(user, entry))
     if os.environ.get("DELETE_VAULT_SECRETS", "true") == "true":
         vault = vault_client()
-        for secret in sorted({s for p in catalog.values() for s in p.get("secrets", {})}):
+        owned = {s for p in catalog.values() for s in p.get("secrets", {})}
+        if entry.get("browserProofReference") is not None:
+            expected = _attestation.browser_proof_reference(entry["vaultPrefix"], user, entry_generation(user, entry))
+            if entry["browserProofReference"] != expected:
+                raise PortalError("browser proof deletion reference is invalid")
+            owned.add("browser-proof")
+        for secret in sorted(owned):
             vault.destroy(f"{prefix}/{secret}")
         log(f"Vault: {prefix}/* deleted")
     meta = cm["metadata"]

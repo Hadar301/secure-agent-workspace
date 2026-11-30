@@ -714,6 +714,19 @@ def resource(owner, registration, credential):
     return f"default/saw-{owner}-{registration}/{credential}"
 
 
+def browser_proof_reference(prefix, owner, registration):
+    """Resolve only this registration's internal UI resource, never a provider."""
+    try:
+        resource(owner, registration, "browser-proof")
+        pattern = (r"[A-Za-z0-9_-]+/data/(?:[A-Za-z0-9_-]+/)*saw-"
+                   + re.escape(owner) + "/" + re.escape(registration))
+        if not isinstance(prefix, str) or not re.fullmatch(pattern, prefix):
+            raise ValueError()
+        return prefix + "/browser-proof"
+    except (ValueError, TypeError):
+        raise AttestationError("BrowserProofReferenceRejected") from None
+
+
 def approved_credential_references(site, owner, profile, secret_names, kv_mount, prefix_base):
     """Resolve the owner's approved KV v2 paths for one confidential profile.
 
@@ -912,7 +925,7 @@ def trustee_resources(site, owner, registration, policy, secret_store):
             raise AttestationError("CredentialRefreshUnsupported")
         credential, key = binding.get("secret"), binding.get("key")
         resource(owner, registration, credential)
-        if credential == "image-policy" or not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+        if credential in {"image-policy", "browser-proof"} or not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
             raise AttestationError("CredentialResourceRejected")
         source = refs.get(credential)
         if not isinstance(source, str):
@@ -924,6 +937,13 @@ def trustee_resources(site, owner, registration, policy, secret_store):
         fields.setdefault(credential, set()).add(key)
     if set(refs) != set(fields) or len(set(refs.values())) != len(refs):
         raise AttestationError("CredentialReferenceRejected")
+    browser = site.get("browserProofReference")
+    if browser is not None:
+        if (not isinstance(browser, str) or not browser.endswith("/browser-proof")
+                or browser != browser_proof_reference(browser.removesuffix("/browser-proof"), owner, registration)):
+            raise AttestationError("BrowserProofReferenceRejected")
+        refs = dict(refs, **{"browser-proof": browser})
+        fields["browser-proof"] = {"relay-proof"}
     data, templates = [], {"image-policy": canonical(cfg["imagePolicy"])}
     for credential, keys in sorted(fields.items()):
         pairs = []

@@ -1993,3 +1993,30 @@ def test_agent_sandbox_launch_check_is_source_locked():
     assert hashlib.sha256((ROOT/check['testPath']).read_bytes()).hexdigest() == check['testSHA256']
     assert check['status'] == 'native-source-test-only'
     assert all(value is None for value in lock['qualified'].values())
+
+
+def test_browser_resource_bridge_has_separate_registration_source(approved):
+    site,_=approved
+    site['credentialReferences']={'inference':'secret/data/hub/saw-alice/credentials/inference'}
+    prefix='secret/data/hub/saw-alice/0123456789abcdef'
+    site['browserProofReference']=a.browser_proof_reference(prefix,'alice','0123456789abcdef')
+    policy={'bindings':[{'secret':'inference','key':'api_key','providers':['nvidia']}]}
+    obj=a.trustee_resources(site,'alice','0123456789abcdef',policy,'vault-backend')
+    templates=obj['spec']['target']['template']['data']
+    assert set(templates)=={'image-policy','inference','browser-proof'}
+    data=obj['spec']['data']
+    browser=next(field for field in data if field['remoteRef']['property']=='relay-proof')
+    assert browser['remoteRef']['key']==prefix+'/browser-proof'
+    assert 'relay-proof' not in templates['inference']
+    assert 'api_key' not in templates['browser-proof']
+    assert obj['metadata']['namespace']=='trustee-system'
+
+
+@pytest.mark.parametrize('prefix',[
+    'secret/data/hub/saw-bob/0123456789abcdef',
+    'secret/data/hub/saw-alice/fedcba9876543210',
+    'secret/data/hub/saw-alice/credentials',
+    'secret/data/hub/saw-alice/0123456789abcdef/extra'])
+def test_browser_resource_rejects_foreign_or_nonregistration_vault_prefix(prefix):
+    with pytest.raises(a.AttestationError,match='^BrowserProofReferenceRejected$'):
+        a.browser_proof_reference(prefix,'alice','0123456789abcdef')

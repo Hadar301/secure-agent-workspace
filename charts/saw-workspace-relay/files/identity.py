@@ -41,6 +41,36 @@ def claims(token):
     return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
 
 
+def provision_browser_proof(obj, secret, opts):
+    """Keep the confidential proof in the trusted UI namespace only."""
+    if os.environ.get("TRUSTEE_BROWSER_PROOF") == "true":
+        proof_url = ("https://kubernetes.default.svc/api/v1/namespaces/" + os.environ["UI_NAMESPACE"]
+                     + "/secrets/relay-browser-proof")
+        browser = api(proof_url, **opts)
+        labels = browser["metadata"].get("labels", {})
+        if (labels.get("saw.redhat.com/runtime-owner") != os.environ["INSTALLATION"]
+                or labels.get("saw.redhat.com/registration") != os.environ["BROWSER_PROOF_REGISTRATION"]
+                or set(browser.get("data", {})) != {"relay-proof"}
+                or not re.fullmatch(r"[0-9a-f]{64}", base64.b64decode(browser["data"]["relay-proof"], validate=True).decode())):
+            raise RuntimeError("confidential browser proof is unavailable")
+    else:
+        if "relay-proof" not in obj["data"]:
+            obj = secret("PATCH", {"metadata":{"resourceVersion":obj["metadata"]["resourceVersion"]},
+                                   "stringData":{"relay-proof":secrets.token_hex(32)}})
+        proof = obj["data"]["relay-proof"]
+        if not re.fullmatch(r"[0-9a-f]{64}", base64.b64decode(proof, validate=True).decode()):
+            raise RuntimeError("invalid relay proof")
+        proof_url = ("https://kubernetes.default.svc/api/v1/namespaces/" + os.environ["RUNTIME_NAMESPACE"]
+                     + "/secrets/" + os.environ["PROOF_NAME"])
+        target = api(proof_url, **opts)
+        if target["metadata"]["labels"].get("saw.redhat.com/runtime-owner") != os.environ["INSTALLATION"]:
+            raise RuntimeError("foreign proof projection")
+        if target.get("data") and target["data"] != {"relay-proof":proof}:
+            raise RuntimeError("relay proof projection differs")
+        api(proof_url, method="PATCH", patch=True, body={"metadata":{"resourceVersion":target["metadata"]["resourceVersion"]},
+            "immutable":True, "data":{"relay-proof":proof}}, **opts)
+
+
 def main():
     issuer = os.environ["ISSUER"].rstrip("/")
     base, realm = issuer.rsplit("/realms/", 1)
@@ -93,22 +123,7 @@ def main():
         obj = secret("PATCH", {"metadata":{"resourceVersion":obj["metadata"]["resourceVersion"]},
                                "stringData":{"client-secret":secrets.token_urlsafe(40),
                                              "cookie-secret":base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()}})
-    if "relay-proof" not in obj["data"]:
-        obj = secret("PATCH", {"metadata":{"resourceVersion":obj["metadata"]["resourceVersion"]},
-                               "stringData":{"relay-proof":secrets.token_hex(32)}})
-    proof = obj["data"]["relay-proof"]
-    if not re.fullmatch(r"[0-9a-f]{64}", base64.b64decode(proof, validate=True).decode()):
-        raise RuntimeError("invalid relay proof")
-    proof_url = ("https://kubernetes.default.svc/api/v1/namespaces/" + os.environ["RUNTIME_NAMESPACE"]
-                 + "/secrets/" + os.environ["PROOF_NAME"])
-    opts = dict(token=(sa/"token").read_text(), ca=str(sa/"ca.crt"))
-    target = api(proof_url, **opts)
-    if target["metadata"]["labels"].get("saw.redhat.com/runtime-owner") != os.environ["INSTALLATION"]:
-        raise RuntimeError("foreign proof projection")
-    if target.get("data") and target["data"] != {"relay-proof":proof}:
-        raise RuntimeError("relay proof projection differs")
-    api(proof_url, method="PATCH", patch=True, body={"metadata":{"resourceVersion":target["metadata"]["resourceVersion"]},
-        "immutable":True, "data":{"relay-proof":proof}}, **opts)
+    provision_browser_proof(obj, secret, opts)
     password = base64.b64decode(obj["data"]["client-secret"]).decode()
     if not registration_token:
         # The registrar needs create-client only. An administrator-defined

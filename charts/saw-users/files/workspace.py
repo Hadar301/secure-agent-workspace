@@ -21,7 +21,9 @@ SAFE_FAILURE_REASONS = frozenset({
     "InvalidIntent", "StaleIntent", "ReconcilerStateRejected", "GatewayMismatch",
     "ProviderProfileMismatch", "ProviderRefreshFailed", "WorkspaceRejected", "ProviderRejected",
     "SandboxRejected", "SandboxStateMismatch", "SandboxDrift", "CoreRejected",
-    "CoreFailure", "ReenrollRequired",
+    "CoreFailure", "ReenrollRequired", "ConfidentialInitializerPublicationMismatch",
+    "ConfidentialBrowserProofRequired", "ConfidentialBrowserProofBindingRejected",
+    "ConfidentialBrowserProofCommandRejected",
 })
 SAFE_RPC_CODES = frozenset({
     "NOT_FOUND", "ALREADY_EXISTS", "UNAVAILABLE", "DEADLINE_EXCEEDED", "ABORTED",
@@ -237,7 +239,12 @@ def project_workspace(workspace, defaults, site, catalog, read=None, previous=No
 def _attestation_module():
     import importlib.util
     from pathlib import Path
-    spec = importlib.util.spec_from_file_location("saw_workspace_attestation", Path(__file__).with_name("attestation.py"))
+    sibling = Path(__file__).with_name("attestation.py")
+    if not sibling.is_file():
+        # The runtime image packages the canonical module beside the controller.
+        # Helm carries the same source through its existing linked file.
+        return importlib.import_module("saw_kubernetes.attestation")
+    spec = importlib.util.spec_from_file_location("saw_workspace_attestation", sibling)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -346,6 +353,15 @@ def _project_workspace(workspace, defaults, site, catalog, read=None):
         module = _attestation_module()
         try:
             module.deployment_settings(site, mode)
+            needs_browser = any(isinstance(value, dict) and value.get("browserProof")
+                for value in (site.get("confidentialStorageContracts") or {}).values())
+            if needs_browser:
+                expected_browser = module.browser_proof_reference(ws["vaultPrefix"], ws["name"], ws["registration"])
+                if ws.get("browserProofReference") != expected_browser:
+                    raise WorkspaceError("BrowserProofReferenceRejected")
+                site["browserProofReference"] = expected_browser
+            elif ws.get("browserProofReference") is not None:
+                raise WorkspaceError("BrowserProofReferenceRejected")
             site["preparedConfidential"] = module.placement_contract(
                 site, ws["name"], ws["registration"], ws["installationID"],
                 sorted(site["targets"]), site["kataRuntimeClass"]["name"])
@@ -366,6 +382,8 @@ def _project_workspace(workspace, defaults, site, catalog, read=None):
     else:
         if ws.get("credentialReferences") is not None:
             raise WorkspaceError("credential references require confidential attestation")
+        if ws.get("browserProofReference") is not None:
+            raise WorkspaceError("browser proof references require confidential attestation")
         site.pop("credentialReferences", None)
         site.pop("preparedConfidential", None)
     values["containerSites"] = {ws["name"]: enrolled_site(site, ws, read)}

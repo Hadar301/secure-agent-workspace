@@ -87,3 +87,21 @@ def test_workload_readiness_rejects_changed_public_files(notebook_publication,ro
     else:path=roots['gate']/'bundle/identity.json'
     path.chmod(0o600);path.write_text('{}')
     with pytest.raises(m.InitializationError,match='^ConfidentialTrustedBundleMismatch$'):m.verify_ready(raw,roots=roots)
+
+
+def test_artifact_command_accepts_only_reviewed_publication_json(notebook_publication,tmp_path,monkeypatch,capsys):
+    import importlib.util,sys
+    path=tmp_path/'public-publication.json';path.write_text(json.dumps(notebook_publication[0]))
+    spec=importlib.util.spec_from_file_location('public_initializer_artifacts',ROOT/'scripts/confidential-artifacts.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    args=['confidential-artifacts.py','initializer-input','--owner','alice','--subject',
+        '11111111-1111-4111-8111-111111111111','--workspace','default','--sandbox','notebook',
+        '--publication',str(path)]
+    monkeypatch.setattr(sys,'argv',args)
+    assert module.main()==0
+    value=json.loads(capsys.readouterr().out)
+    assert value==config(notebook_publication[0])
+    path.write_text('{"model":{},"model":{"apiKey":"PRIVATE_INPUT"}}')
+    assert module.main()==1
+    captured=capsys.readouterr()
+    assert captured.out=='' and 'PRIVATE_INPUT' not in captured.err
