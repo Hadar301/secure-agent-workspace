@@ -2136,3 +2136,24 @@ would hide the runtime package and SDK included in the confidential image.
 The credential-free native packaging test imports the rendered scripts and
 catalog with the rendered mount path. This is a packaging check, not a real
 workspace or attestation acceptance result.
+
+
+### Portal runtime deployment checks
+
+For confidential storage, pin `portal.image` to a runtime that contains the
+canonical package and the matching portal source. Apply the image setting
+through the parent Validated Pattern configuration. A direct child Deployment
+change can be reverted by Argo CD.
+
+The image is also used by RHDH bootstrap hooks and CA initialization. Check all
+consuming namespaces and service accounts before rollout. An internal registry
+reference that works in the portal namespace can still fail in the RHDH
+namespace. If access across namespaces is required, limit image-layer read
+permission to the named image and the actual consuming service accounts.
+Do not grant Secret read permission for image pulls.
+
+Verify the rendered script mount, the canonical package import, profile catalog
+loading, the generator health endpoint, and all three portal consumers: the
+generator Deployment, provisioner Task and cleanup CronJob. Check the RHDH hook
+and frontend rollout separately. A completed runtime rollout does not qualify
+a confidential workspace request or Trustee credential release.
