@@ -785,6 +785,27 @@ def new_generation():
     return os.urandom(8).hex()
 
 
+
+def storage_generation(k8s, user, site, mode, profile, catalog, current=None):
+    """Select only the administrator-prepared registration, never form input."""
+    if not isinstance(site, dict) or 'confidentialStorageContracts' not in site:
+        return None
+    try:
+        from saw_kubernetes import storage_contract
+    except ImportError:
+        raise PortalError("ConfidentialStorageRuntimePackageUnavailable") from None
+    try:
+        slots = [workspace + "/" + sandbox["name"]
+                 for workspace, sandbox in _workspace.enabled_catalog_sandboxes(catalog[profile])]
+        identity = storage_contract.registration_identity(
+            site, mode, user, slots, lambda path: k8s.call("GET", path), current)
+        if (identity is None or identity['installation'] != installation_id(user, identity['registration'])):
+            raise ValueError()
+        return identity['registration']
+    except (storage_contract.StorageContractError, ValueError, KeyError, TypeError):
+        raise PortalError("ConfidentialStorageRegistrationRejected") from None
+
+
 def entry_generation(user, entry):
     """The generation of a registry entry, from its vaultPrefix: "" for an
     entry from before generations (or a deletion mark that stands in for a
@@ -1777,12 +1798,15 @@ def check_applications_are_ours(k8s, user):
             raise PortalError(f"Argo CD application {app} exists and is not {user}'s")
 
 
-def check_namespace_is_ours(k8s, user):
+def check_namespace_is_ours(k8s, user, prepared_uid=None):
     """A user whose workspace is declared in Git (overrides/saw-users.yaml)
     already has namespace saw-<user> without the portal's label: a portal
     entry for them would fight over the same Applications."""
     ns = k8s.call("GET", f"/api/v1/namespaces/saw-{user}", ok404=True)
     if ns is not None and (ns["metadata"].get("labels") or {}).get(PORTAL_NS_LABEL) != "true":
+        if (prepared_uid is not None and ns["metadata"].get("uid") == prepared_uid
+                and not ns["metadata"].get("deletionTimestamp")):
+            return
         raise PortalError(f"namespace saw-{user} exists and is not managed by the portal "
                           "(is the workspace declared in overrides/saw-users.yaml?)")
 
@@ -1973,11 +1997,15 @@ def handle(action, request_name):
                     raise PortalError(str(exc)) from exc
                 if previous and not lifecycle and previous.get("modelInputs", {}) != models:
                     raise PortalError("changing model selection requires a new container registration")
-            check_namespace_is_ours(k8s, user)
+            # A prepared storage contract fixes the registration before this
+            # request. Ordinary creates still choose a fresh generation.
+            current = entry_generation(user, read_entry(cm)) if cm else None
+            prepared = storage_generation(k8s, user, site, mode, profile, catalog, current)
+            prepared_uid = (next(iter(site["confidentialStorageContracts"].values()))["namespace"]["uid"]
+                            if prepared is not None else None)
+            check_namespace_is_ours(k8s, user, prepared_uid)
             check_applications_are_ours(k8s, user)
-            # An update keeps the entry's keys where they are; a new
-            # registration gets its own generation (see vault_prefix).
-            generation = entry_generation(user, read_entry(cm)) if cm else new_generation()
+            generation = prepared if prepared is not None else (current if cm else new_generation())
             prefix = vault_prefix(user, generation)
             entry = registry_entry(user, profile, generation, mode)
             if trustee_ref is not None:
@@ -2009,8 +2037,15 @@ def handle(action, request_name):
                 if previous and previous.get("browserProofReference") != browser_reference:
                     raise PortalError("changing browser proof references requires a new registration")
                 entry["browserProofReference"] = browser_reference
+            def check_storage_reservation():
+                if prepared is not None and storage_generation(
+                        k8s, user, site, mode, profile, catalog, generation) != generation:
+                    raise PortalError("ConfidentialStorageRegistrationRejected")
+
+            check_storage_reservation()
             cm = reserve_credentials(k8s, ns, name, cm, entry, user)
             if browser_reference is not None:
+                check_storage_reservation()
                 vault = vault or vault_client()
                 vault.ensure_browser_proof(browser_reference)
             if not confidential_credentials:
@@ -2018,6 +2053,7 @@ def handle(action, request_name):
                 for secret, values in secrets.items():
                     vault.write(f"{prefix}/{secret}", values)
                     log(f"Vault: {prefix}/{secret} ({', '.join(sorted(values))})")
+            check_storage_reservation()
             put_configmap(k8s, ns, name, {"user.json": json.dumps(entry, sort_keys=True)},
                           {WORKSPACE_LABEL: "true", "openshell.pattern/owner": user},
                           resource_version=cm["metadata"].get("resourceVersion") if cm else None,

@@ -204,3 +204,67 @@ def test_packaged_entry_gate_stops_without_the_canonical_runtime(ready,monkeypat
     assert error.value.reason=='ConfidentialStorageRuntimePackageUnavailable'
     assert reads==[]
     assert 'PRIVATE_INPUT' not in str(error.value)
+
+
+@pytest.fixture
+def prepared_portal(ready):
+    site = {'subject': ready['identity']['subject'],
+            'attestation': copy.deepcopy(ready['attestation']),
+            'confidentialStorageContracts': {'default/notebook': ready}}
+    namespace = {'metadata': {'name': 'saw-alice', 'uid': ready['namespace']['uid'],
+        'annotations': {'saw.redhat.com/prepared-registration': ready['identity']['registration']},
+        'labels': {'saw.redhat.com/runtime-owner': ready['identity']['installation']}},
+        'status': {'phase': 'Active'}}
+    return site, namespace
+
+
+def test_prepared_registration_uses_closed_contract_and_live_namespace(prepared_portal):
+    site, namespace = prepared_portal
+    before = copy.deepcopy(site)
+    reads = []
+    def read(path):
+        reads.append(path)
+        return namespace
+    actual = m.registration_identity(site, 'kata', 'alice', ['default/notebook'], read)
+    assert actual == site['confidentialStorageContracts']['default/notebook']['identity']
+    assert reads == ['/api/v1/namespaces/saw-alice']
+    assert site == before
+    actual['registration'] = 'changed'
+    assert site == before
+    assert m.registration_identity(site, 'kata', 'alice', ['default/notebook'], read,
+        current=before['confidentialStorageContracts']['default/notebook']['identity']['registration']) == before['confidentialStorageContracts']['default/notebook']['identity']
+
+
+@pytest.mark.parametrize('change', ['owner', 'subject', 'profile', 'current', 'legacy-current',
+    'namespace-uid', 'deleting', 'inactive', 'missing-marker', 'foreign-marker',
+    'foreign-installation', 'missing-namespace', 'read-denied', 'invalid-contract'])
+def test_prepared_registration_fails_closed_without_private_input(prepared_portal, change):
+    site, namespace = prepared_portal
+    owner, slots, current = 'alice', ['default/notebook'], None
+    if change == 'owner': owner = 'foreign'
+    elif change == 'subject': site['subject'] = '00000000-0000-4000-8000-000000000999'
+    elif change == 'profile': slots = ['foreign/notebook']
+    elif change == 'current': current = '0000000000000999'
+    elif change == 'legacy-current': current = ''
+    elif change == 'namespace-uid': namespace['metadata']['uid'] = '00000000-0000-4000-8000-000000000999'
+    elif change == 'deleting': namespace['metadata']['deletionTimestamp'] = '2026-01-01T00:00:00Z'
+    elif change == 'inactive': namespace['status']['phase'] = 'Terminating'
+    elif change == 'missing-marker': namespace['metadata']['annotations'].clear()
+    elif change == 'foreign-marker': namespace['metadata']['annotations']['saw.redhat.com/prepared-registration'] = 'PRIVATE_INPUT'
+    elif change == 'foreign-installation': namespace['metadata']['labels']['saw.redhat.com/runtime-owner'] = 'PRIVATE_INPUT'
+    elif change == 'invalid-contract': site['confidentialStorageContracts']['default/notebook']['unapproved'] = 'PRIVATE_INPUT'
+    def read(path):
+        if change == 'read-denied': raise PermissionError('PRIVATE_INPUT')
+        if change == 'missing-namespace': return None
+        return namespace
+    with pytest.raises(m.StorageContractError) as error:
+        m.registration_identity(site, 'kata', owner, slots, read, current)
+    assert str(error.value) == 'ConfidentialStorageRegistrationRejected'
+    assert 'PRIVATE_INPUT' not in str(error.value)
+
+
+def test_ordinary_registration_has_no_storage_override_or_api_read():
+    def unexpected(path):
+        pytest.fail('ordinary mode must not read a storage reservation')
+    assert m.registration_identity({}, 'container', 'alice', [], unexpected) is None
+    assert m.registration_identity({}, 'vm', 'alice', [], unexpected) is None

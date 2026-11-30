@@ -754,7 +754,9 @@ def test_confidential_create_checks_vault_metadata_without_writing_keys(portal, 
     site["attestation"] = {"enabled": True}
     site["credentialReferences"] = {"data-science": refs}
     if browser:
-        site["confidentialStorageContracts"] = {"default/notebook": {"browserProof": {"schemaVersion": 1}}}
+        site["confidentialStorageContracts"] = {"default/notebook": {
+            "browserProof": {"schemaVersion": 1}, "namespace": {"uid": "prepared-namespace"}}}
+        monkeypatch.setattr(portal, "storage_generation", lambda *args: GEN[0])
     monkeypatch.setenv("SAW_DEPLOYMENT_MODES", '["vm", "kata"]')
     monkeypatch.setenv("SAW_CONTAINER_SITES", json.dumps({"alice": site}))
     monkeypatch.setattr(portal, "check_workspace_preflight", lambda *args: None)
@@ -2771,3 +2773,86 @@ def test_browser_proof_create_rejects_nonregistration_paths_before_http(portal,r
     vault=object.__new__(portal.Vault);vault.kv='secret'
     with pytest.raises(portal.PortalError,match='^browser proof reference is invalid$'):
         vault.ensure_browser_proof(reference)
+
+
+@pytest.mark.parametrize('rejection', [None, 'installation', 'contract', 'changed-before-reserve'])
+def test_storage_registration_precedes_publication_and_rejects_form_identity(
+        portal, world, monkeypatch, rejection):
+    monkeypatch.syspath_prepend(str(ROOT / 'kubernetes-runtime'))
+    from saw_kubernetes import storage_contract
+    fake, signer = world
+    profile = 'kata-data-science'
+    chosen = GEN[4]
+    subject = '478fdd1f-8db9-41e8-97ad-b563215c89e9'
+    site = synthetic_preflight_site(portal, {
+        'subject': subject,
+        'automaticEnrollment': {'approvedProfiles': {profile: 'a' * 64}},
+    }, 'kata')
+    site['attestation'] = {'enabled': True}
+    site['credentialReferences'] = {profile: {
+        'inference': 'secret/data/hub/saw-alice/credentials/inference'}}
+    site['confidentialStorageContracts'] = {
+        'default/notebook': {'browserProof': {'schemaVersion': 1},
+                             'namespace': {'name': 'saw-alice', 'uid': 'prepared-namespace'}}}
+    fake.objects['/api/v1/namespaces/saw-alice'] = {
+        'metadata': {'name': 'saw-alice', 'uid': 'prepared-namespace', 'labels': {}}}
+    fake.vault['hub/saw-alice/credentials/inference'] = {}
+    monkeypatch.setenv('SAW_DEPLOYMENT_MODES', '["vm", "kata"]')
+    monkeypatch.setenv('SAW_CONTAINER_SITES', json.dumps({'alice': site}))
+    gates = []
+    monkeypatch.setattr(portal, 'check_workspace_preflight', lambda *args: gates.append('preflight'))
+    monkeypatch.setattr(portal._workspace, 'validate_runtime_placement', lambda *args: None)
+    monkeypatch.setattr(portal._preflight, 'verify_profile_image_access', lambda *args: None)
+    monkeypatch.setattr(portal, 'trustee_config_reference', lambda site: None)
+    def unexpected_random_generation():
+        pytest.fail('a prepared registration must not use a random generation')
+    monkeypatch.setattr(portal, 'new_generation', unexpected_random_generation)
+    checks = []
+    def approved_identity(config, mode, owner, slots, read, current):
+        checks.append(current)
+        assert owner == 'alice' and mode == 'kata' and slots == ['default/notebook']
+        if rejection == 'contract' or (rejection == 'changed-before-reserve' and len(checks) > 1):
+            raise storage_contract.StorageContractError('ConfidentialStorageRegistrationRejected')
+        return {'owner': owner, 'subject': subject, 'registration': chosen,
+                'installation': ('wrong' if rejection == 'installation'
+                                 else portal.installation_id(owner, chosen))}
+    monkeypatch.setattr(storage_contract, 'registration_identity', approved_identity)
+    def request(name, **extra):
+        fake.request(name, {'action': 'create', 'token': signer.token(), 'profile': profile,
+            'deploymentMode': 'kata', 'credentialMode': 'trustee-reference', **extra})
+        return portal.main(['create', name])
+    assert request('saw-req-forgedstorage', registration=GEN[8]) == 1
+    assert gates == [] and fake.vault_writes == [] and REGISTRY not in fake.objects
+    if rejection:
+        assert request('saw-req-storage') == 1
+        assert REGISTRY not in fake.objects
+        assert fake.vault_writes == []
+    else:
+        assert request('saw-req-storage') == 0
+        entry = json.loads(fake.objects[REGISTRY]['data']['user.json'])
+        assert portal.entry_generation('alice', entry) == chosen
+        assert entry['browserProofReference'] == 'secret/data/hub/saw-alice/' + chosen + '/browser-proof'
+        assert fake.vault_writes == ['hub/saw-alice/' + chosen + '/browser-proof']
+        assert checks == [None, chosen, chosen, chosen]
+        assert request('saw-req-storageupdate') == 0
+        updated = json.loads(fake.objects[REGISTRY]['data']['user.json'])
+        assert portal.entry_generation('alice', updated) == chosen
+        assert checks[4:] == [chosen] * 4
+    assert gates
+
+
+@pytest.mark.parametrize('prepared,deleted,accepted', [
+    (None, False, False), ('different', False, False),
+    ('prepared', True, False), ('prepared', False, True),
+])
+def test_prepared_namespace_exception_requires_exact_current_uid(portal, prepared, deleted, accepted):
+    class ReadOnly:
+        def call(self, method, path, **kwargs):
+            assert method == 'GET' and path == '/api/v1/namespaces/saw-alice'
+            return {'metadata': {'uid': 'prepared', 'labels': {},
+                **({'deletionTimestamp': '2026-01-01T00:00:00Z'} if deleted else {})}}
+    if accepted:
+        portal.check_namespace_is_ours(ReadOnly(), 'alice', prepared)
+    else:
+        with pytest.raises(portal.PortalError):
+            portal.check_namespace_is_ours(ReadOnly(), 'alice', prepared)

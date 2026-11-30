@@ -61,7 +61,7 @@ experimentalStorageLaunch:
   celEngine: github.com/google/cel-go@v0.26.0
   files:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
-    sha256: 39d5a68ddedba171a7f7092dfdfae999b344159661b8c595e376668b3db973f5
+    sha256: 46ddf73fc7a78e2f3f3055cd3031b087e4b9f1c9e6f811ef31656835959370ae
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
     sha256: 492647954cc50e20511081ede207c45d3b10264c8caa5cdfeb8cae0f93b3f3a8
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
@@ -179,7 +179,7 @@ confidentialBrowserProof:
   - path: kubernetes-runtime/saw_kubernetes/trustee_policy.py
     sha256: 3291954450cfd22b6c0fc8e65987de91e7856ef44cce4d2ed02f84239fede631
   - path: charts/openshell-rhdh/files/portal.py
-    sha256: dc02bf956ee1e65be2a768c4662636cae0a5f8f00305ccdff12c3343a29e96ba
+    sha256: a3669f884a4586ec3b83f8713d84745caebd182aaef3b2bdcb9b25786c6bf00c
   - path: charts/saw-users/files/workspace.py
     sha256: d71de9981342788c37a7e2aafaff9770542511b116e116fcd7a5bc3dc88e1dc4
   - path: charts/saw-portal-container/templates/foundation.yaml

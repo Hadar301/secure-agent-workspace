@@ -626,6 +626,39 @@ def validate_site(site,mode):
         raise StorageContractError('ConfidentialStoragePlanRejected') from None
 
 
+
+def registration_identity(site, mode, owner, slots, read, current=None):
+    """Use only the prepared identity in an administrator's closed contract.
+
+    This selects no measurements and grants no launch approval. Entry points
+    must still run the full preflight before publishing a registration.
+    """
+    try:
+        contracts = validate_site(site, mode)
+        if contracts is None:
+            return None
+        if (not isinstance(slots, (list, tuple, set)) or len(slots) != len(set(slots))
+                or set(slots) != set(contracts)):
+            raise ValueError()
+        config = next(iter(contracts.values()))
+        identity = config['identity']
+        if (identity['owner'] != owner or identity['subject'] != site.get('subject')
+                or config['namespace']['name'] != 'saw-' + owner
+                or (current is not None and current != identity['registration'])):
+            raise ValueError()
+        namespace = read('/api/v1/namespaces/' + config['namespace']['name'])
+        metadata = namespace['metadata']
+        if (metadata.get('uid') != config['namespace']['uid']
+                or metadata.get('deletionTimestamp')
+                or namespace.get('status', {}).get('phase') != 'Active'
+                or metadata.get('annotations', {}).get('saw.redhat.com/prepared-registration') != identity['registration']
+                or metadata.get('labels', {}).get('saw.redhat.com/runtime-owner') != identity['installation']):
+            raise ValueError()
+        return copy.deepcopy(identity)
+    except Exception:
+        raise StorageContractError('ConfidentialStorageRegistrationRejected') from None
+
+
 def driver_placement(value):
     """Derive an optional driver template from this exact enrolled boundary.
 

@@ -2104,3 +2104,27 @@ or NVIDIA inference. Those checks remain in the live acceptance matrix.
 No live Vault roles, credentials, release policy, image approval, or workspace
 were changed for these source tests. The confidential qualification fields
 remain unset. Signed image publication and the exact live canary need review.
+
+
+### Prepared registrations in RHDH
+
+For schema-3 storage, the administrator contract fixes the registration before
+RHDH creates an entry. The portal uses the canonical storage validator. It
+checks the approved owner, subject, exact profile slot, installation identity
+and current prepared namespace UID. A deleting, replaced or unprepared
+namespace fails before registration publication. An update must keep the same
+registration. Ordinary VM, container and plain Kata creates retain their fresh
+random generation.
+
+The existing confidential request schema rejects owner-supplied registration
+fields. The prepared namespace exception applies only to the exact UID in the
+validated contract. It does not permit general adoption of a Git workspace.
+The portal checks the reservation again before reserving credentials, creating
+the internal browser proof and publishing the entry. All existing platform and
+attestation preflight checks still run. This adds no measurement approval,
+provider credential access or launch permission.
+
+The portal image must include the canonical runtime package. Deploy the portal
+script and matching runtime image together. Source tests do not qualify the
+RHDH live path. Keep that acceptance case open until its real request, attested
+supervisor, notebook and owner inference test pass.
