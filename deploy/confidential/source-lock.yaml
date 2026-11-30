@@ -1,7 +1,7 @@
 schemaVersion: 1
 status: blocked
 base:
-  saw: c44caef718307454d1d92f3b5d43139d485b65ba
+  saw: 2cd2ee8670f43155339fe124822df24146bf0f37
   openshell: c2775b8df05619cdd57cb354ea8cd829ec79ee40
   agentSandbox: b1277676f8bf0e82ea299928997ecf5d696a92f1
   agentSandboxImage: registry.k8s.io/agent-sandbox/agent-sandbox-controller@sha256:ef1a1a3076afc996e711c44b388fbb7ffb7cd6858953d7e685166b299d77bd38
@@ -79,7 +79,7 @@ experimentalStorageLaunch:
   - path: scripts/saw-confidential-launch.py
     sha256: 794d83f9ccadb881662065a73e3a5bfef6d2de55377de8826bf780eb66419fa0
   - path: kubernetes-runtime/saw_kubernetes/bootstrap_binding.py
-    sha256: 815c56467c70c229e61f58b08724a6c00a4d5597657e46d1fe79651459b30d5f
+    sha256: 3132681081af9eced7254552040caadd93120a61d60e538a4987d33549f12562
   - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
     sha256: 9f9ab8dd1d4f9d1df884b63fa77e29bf98530c78a2b2fb577c08ab0fd1eaf8d4
   - path: scripts/confidential-artifacts.py
@@ -97,7 +97,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/storage_lifecycle.py
     sha256: 2fa84359b82e42087eef42d0bb5f613286947fa6bcf626477882b7e0f9141a15
   - path: kubernetes-runtime/saw_kubernetes/compiler.py
-    sha256: 0e75d9040757ac69db15b5d25c49b212e79fcb8761c0e09783557cfb49046ba2
+    sha256: d612377a2be40744d38c5066e8260de2f725b951f04e832d6ae61cac7df5de9f
   - path: kubernetes-runtime/saw_kubernetes/boundary.py
     sha256: 2457700ea18f4b70e7f414a0e750eec1ba0cf1e8e18fd473ee7a0f334228bb10
   - path: kubernetes-runtime/saw_kubernetes/adapters.py
@@ -107,7 +107,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/serve.py
     sha256: a0402e2e34e6095560e9133f06752e5daf91da5d9dc7e8d651f4aaa0dec999dc
   - path: kubernetes-runtime/saw_kubernetes/guest_initialize.py
-    sha256: 126b344b8cbe7dca91a9e920ce97b8b6faa912c36f56e44d07f61d6ffcb23c65
+    sha256: 952652988fb0d8f6a42d98760e775bae77876de67933e8182c86092099bf15c1
   - path: kubernetes-runtime/saw_kubernetes/storage_approval.py
     sha256: 4bf8b238537c274a35b16c975a19c6bede9bf46a0f4d6fe01051ed29cb23819f
   - path: charts/saw-portal-container/templates/stack.yaml
@@ -115,7 +115,7 @@ experimentalStorageLaunch:
   - path: charts/saw-portal-container/templates/auto-enroll.yaml
     sha256: 25e1d9546c89c09c835a63d79b0b1d22a63ac260ba31a4b8543047ba83ed405c
   - path: charts/saw-portal-container/templates/enrolled-runtime.yaml
-    sha256: bff89eb777433c8ef8f4865ce4acb8581854faedfc50a2460be1704614b5e99b
+    sha256: b3c5f43aae8106d1884e5f65c13c4d2b188d945392f923d5c6e6c9787e755322
   - path: charts/saw-portal-container/files/enroll.py
     sha256: 163d481acc3e85f8a2cab9f493f8238627b5cd124f8b2877b26adc82f094d3c3
   - path: charts/saw-users/files/workspace.py
@@ -134,6 +134,10 @@ experimentalStorageLaunch:
     sha256: 56e1fecaac6a74c43c69e7915d4090d5f28013c52a7134e5979548c50b540524
   - path: kubernetes-runtime/saw_kubernetes/preflight.py
     sha256: 19e7c08083378c0eed09b02e9f66c38cb4af6098ac164b9329bd774253d303d1
+  - path: kubernetes-runtime/saw_kubernetes/prepare_gate.py
+    sha256: 6334c6da4d99092bfe1ca4f6ca5391758f29fe7a9506b39b1187fc9c47e048fb
+  - path: kubernetes-runtime/saw_kubernetes/harness.py
+    sha256: d37234a88b534c9dbb42d05bb82e5afc7eadb2b1fc0f397bf27006c42de6d504
   nativeSidecarParser:
     repository: https://github.com/openshift/kata-containers
     revision: b17f640901e87e620ab74db428e8e0883cb91b81
@@ -148,7 +152,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: 0d4def427582e3ee4c11addaa714d55adbb6e24b53b842981c50ab5338d18c61
+    sourceSHA256: 47eb75cd5e06c245e3141a6f91592a4604be6e89ead31132e75413b86615878a
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

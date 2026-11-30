@@ -108,11 +108,17 @@ def publish_harness(root, bom, name, expected_digest):
     return bundle
 
 
+def model_selection(model,generation):
+    """Validate one public selection for publishers and measured initialization."""
+    if (not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}",model)
+            or type(generation) is not int or not 1<=generation<=9007199254740991):
+        raise ValueError("invalid model selection")
+    return {"generation":generation,"model":model}
+
+
 def publish_model(root, target, model, generation):
     """Fence concurrent or replayed GitOps Jobs on the per-sandbox gate volume."""
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}", model) or type(generation) is not int or generation < 1:
-        raise ValueError("invalid model selection")
-    selected = {"generation":generation, "model":model}
+    selected = model_selection(model,generation)
     path = target / "model.json"
     with (root / ".model-lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

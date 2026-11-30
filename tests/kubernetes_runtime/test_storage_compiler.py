@@ -23,7 +23,7 @@ def compilable(ready):
         if key.endswith('sandbox.yaml'):
             doc=yaml.safe_load(value);doc['spec']['sandboxes'][0].update(name='notebook',image=cfg['pods']['workload']['spec']['containers'][0]['image'])
             files[key]=yaml.safe_dump(doc)
-    names={'work':'work-claim','gate':'saw-gate-notebook','audit':'saw-audit-notebook'}
+    names={'work':'workspace-notebook','gate':'saw-gate-notebook','audit':'saw-audit-notebook'}
     old={v['claimName']:names[v['role']] for v in cfg['storage']['volumes']}
     for volume in cfg['storage']['volumes']:volume['claimName']=names[volume['role']]
     cfg['storage']['workspaceBinding']['claims']=[names[role] for role in ('work','gate','audit')]
@@ -155,6 +155,20 @@ def test_parent_stack_uses_the_same_storage_authority(compilable,tmp_path):
         'configMapUID':cfg['authority']['configMap']['uid'],'namespaceUID':cfg['namespace']['uid'],
         'registration':cfg['identity']['registration'],'slot':'default--notebook','boundarySHA256':a.digest(cfg)}
     assert policy['confidentialLaunchApprovalUsers']==cfg['authority']['approvalUsers']
+    enrolled_site=copy.deepcopy(site)
+    enrolled_site['enrollment'].update(registration=values['registration'],image='registry.example.test/controller@sha256:'+'b'*64,revision='c'*40)
+    enrolled_bindings=enrolled_site['enrollment']['intent']['bindings']
+    enrolled_site['enrollment']['intent']['profileRef']={'name':'saw-bom-profiles'}
+    enrolled_bindings.update(copy.deepcopy(config))
+    enrolled_bindings['confidentialAttestation']['placements']=copy.deepcopy(plan['attestation']['placements'])
+    enrolled_site['targets']={'default/notebook':{'workspace':'default','sandbox':'notebook',
+        'base':'notebook','relayID':'0123456789abcdef','ui':False}}
+    runtime=module.render('saw-portal-container','alice','saw-alice',dict(values,site=enrolled_site,ownerSubject=config['ownerSubject']),
+        show_only='templates/enrolled-runtime.yaml')
+    assert not any(obj['kind']=='Job' for obj in runtime)
+    assert not any(obj['kind']=='ServiceAccount' and obj['metadata']['name']=='saw-gate-preparation' for obj in runtime)
+    controller=next(obj for obj in runtime if obj['kind']=='Application')
+    assert controller['spec']['source']['helm']['valuesObject']['configuration']['credentialSecrets']==[]
     assert 'experimental_storage_json' not in policy['confidentialWorkloads']['default--notebook']
     user=module.user();user['values']['deployment']['mode']='kata'
     projected={'global':module.GLOBAL,'users':[user],'containerSites':{'alice':site},
@@ -167,3 +181,25 @@ def test_parent_stack_uses_the_same_storage_authority(compilable,tmp_path):
     cfg['authority']['namespace']['name']='foreign'
     with pytest.raises(AssertionError,match='ConfidentialStorageAuthorityRejected'):
         module.render('saw-portal-container','alice','saw-alice',values,show_only='templates/stack.yaml')
+
+
+@pytest.mark.parametrize('change',['gate','missing-model','unused-model'])
+def test_initializer_publication_must_match_compiled_profile(compilable,change):
+    from saw_kubernetes import ContractError,guest_initialize
+    files,config=compilable
+    cfg=config['confidentialAttestation']['storageContracts']['default/notebook']
+    if change=='gate':
+        cfg['bundle']['gateDigest']='sha256:'+'f'*64
+    elif change=='missing-model':
+        config['bindings']['default/notebook']['toolGate']['modelSelector']=True
+    else:
+        identity=cfg['identity']
+        cfg['bundle']=guest_initialize.configuration(*(identity[k] for k in ('owner','subject','workspace','sandbox')),
+            publication={'model':{'model':'other-model','generation':1}})
+    for pod in cfg['pods'].values():
+        for container in pod['spec']['containers']+pod['spec'].get('initContainers',[]):
+            if container['name'] in ('initializer','saw-volume-readiness'):
+                container['env']=[{'name':guest_initialize.ENVIRONMENT,'value':a.canonical(cfg['bundle'])}]
+    with pytest.raises(ContractError,match='^ConfidentialInitializerPublicationMismatch$') as error:
+        compile_profile_files(files,config)
+    assert error.value.safe_reason=='ConfidentialInitializerPublicationMismatch'

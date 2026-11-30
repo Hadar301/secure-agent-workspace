@@ -14,7 +14,7 @@ import sys
 import uuid
 import time
 
-from . import prepare_gate
+from . import prepare_gate,harness
 from .core import shared
 
 ENVIRONMENT = "SAW_CONFIDENTIAL_INITIALIZER_JSON"
@@ -27,7 +27,7 @@ class InitializationError(ValueError):
 
 def public_input(raw):
     try:
-        if not isinstance(raw, str) or len(raw.encode()) > 8192:
+        if not isinstance(raw, str) or len(raw.encode()) > 131072:
             raise ValueError()
         def unique(pairs):
             result = {}
@@ -38,8 +38,9 @@ def public_input(raw):
             return result
         value = json.loads(raw, object_pairs_hook=unique)
         if (not isinstance(value, dict)
-                or set(value) != {"schemaVersion", "owner", "subject", "workspace", "sandbox", "gateDigest"}
-                or type(value["schemaVersion"]) is not int or value["schemaVersion"] != 1
+                or set(value) not in ({"schemaVersion", "owner", "subject", "workspace", "sandbox", "gateDigest"},
+                                     {"schemaVersion", "owner", "subject", "workspace", "sandbox", "gateDigest", "publication"})
+                or type(value["schemaVersion"]) is not int or value["schemaVersion"] != (2 if "publication" in value else 1)
                 or str(uuid.UUID(value["subject"])) != value["subject"]
                 or not isinstance(value["gateDigest"], str)
                 or not re.fullmatch(r"sha256:[a-f0-9]{64}", value["gateDigest"])):
@@ -47,20 +48,30 @@ def public_input(raw):
         for key in ("owner", "workspace", "sandbox"):
             if not isinstance(value[key], str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", value[key]):
                 raise ValueError()
+        if 'publication' in value:
+            publication=value['publication']
+            if not isinstance(publication,dict) or not publication or set(publication)-{'harness','model'}:raise ValueError()
+            if 'model' in publication:
+                model=publication['model']
+                if not isinstance(model,dict) or set(model)!={'model','generation'}:raise ValueError()
+                prepare_gate.model_selection(model['model'],model['generation'])
+            publication_harness(value)
         return value
-    except (ValueError, TypeError, KeyError, AttributeError):
+    except (ValueError, TypeError, KeyError, AttributeError,shared.InstallerError):
         raise InitializationError("ConfidentialInitializerInputRejected") from None
 
 
-def configuration(owner, subject, workspace, sandbox):
+def configuration(owner, subject, workspace, sandbox, *, publication=None):
     """Build the public measured input from the canonical whole-volume bundle."""
     value = {"schemaVersion": 1, "owner": owner, "subject": subject,
              "workspace": workspace, "sandbox": sandbox, "gateDigest": "sha256:" + "0" * 64}
+    if publication is not None:
+        value.update(schemaVersion=2,publication=publication)
     public_input(json.dumps(value))
     identity = shared.tool_gate_identity(owner, subject, workspace, sandbox)
     try:
         _, _, value["gateDigest"], _ = shared.tool_gate_bundle(
-            Path(shared.__file__).parent, identity, whole_volume=True)
+            Path(shared.__file__).parent, identity, harness_rules=harness.tool_rules(publication_harness(value)),whole_volume=True)
     except (OSError, ValueError, shared.InstallerError):
         raise InitializationError("ConfidentialInitializerBundleUnavailable") from None
     return value
@@ -135,12 +146,41 @@ def _audit(root, *, create=True):
         os.close(directory)
 
 
+def publication_harness(value):
+    """Read one measured inline bundle through the canonical BOM validator."""
+    selected=value.get('publication',{}).get('harness')
+    if selected is None:return None
+    if (not isinstance(selected,dict) or set(selected)!={'name','digest','bom'}
+            or not isinstance(selected['name'],str) or not isinstance(selected['digest'],str)
+            or not re.fullmatch(r'sha256:[a-f0-9]{64}',selected['digest'])
+            or not isinstance(selected['bom'],dict) or not selected['bom'] or len(selected['bom'])>256):raise ValueError()
+    for key,raw in selected['bom'].items():
+        if (not isinstance(key,str) or not isinstance(raw,str)
+                or key!='harness-index.yaml' and not key.startswith('harness__'+selected['name']+'__')):raise ValueError()
+    profiles,raw,index=shared.split_bom_files(selected['bom'])
+    bundles=harness.read_bundles(raw,index)
+    if profiles or set(bundles)!={selected['name']} or bundles[selected['name']].digest!=selected['digest']:raise ValueError()
+    return bundles[selected['name']]
+
+
+def _verify_publication(value,roots,files):
+    publication=value.get('publication',{})
+    prepare_gate.verify(roots['gate']/'bundle',files,model_selector='model' in publication)
+    if 'model' in publication:
+        path=roots['gate']/'bundle/model.json'
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>4096:raise ValueError()
+        if json.loads(path.read_text())!=publication['model']:raise ValueError()
+    bundle=publication_harness(value)
+    if bundle is not None:
+        prepare_gate.verify(roots['gate']/('harness-'+bundle.digest.removeprefix('sha256:')),harness.bundle_tree(bundle))
+
+
 def _bundle(raw):
     value = public_input(raw)
     identity = shared.tool_gate_identity(value["owner"], value["subject"], value["workspace"], value["sandbox"])
     assets = Path(shared.__file__).parent
     try:
-        files, _, digest, _ = shared.tool_gate_bundle(assets, identity, whole_volume=True)
+        files, _, digest, _ = shared.tool_gate_bundle(assets, identity, harness_rules=harness.tool_rules(publication_harness(value)),whole_volume=True)
     except (OSError, ValueError, shared.InstallerError):
         raise InitializationError("ConfidentialInitializerBundleUnavailable") from None
     if digest != value["gateDigest"]:
@@ -174,8 +214,14 @@ def initialize(raw, *, roots=ROOTS, wait=False):
         # A retry can observe the completed gate after an earlier audit failure.
         # Preserve standard local audit data and publish the identical tree.
         _audit(roots["audit"])
-        prepare_gate.publish_tree(roots["gate"], roots["gate"] / "bundle", files, replace=True)
-        prepare_gate.verify(roots["gate"] / "bundle", files)
+        publication=value.get('publication',{})
+        bundle=publication_harness(value)
+        if bundle is not None:
+            prepare_gate.publish_tree(roots['gate'],roots['gate']/('harness-'+bundle.digest.removeprefix('sha256:')),harness.bundle_tree(bundle))
+        prepare_gate.publish_tree(roots["gate"], roots["gate"] / "bundle", files,model_selector='model' in publication,replace=True)
+        if 'model' in publication:
+            model=publication['model'];prepare_gate.publish_model(roots['gate'],roots['gate']/'bundle',model['model'],model['generation'])
+        _verify_publication(value,roots,files)
         verify_mounts(roots)
     except InitializationError:
         raise
@@ -186,14 +232,14 @@ def initialize(raw, *, roots=ROOTS, wait=False):
 
 def verify_ready(raw, *, roots=ROOTS, wait=False):
     """Read-only gate and audit verification before the workload bootstrap."""
-    _, files, digest = _bundle(raw)
+    value, files, digest = _bundle(raw)
     if wait:
         wait_mounts(roots, read_only_gate=True)
     else:
         verify_mounts(roots, read_only_gate=True)
     try:
         _audit(roots["audit"], create=False)
-        prepare_gate.verify(roots["gate"] / "bundle", files)
+        _verify_publication(value,roots,files)
         verify_mounts(roots, read_only_gate=True)
     except InitializationError:
         raise

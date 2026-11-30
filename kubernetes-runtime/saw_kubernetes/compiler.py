@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 from .core import shared
 from . import harness
-from . import attestation,storage_contract
+from . import attestation,storage_contract,guest_initialize
 from . import provider as governed
 
 SOURCE_REVISION = "305c8b3d7bbdb97a6f2f7264c3ad43b0087c307f"
@@ -39,6 +39,7 @@ SAFE_FAILURE_REASONS = frozenset({
     "ConfidentialStoragePlanRejected", "ConfidentialStoragePlacementMismatch",
     "ConfidentialStorageDriverPlacementRejected", "ConfidentialInitializationRequired",
     "ConfidentialInitializationReceiptRejected", "ConfidentialInstanceRevocationRequired",
+    "ConfidentialInitializerPublicationMismatch",
 })
 
 
@@ -392,6 +393,7 @@ def compile_profile_files(files, config, gateway_profiles=None):
             if sandbox.gpu_enabled:
                 raise ContractError("container workspaces do not support GPU device requests")
             command = ["sh", "-c", "sleep infinity"]
+            gate_digest = None
             if sandbox.env or sandbox.model or sandbox.agent != "openclaw":
                 raise ContractError("harness/UI/inference/env capability is not yet ported to Kubernetes")
             if sandbox.ui and (sandbox.type not in ("openclaw","nemoclaw") or sandbox.ui != {"route": True}
@@ -457,7 +459,7 @@ def compile_profile_files(files, config, gateway_profiles=None):
                     raise ContractError(str(exc)) from exc
                 script = Path(__file__).with_name("tool_gate_preflight.js").read_text()
                 if bindings[key]["toolGate"].get("modelSelector") is True:
-                    if not receipt_key:
+                    if not (receipt_key or local_audit):
                         raise ContractError("mutable model requires a trusted gate")
                     # The shared model resolver validates the original choice.
                     # The command is stable across an owner's later selections.
@@ -500,6 +502,19 @@ exec openclaw gateway""")
                 expected_harness = harness.binding_for(sandbox, bundles)
                 if expected_harness != gate.get("harness"):
                     raise ContractError("sandbox harness differs from its enrolled binding")
+                if confidential is not None and "storageContracts" in confidential:
+                    try:
+                        initialization = confidential["storageContracts"][key]["bundle"]
+                        published = guest_initialize.publication_harness(initialization)
+                        if (initialization["gateDigest"] != gate_digest
+                                or (None if published is None else {"name": published.name, "digest": published.digest}) != expected_harness
+                                or (published is not None and harness.bundle_tree(published) != harness.bundle_tree(bundles[expected_harness["name"]]))
+                                or (initialization.get("publication", {}).get("model", {}).get("model")
+                                    != (info["model"] if gate.get("modelSelector") is True else None))):
+                            raise ValueError()
+                    except (ValueError, KeyError, TypeError, shared.InstallerError):
+                        raise ContractError("ConfidentialInitializerPublicationMismatch",
+                                            safe_reason="ConfidentialInitializerPublicationMismatch") from None
                 if expected_harness:
                     if not (gate.get("receiptKey") or gate.get("localAudit")) or sandbox.type not in ("openclaw", "nemoclaw"):
                         raise ContractError("harness requires an enrolled agent and its tool gate")

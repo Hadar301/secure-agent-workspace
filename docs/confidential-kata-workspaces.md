@@ -2049,3 +2049,17 @@ canonical script. All four cases pass in a Linux source-validation build, and
 15 applicable image-chart checks pass locally. The run also skipped 28 cases
 and one unavailable test module. These results do not qualify the skipped cases
 or the live confidential workspace.
+
+
+### Measured notebook initialization
+
+The experimental schema-3 initializer accepts a public publication document.
+It verifies the inline harness digest and publishes the canonical tool gate,
+content-addressed harness, and model selection inside the confidential guest.
+The compiler rejects a publication that differs from the enrolled profile.
+The ordinary gate preparation Job is omitted for this storage path. The
+confidential controller receives no provider Secret read grants.
+
+Browser proof delivery remains under source development. Public initialization
+never accepts that proof or provider credentials. These source checks do not
+qualify a confidential notebook or the NVIDIA inference path.

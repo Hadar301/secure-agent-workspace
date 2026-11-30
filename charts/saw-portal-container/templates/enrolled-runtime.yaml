@@ -7,6 +7,8 @@
 {{- $ctl := printf "saw-ctl-%s" $reg }}
 {{- $history := printf "saw-history-%s" $reg }}
 {{- $b := $e.intent.bindings }}
+{{- $confidential := $b.confidentialAttestation | default dict }}
+{{- $storage := $confidential.storageContracts | default dict }}
 {{- if or (ne $b.ownerID .Values.installationID) (ne $b.ownerSubject .Values.ownerSubject) (ne $b.namespace $ns) (ne $b.mode (ternary "kata" "container" (not (empty $site.kataRuntimeClass)))) (ne $e.intent.profileRef.name "saw-bom-profiles") }}{{ fail "enrollment belongs to a different registration" }}{{ end }}
 {{- if not (regexMatch "^.+@sha256:[0-9a-f]{64}$" $e.image) }}{{ fail "pinned controller image required" }}{{ end }}
 {{- $targets := include "portal.targets" . | fromJson }}
@@ -29,6 +31,7 @@ spec:
   {{- end }}
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 1Gi}}
+{{- if not $storage }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -47,11 +50,15 @@ metadata: {name: {{ printf "portal-gate-%s" $reg }}, namespace: {{ . }}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ printf "portal-gate-%s" $reg }}}
 subjects: [{kind: ServiceAccount, name: saw-gate-preparation, namespace: {{ $ns }}}]
 {{- end }}
+{{- end }}
 {{- range $key,$target := $targets }}
 {{- $slot := index $b.bindings $key }}
 {{- $gate := $slot.toolGate }}
 {{- if or (ne $slot.workspace.claimName (printf "workspace-%s" $target.base)) (ne $gate.trusted.claimName (printf "saw-gate-%s" $target.base)) (ne $gate.audit.claimName (printf "saw-audit-%s" $target.base)) (ne $gate.ownerLogin $u) (not (or $gate.receiptKey $gate.localAudit)) }}{{ fail "invalid storage binding" }}{{- end }}
 {{- if and $target.ui (or (ne $slot.browser.ownerLogin $u) (ne $slot.browser.origin (printf "https://%s-%s-%s-ui.apps.%s" $u $target.workspace $target.sandbox $.Values.global.clusterDomain))) }}{{ fail "invalid owner UI binding" }}{{- end }}
+{{- if $storage }}
+{{- if not (hasKey $storage $key) }}{{ fail "ConfidentialInitializerPublicationMismatch" }}{{ end }}
+{{- else }}
 {{- $job := ternary "saw-gate-preparation" (printf "gate-%s" $target.relayID) (eq (len $targets) 1) }}
 {{- if $gate.harness }}
 {{- $job = printf "%s-h%s" $job (trimPrefix "sha256:" $gate.harness.digest | trunc 12) }}
@@ -89,8 +96,11 @@ spec:
         volumeMounts: [{name: gate, mountPath: /volume}{{ if $target.ui }}, {name: proof, mountPath: /proof, readOnly: true}{{ end }}{{ if $gate.harness }}, {name: bom, mountPath: /bom, readOnly: true}{{ end }}]
       volumes: [{name: gate, persistentVolumeClaim: {claimName: {{ $gate.trusted.claimName }}}}{{ if $target.ui }}, {name: proof, secret: {secretName: ui-{{ $target.relayID }}-browser-proof, items: [{key: relay-proof, path: relay-proof}]}}{{ end }}{{ if $gate.harness }}, {name: bom, configMap: {name: saw-bom-profiles}}{{ end }}]
 {{- end }}
+{{- end }}
 {{- $credentialSecrets := list }}
+{{- if not $confidential }}
 {{- range ($site.credentialBindings | default list) }}{{- $credentialSecrets = append $credentialSecrets .secret }}{{- end }}
+{{- end }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
