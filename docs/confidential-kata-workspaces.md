@@ -2335,3 +2335,31 @@ runtime, refresh the exact public boundary and native guards through review,
 and regenerate measured init-data and vendor references. Keep the existing Pod
 gated. A prior frozen activation approval does not cover the changed source or
 measurement. Require a new reviewed activation before any VM launch.
+
+
+### Counter-fix deployment verified (2026-12-01)
+
+The approved host runtime and shared script rollout completed. The live source
+hashes match the tested source. The generator health endpoint returned HTTP 200.
+The generator, workspace Task, cleanup CronJob and RHDH CA initializer use the
+reviewed image. Argo reported Synced and Healthy.
+
+Only the two reviewed native policy specifications changed. All six policy
+and binding UIDs stayed fixed. Native type checking completed without warnings.
+The public authority still has only five header keys. The complete notebook
+Pod passed server dry-run under the actual Agent Sandbox controller identity.
+The initializer kept its exact UID and specification, its closed launch gate
+and its unstaged init-data.
+
+The replacement policy and init-data were generated locally. The pinned vendor
+verification passed for the unchanged Red Hat guest image and this exact
+init-data. The fresh local SNP set contains PCR03, PCR08, PCR09, PCR11 and PCR12.
+The four platform measurement sets match the prior verified set; the generated
+PCR08 changes with the new init-data. These new records are local candidates.
+This phase changed no Trustee release policy or live RVPS record.
+
+The loaded Trustee policy still denies release. The registration's resource contains
+only its approved public image policy. Qualification remains empty.
+No guest or provider request started. A new initializer-only activation review
+must approve the new measurements, temporary public-resource binding and one
+bounded VM test before hardware or workspace acceptance can proceed.
