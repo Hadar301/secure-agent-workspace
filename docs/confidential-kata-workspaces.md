@@ -2192,6 +2192,24 @@ and UID stayed unchanged, and its local measured artifacts were regenerated
 for the shared boundary. No notebook Pod or VM was created. Trustee activation,
 guest initialization and the full RHDH request remain unqualified.
 
+The registration's public image-policy resource was then prepared through
+`KbsConfig`, following the [Red Hat resource registration procedure](https://access.redhat.com/kb/7149016).
+Only the public signature policy and verification key were stored in the
+Trustee namespace. The existing resource reference was preserved. Trustee
+completed its rollout, and the converted resource file matched the approved
+content hash. The observed converter uses escaped flat filenames for repository
+resources; the logical CDH resource URI still uses normal slash separators.
+
+Post-rollout checks verified every public reference, the native guards and a
+new exact notebook server dry-run. The canonical Trustee configuration and
+deployment hashes stayed unchanged because the existing checks validate
+registration resource membership separately. The measured policy, init-data
+and unexpired vendor reference candidate were revalidated against the same
+launch inputs. No boundary or measurement change was required. The resource
+release policy still had no approved bindings. No RVPS value or qualification
+record was published, no launch gate was released, and no guest or provider
+request started. Resource presence alone does not qualify secret release.
+
 
 ### Prepare the exact process before launch-policy generation
 
