@@ -97,7 +97,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/policy_assets/vendor-settings.json
     sha256: c542084030cab02298e56dff6f2e070827b519361cdfff1cdc0e5e0e52bdd887
   - path: kubernetes-runtime/saw_kubernetes/storage_lifecycle.py
-    sha256: 2fa84359b82e42087eef42d0bb5f613286947fa6bcf626477882b7e0f9141a15
+    sha256: b1128278fb46b292828ae32ee641d4c117a5f2c8413e539498131d1b4f5e434b
   - path: kubernetes-runtime/saw_kubernetes/compiler.py
     sha256: dcb2f7cf6428e13d6d9d188d7f59c450c13f0cbfaa09b2f6d75d3d4e31827ff2
   - path: kubernetes-runtime/saw_kubernetes/boundary.py
@@ -162,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: e03662dfb9976c289fb70030dd9e052e0dfc7baf94e641167b7e4a540b16b065
+    sourceSHA256: de0d3ddd6c58781f65a66d4b5b2fb7e25038733ca624ce7483710fed9b598d36
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

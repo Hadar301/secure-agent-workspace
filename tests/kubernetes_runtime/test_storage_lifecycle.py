@@ -193,3 +193,116 @@ def test_revocation_review_rejects_a_changed_or_unverified_snapshot(initialized,
     else:proof['entrySHA256']='b'*64
     with pytest.raises(m.LifecycleError,match='^ConfidentialInstanceRevocationReviewRejected$'):
         m.verify_revocation(config,proof['podUID'],proof['entrySHA256'],proof,a.digest(proof),objects.__getitem__,now=NOW)
+
+
+RUNTIME_NETWORK_STATUS = {
+    'k8s.ovn.org/pod-networks':'{"default":{"ips":["192.0.2.5/24"]}}',
+    'k8s.v1.cni.cncf.io/network-status':'[{"name":"default","ips":["192.0.2.5"]}]',
+}
+
+
+def _review_completion(initialized, *, foreign_finalizers=(), annotations=None, tracking_index=None):
+    """Review before execution, then return the completed controller view."""
+    pod,config,objects,authority,_=initialized
+    reserved=copy.deepcopy(pod)
+    reserved.pop('status')
+    reserved['spec'].pop('nodeName')
+    reserved['spec']['schedulingGates']=copy.deepcopy(config['pods']['initializer']['spec']['schedulingGates'])
+    reserved['metadata']['finalizers']=list(foreign_finalizers)
+    reserved['metadata']['finalizers'].insert(len(foreign_finalizers) if tracking_index is None else tracking_index,
+        'batch.kubernetes.io/job-tracking')
+    reserved['metadata']['annotations'].update(annotations or {})
+    request=launch_approval.capture(reserved,objects['/api/v1/namespaces/saw-alice'],
+        objects['/apis/node.k8s.io/v1/runtimeclasses/kata-remote'],a.digest(config),
+        storage=config,read=objects.__getitem__,authority=config['authority'])
+    authority['data']=launch_authority.publish_patch(authority,config['authority'],a.digest(config),request,
+        reserved['metadata']['annotations'][a.ANNOTATION],'initializer','a'*64)[-1]['value']
+    pod['metadata']=copy.deepcopy(reserved['metadata'])
+    pod['metadata']['finalizers']=list(foreign_finalizers)
+    return pod,config,objects,reserved,request
+
+
+@pytest.mark.parametrize('finalizer_form',['empty','omitted','foreign'])
+@pytest.mark.parametrize('network_status',[(),('k8s.ovn.org/pod-networks',),
+    ('k8s.v1.cni.cncf.io/network-status',),tuple(RUNTIME_NETWORK_STATUS)])
+def test_completion_recovers_exact_review_after_controller_bookkeeping(initialized,finalizer_form,network_status):
+    foreign=['example.test/keep-one','example.test/keep-two'] if finalizer_form=='foreign' else []
+    pod,config,objects,approved,request=_review_completion(initialized,foreign_finalizers=foreign)
+    if finalizer_form=='omitted':pod['metadata'].pop('finalizers')
+    pod['metadata']['annotations'].update({key:RUNTIME_NETWORK_STATUS[key] for key in network_status})
+    before=copy.deepcopy((pod,config,objects))
+    result=m.capture(pod,config,objects.__getitem__)
+    assert result['initializerPodUID']==approved['metadata']['uid']
+    assert result['jobUID']==approved['metadata']['ownerReferences'][0]['uid']
+    assert result['requestSHA256']==a.digest(request)
+    assert result['initdataSHA256']==launch_approval.initdata_sha256(approved['metadata']['annotations'][a.ANNOTATION])
+    assert (pod,config,objects)==before
+    # The same metadata still changes the launch digest. No launch check was relaxed.
+    staged=copy.deepcopy(pod);staged['spec']=copy.deepcopy(approved['spec'])
+    assert launch_approval.pod_digest(staged)!=launch_approval.pod_digest(approved)
+
+
+@pytest.mark.parametrize('change',['image','command','environment','initdata','label','annotation',
+    'network-selection','owner','namespace','pod-uid','node','missing-node','gate','deleting',
+    'foreign-finalizer-added','foreign-finalizer-removed','foreign-finalizer-reordered'])
+def test_completion_never_recovers_changed_authority_or_execution_inputs(initialized,change):
+    pod,config,objects,_,_=_review_completion(initialized,
+        foreign_finalizers=['example.test/keep-one','example.test/keep-two'])
+    pod['metadata']['annotations'].update(RUNTIME_NETWORK_STATUS)
+    if change=='image':pod['spec']['containers'][0]['image']='registry.example.test/foreign:denied'
+    elif change=='command':pod['spec']['containers'][0]['command']=['PRIVATE_INPUT']
+    elif change=='environment':pod['spec']['containers'][0]['env']=[{'name':'PRIVATE_INPUT','value':'PRIVATE_INPUT'}]
+    elif change=='initdata':pod['metadata']['annotations'][a.ANNOTATION]='PRIVATE_INPUT'
+    elif change=='label':pod['metadata']['labels']['example.test/other']='PRIVATE_INPUT'
+    elif change=='annotation':pod['metadata']['annotations']['example.test/other']='PRIVATE_INPUT'
+    elif change=='network-selection':pod['metadata']['annotations']['k8s.v1.cni.cncf.io/networks']='PRIVATE_INPUT'
+    elif change=='owner':pod['metadata']['ownerReferences'][0]['uid']=uid(9991)
+    elif change=='namespace':pod['metadata']['namespace']='foreign'
+    elif change=='pod-uid':pod['metadata']['uid']=uid(9992)
+    elif change=='node':pod['spec']['nodeName']='foreign'
+    elif change=='missing-node':pod['spec'].pop('nodeName')
+    elif change=='gate':pod['spec']['schedulingGates']=copy.deepcopy(config['pods']['initializer']['spec']['schedulingGates'])
+    elif change=='deleting':pod['metadata']['deletionTimestamp']='2030-01-01T00:00:00Z'
+    elif change=='foreign-finalizer-added':pod['metadata']['finalizers'].append('example.test/added')
+    elif change=='foreign-finalizer-removed':pod['metadata']['finalizers'].pop()
+    else:pod['metadata']['finalizers'].reverse()
+    before=copy.deepcopy((pod,objects))
+    with pytest.raises(m.LifecycleError,match='^ConfidentialInitializerCompletionRejected$') as error:
+        m.capture(pod,config,objects.__getitem__)
+    assert 'PRIVATE_INPUT' not in str(error.value)
+    assert (pod,objects)==before
+
+
+@pytest.mark.parametrize('key',tuple(RUNTIME_NETWORK_STATUS))
+@pytest.mark.parametrize('changed',[False,True])
+def test_completion_keeps_a_network_status_value_that_was_already_approved(initialized,key,changed):
+    pod,config,objects,_,_=_review_completion(initialized,annotations={key:'approved-original-status'})
+    pod['metadata']['annotations'].update({k:v for k,v in RUNTIME_NETWORK_STATUS.items() if k!=key})
+    if changed:
+        pod['metadata']['annotations'][key]='PRIVATE_INPUT'
+        with pytest.raises(m.LifecycleError,match='^ConfidentialInitializerCompletionRejected$'):
+            m.capture(pod,config,objects.__getitem__)
+    else:
+        assert m.capture(pod,config,objects.__getitem__)['initializerPodUID']==pod['metadata']['uid']
+
+
+def test_completion_search_is_bounded_for_large_metadata(initialized,monkeypatch):
+    pod,config,objects,_,_=_review_completion(initialized,
+        foreign_finalizers=['example.test/keep-'+str(i) for i in range(64)])
+    pod['metadata']['annotations'].update(RUNTIME_NETWORK_STATUS)
+    calls=[];original=launch_approval.pod_digest
+    def count(value):
+        calls.append(1)
+        return original(value)
+    monkeypatch.setattr(launch_approval,'pod_digest',count)
+    with pytest.raises(m.LifecycleError,match='^ConfidentialInitializerCompletionRejected$'):
+        m.capture(pod,config,objects.__getitem__)
+    assert len(calls)<=m.MAX_COMPLETION_CANDIDATES+1
+
+
+@pytest.mark.parametrize('index',[0,1,2])
+def test_completion_restores_tracking_without_reordering_foreign_finalizers(initialized,index):
+    pod,config,objects,_,_=_review_completion(initialized,
+        foreign_finalizers=['example.test/keep-one','example.test/keep-two'],tracking_index=index)
+    pod['metadata']['annotations'].update(RUNTIME_NETWORK_STATUS)
+    assert m.capture(pod,config,objects.__getitem__)['initializerPodUID']==pod['metadata']['uid']

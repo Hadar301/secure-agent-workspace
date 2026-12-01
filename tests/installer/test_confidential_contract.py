@@ -2126,3 +2126,32 @@ def test_browser_resource_bridge_has_separate_registration_source(approved):
 def test_browser_resource_rejects_foreign_or_nonregistration_vault_prefix(prefix):
     with pytest.raises(a.AttestationError,match='^BrowserProofReferenceRejected$'):
         a.browser_proof_reference(prefix,'alice','0123456789abcdef')
+
+
+@pytest.mark.parametrize('chart',['saw-portal-container','saw-users','openshell-rhdh'])
+@pytest.mark.parametrize('publication_form',['empty','omitted'])
+def test_empty_qualification_cannot_pass_deployment_or_packaged_preflight(deployable_launch_site,monkeypatch,chart,publication_form):
+    site,objects=deployable_launch_site
+    reference=site['attestation']['references']['qualification']
+    if publication_form=='omitted':objects[reference['path']].pop('data',None)
+    else:objects[reference['path']]['data']={}
+    reference['sha256']=a.digest({})
+    calls=[]
+    def read(path):
+        assert '/secrets/' not in path
+        calls.append(path)
+        return objects[path]
+    before=copy.deepcopy(objects)
+    result=a.verify_inert_platform(site,read,'kata')
+    assert result['qualified'] is False and result['launchApprovalGranted'] is False
+    for check in (a.verify_platform,a.verify_deployment):
+        with pytest.raises(a.AttestationError,match='^AttestationQualificationMissing$'):
+            check(site,read,'kata')
+    spec=importlib.util.spec_from_file_location('unqualified_maintenance_'+chart,
+        ROOT/'charts'/chart/'files/preflight.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    monkeypatch.setattr(module,'_attestation_module',lambda:a)
+    with pytest.raises(module.PreflightError,match='^AttestationQualificationMissing$'):
+        module.verify_attestation(site,'kata',read,lambda *args:pytest.fail('unqualified site reached endpoint'))
+    assert objects==before
+    assert set(calls)=={ref['path'] for ref in site['attestation']['references'].values()}

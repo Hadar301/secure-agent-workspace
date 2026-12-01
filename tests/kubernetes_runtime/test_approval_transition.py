@@ -49,8 +49,8 @@ def install_policies(config,objects):
         objects['/apis/admissionregistration.k8s.io/v1/'+('validatingadmissionpolicies' if policy else 'validatingadmissionpolicybindings')+'/'+name]=obj
 
 
-@pytest.fixture
-def transitioning(bound):
+@pytest.fixture(params=['qualified','empty','omitted'])
+def transitioning(bound,request):
     _,config,objects,_,_=bound
     platform_snapshot(config,objects)
     _,previous,objects,obj,cleanup=initialized.__wrapped__(bound)
@@ -63,6 +63,13 @@ def transitioning(bound):
         'checkedAt':'2030-01-01T00:00:00Z','expiresAt':'2030-01-01T00:05:00Z',
         'checks':{k:True for k in ('immutableInputsReviewed','allWorkspaceVMsRemoved','cloudInventoryComplete','trusteeLoadedHashesMatch')},
         'cloud':{'removedVMs':[cleanup['cloud']['vm']],**{k:cleanup['cloud'][k] for k in ('virtualMachines','disks')}}}
+    if request.param!='qualified':
+        reference=next_config['attestation']['references']['qualification']
+        if request.param=='omitted':objects[reference['path']].pop('data',None)
+        else:objects[reference['path']]['data']={}
+        reference['sha256']=a.digest({})
+        proof['nextBoundarySHA256']=a.digest(next_config)
+        install_policies(next_config,objects)
     return previous,next_config,objects,obj,proof
 
 
@@ -288,3 +295,76 @@ def test_second_refresh_keeps_the_original_initialization_provenance(transitioni
     assert result=={**original,'boundarySHA256':a.digest(second)}
     assert result['originBoundarySHA256']==a.digest(previous)
     assert m.verify(second,objects.__getitem__)==a.digest(result)
+
+
+@pytest.mark.parametrize('qualification',[{}, {'partial':'PRIVATE_INPUT'}, [], None, '', False])
+def test_inert_transition_accepts_only_an_exact_empty_or_valid_publication(transitioning,qualification):
+    previous,next_config,objects,authority,proof=transitioning
+    reference=next_config['attestation']['references']['qualification']
+    objects[reference['path']]['data']=copy.deepcopy(qualification)
+    reference['sha256']=a.digest(qualification)
+    proof['nextBoundarySHA256']=a.digest(next_config)
+    install_policies(next_config,objects)
+    before=copy.deepcopy(transitioning)
+    if type(qualification) is dict and not qualification:
+        result=transition(transitioning)
+        candidate={**authority,'data':result[-1]['value']}
+        assert not launch_authority._entries(candidate,next_config['authority'],a.digest(next_config))
+        assert a.verify_inert_platform({'attestation':next_config['attestation']},objects.__getitem__)=={
+            'platformSHA256':a.digest(next_config['attestation']),'qualified':False,'launchApprovalGranted':False}
+        with pytest.raises(a.AttestationError,match='^AttestationQualificationMissing$'):
+            a.verify_platform({'attestation':next_config['attestation']},objects.__getitem__)
+    else:
+        with pytest.raises(m.LifecycleError,match='^ConfidentialApprovalTransitionRejected$') as error:
+            transition(transitioning)
+        assert 'PRIVATE_INPUT' not in str(error.value)
+    assert transitioning==before
+
+
+def test_inert_helper_still_checks_a_published_qualification(transitioning):
+    _,cfg,objects,_,_=transitioning
+    ref=cfg['attestation']['references']['qualification']
+    if not objects[ref['path']].get('data',{}):
+        platform_snapshot(cfg,objects)
+    result=a.verify_inert_platform({'attestation':cfg['attestation']},objects.__getitem__)
+    assert result['qualified'] is True and result['launchApprovalGranted'] is False
+    objects[ref['path']]['data']['negativeTests']='pending'
+    ref['sha256']=a.digest(objects[ref['path']]['data'])
+    with pytest.raises(a.AttestationError,match='^AttestationQualificationMissing$'):
+        a.verify_inert_platform({'attestation':cfg['attestation']},objects.__getitem__)
+
+
+def test_inert_helper_rejects_an_unconfigured_platform():
+    with pytest.raises(a.AttestationError,match='^AttestationQualificationMissing$'):
+        a.verify_inert_platform({},lambda path:pytest.fail('unexpected API read'))
+
+
+@pytest.mark.parametrize('binary_data',[{'unsupported':'PRIVATE_INPUT'},None,[]])
+def test_inert_transition_rejects_unapproved_binary_qualification(transitioning,binary_data):
+    _,config,objects,_,_=transitioning
+    reference=config['attestation']['references']['qualification']
+    objects[reference['path']]['binaryData']=binary_data
+    before=copy.deepcopy(transitioning)
+    with pytest.raises(m.LifecycleError,match='^ConfidentialApprovalTransitionRejected$') as error:
+        transition(transitioning)
+    assert 'PRIVATE_INPUT' not in str(error.value)
+    assert transitioning==before
+
+
+def test_inert_platform_requires_an_attestation_configuration():
+    with pytest.raises(a.AttestationError,match='^AttestationQualificationMissing$'):
+        a.verify_inert_platform({},lambda path:pytest.fail('unconfigured platform reached API'))
+
+
+@pytest.mark.parametrize('binary',[{'public':'PRIVATE_INPUT'},None,[]])
+def test_inert_transition_rejects_binary_qualification_payload(transitioning,binary):
+    _,next_config,objects,_,_=transitioning
+    reference=next_config['attestation']['references']['qualification']
+    objects[reference['path']]['binaryData']=binary
+    with pytest.raises(m.LifecycleError,match='^ConfidentialApprovalTransitionRejected$'):
+        transition(transitioning)
+
+
+def test_inert_platform_requires_confidential_settings():
+    with pytest.raises(a.AttestationError,match='^AttestationQualificationMissing$'):
+        a.verify_inert_platform({},lambda path:pytest.fail('disabled settings reached API'))

@@ -484,14 +484,21 @@ def verify_deployment(site, read, mode="kata", probe_kbs=None):
     return result
 
 
-def verify_platform(site, read, mode="kata"):
+def _platform_observations(site, read, mode):
     cfg = validate(site, mode)
     if cfg is None:
-        return
+        return None, {}
     observed = {}
     for key, ref in cfg["references"].items():
         try:
             obj = read(ref["path"])
+            if key == "qualification":
+                if "binaryData" in obj and obj["binaryData"] != {}:
+                    raise AttestationError("AttestationQualificationMissing")
+                # The API can omit an empty ConfigMap data map. Its approved
+                # logical digest stays the digest of {}, without mutating it.
+                if "data" not in obj:
+                    obj = {**obj, "data": {}}
             field = "spec" if key in {"trustee", "trusteeConfig"} else "data"
             meta = obj["metadata"]
             observed_digest = (trustee_config_digest(obj[field]) if key == "trusteeConfig" else
@@ -515,9 +522,15 @@ def verify_platform(site, read, mode="kata"):
             or status.get("availableReplicas", 0) < 1
             or status.get("updatedReplicas", 0) != trustee["spec"].get("replicas", 1)):
         raise AttestationError("TrusteeUnavailable")
+    return cfg, observed
+
+
+def _verify_platform_qualification(cfg, observed):
     # This publication is created only after platform/driver qualification.
     # Its UID and complete contents are administrator-approved above.
     qualification = observed["qualification"]["data"]
+    if not isinstance(qualification, dict):
+        raise AttestationError("AttestationQualificationMissing")
     expected = {"capability": CAPABILITY, "tee": cfg["tee"],
                 "gatewayImage": cfg["driver"]["gatewayImage"],
                 "supervisorImage": cfg["driver"]["supervisorImage"],
@@ -528,8 +541,35 @@ def verify_platform(site, read, mode="kata"):
                 "cdhEndpoint": "http://127.0.0.1:8006", "negativeTests": "passed"}
     if any(qualification.get(k) != v for k, v in expected.items()):
         raise AttestationError("AttestationQualificationMissing")
+
+
+def verify_platform(site, read, mode="kata"):
+    """Require the complete qualification for deployment and launch paths."""
+    cfg, observed = _platform_observations(site, read, mode)
+    if cfg is None:
+        return
+    _verify_platform_qualification(cfg, observed)
     verify_reference_values(observed["referenceValues"]["data"], cfg["referenceSet"], cfg["tee"])
     return digest(cfg)
+
+
+def verify_inert_platform(site, read, mode="kata"):
+    """Check observations for inert maintenance, without granting a launch.
+
+    The caller must separately prove complete cleanup and unchanged launch
+    inputs. Only an exactly empty approved publication can be unqualified.
+    """
+    cfg, observed = _platform_observations(site, read, mode)
+    if cfg is None:
+        raise AttestationError("AttestationQualificationMissing")
+    qualification = observed["qualification"]["data"]
+    empty = type(qualification) is dict and not qualification
+    if not empty:
+        _verify_platform_qualification(cfg, observed)
+    verify_reference_values(observed["referenceValues"]["data"], cfg["referenceSet"], cfg["tee"])
+    return {"platformSHA256": digest(cfg), "qualified": not empty,
+            "launchApprovalGranted": False}
+
 
 def verify_resource_membership(site, owner, registration, read):
     """Require this registration's Secret name in Trustee's mutable resource list."""

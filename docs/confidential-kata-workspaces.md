@@ -2440,3 +2440,38 @@ The permanent terminal Job rule permits only the two existing Job-controller
 identities to remove one tracking finalizer from an unchanged terminal Pod.
 It preserves all other admission checks and foreign finalizers. Its source
 tests pass. It has not been activated on the live cluster.
+
+
+### Completion bookkeeping and inert qualification refresh
+
+Completion capture keeps the original approved Pod hash. After checking a
+successful initializer exit and the exact completed Job, it can restore only
+the Job-tracking finalizer and remove only the optional OVN/CNI runtime-status
+annotations in candidate copies. It must recover the original hash. It keeps
+foreign finalizers in order and rejects changed images, commands, init-data,
+identity, network selection and other metadata. The completed Pod must be
+ungated and assigned to the approved node. The search has a fixed limit.
+Launch hashing, staging and gate-release checks keep their existing behavior.
+
+An inert snapshot refresh has a separate platform check. It validates the same
+approved public object identities, full content hashes, confidential peer-pod
+settings, Trustee readiness and reference values. It can accept an exactly
+empty qualification ConfigMap, including the API form that omits empty data.
+Its approved digest must still match the logical empty map. Malformed values,
+binary payloads and partial qualification records fail.
+
+Only the existing inert transition uses that check. All transition checks for
+cleanup, detached disks, unchanged launch inputs, native guards, expiry and
+write conflicts remain required. The operation can update public headers and
+carry a valid existing initialization record. It cannot create an initial
+qualification or Pod launch approval. Standard deployment and the Make,
+GitOps and RHDH preflight paths still require the full qualification record.
+These source changes require a reviewed host-runtime and measured-boundary
+update before they can be used on the live cluster.
+
+
+Source validation for these lifecycle fixes: 1,998 tests passed and two were
+skipped. The entire transition rejection matrix runs with qualified, explicit
+empty and API-omitted empty qualification data. The live source/runtime and
+approval boundaries have not been updated. A source push, host runtime build,
+inert deployment and fresh measured artifacts remain separate reviewed steps.

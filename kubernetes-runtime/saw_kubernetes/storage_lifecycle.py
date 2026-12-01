@@ -17,6 +17,12 @@ LEGACY_FIELDS={'version','boundarySHA256','bundleSHA256','initializerPodUID','jo
         'namespaceUID','registration','slot'}
 FIELDS=LEGACY_FIELDS|{'launchInputsSHA256','originBoundarySHA256'}
 CAPTURE_FIELDS=FIELDS-{'evidenceSHA256','version'}
+JOB_TRACKING_FINALIZER = 'batch.kubernetes.io/job-tracking'
+COMPLETION_STATUS_ANNOTATIONS = (
+    'k8s.ovn.org/pod-networks',
+    'k8s.v1.cni.cncf.io/network-status',
+)
+MAX_COMPLETION_CANDIDATES = 64
 
 
 class LifecycleError(ValueError):
@@ -50,9 +56,46 @@ def receipt(data,authority,boundary):
         raise LifecycleError('ConfidentialInitializationReceiptRejected') from None
 
 
+def _completion_matches_approval(pod, expected_sha256):
+    """Recover the exact launch hash after bounded terminal bookkeeping.
+
+    Only completion capture calls this function. Launch hashes and their
+    staging/release checks keep every annotation and finalizer unchanged.
+    """
+    from . import launch_approval
+    if launch_approval.pod_digest(pod) == expected_sha256:
+        return True
+    metadata = pod['metadata']
+    finalizers = metadata.get('finalizers', [])
+    if (not isinstance(finalizers, list)
+            or any(not isinstance(value, str) for value in finalizers)
+            or len(finalizers) != len(set(finalizers))):
+        return False
+    annotations = metadata.get('annotations', {})
+    keys = [key for key in COMPLETION_STATUS_ANNOTATIONS if key in annotations]
+    variants = 1 if JOB_TRACKING_FINALIZER in finalizers else len(finalizers) + 2
+    if variants * (1 << len(keys)) > MAX_COMPLETION_CANDIDATES:
+        return False
+    finalizer_variants = [None]
+    if JOB_TRACKING_FINALIZER not in finalizers:
+        finalizer_variants += [finalizers[:index] + [JOB_TRACKING_FINALIZER] + finalizers[index:]
+                               for index in range(len(finalizers) + 1)]
+    for mask in range(1 << len(keys)):
+        for finalizer_list in finalizer_variants:
+            candidate = {**pod, 'metadata': copy.deepcopy(metadata)}
+            if finalizer_list is not None:
+                candidate['metadata']['finalizers'] = finalizer_list
+            for index, key in enumerate(keys):
+                if mask & (1 << index):
+                    del candidate['metadata']['annotations'][key]
+            if launch_approval.pod_digest(candidate) == expected_sha256:
+                return True
+    return False
+
+
 def capture(pod,config,read):
     """Capture a completed, previously approved initializer before cleanup."""
-    from . import storage_contract,launch_authority,launch_approval
+    from . import storage_contract,launch_authority
     config=storage_contract.validate(config)
     try:
         if config.get('lifecycle')!={'mode':'administrator-sequential'}:raise ValueError()
@@ -61,7 +104,9 @@ def capture(pod,config,read):
         entries=launch_authority._entries(obj,authority,boundary)
         entry=entries[uid]
         if (entry['role']!='initializer' or entry['podName']!=meta['name'] or meta.get('deletionTimestamp')
-                or pod['status']['phase']!='Succeeded' or meta['namespace']!=config['namespace']['name']):raise ValueError()
+                or pod['status']['phase']!='Succeeded' or meta['namespace']!=config['namespace']['name']
+                or pod['spec'].get('nodeName')!=config['transportNode']['name']
+                or pod['spec'].get('schedulingGates') not in (None,[])):raise ValueError()
         status,=pod['status']['containerStatuses']
         ended=status['state']['terminated']
         if status['name']!='initializer' or type(ended['exitCode']) is not int or ended['exitCode']!=0:raise ValueError()
@@ -73,7 +118,7 @@ def capture(pod,config,read):
                 or not any(c.get('type')=='Complete' and c.get('status')=='True' for c in job['status']['conditions'])):raise ValueError()
         restored=copy.deepcopy(pod);restored['spec'].pop('nodeName',None)
         restored['spec']['schedulingGates']=copy.deepcopy(config['pods']['initializer']['spec']['schedulingGates'])
-        if launch_approval.pod_digest(restored)!=entry['podSHA256']:raise ValueError()
+        if not _completion_matches_approval(restored,entry['podSHA256']):raise ValueError()
         return {'boundarySHA256':boundary,'originBoundarySHA256':boundary,
             'launchInputsSHA256':storage_contract.launch_inputs_digest(config),'bundleSHA256':a.digest(config['bundle']),
             'initializerPodUID':uid,'jobUID':owner['uid'],'completedAt':completed,
@@ -298,7 +343,7 @@ def transition_patch(obj,previous,next_config,evidence,approved_sha256,read,*,no
         from . import storage_approval
         probe['metadata']['annotations'][storage_approval.TARGET_PATH_ANNOTATION]=storage_approval.target_paths(probe,next_config['storage'])
         storage_contract.verify(probe,next_config,read)
-        a.verify_platform({'attestation':next_config['attestation']},read,'kata')
+        a.verify_inert_platform({'attestation':next_config['attestation']},read,'kata')
         data=launch_authority._headers(authority,new_boundary)
         if old_record is not None:
             if (old_record['bundleSHA256']!=a.digest(next_config['bundle'])
