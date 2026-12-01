@@ -299,6 +299,21 @@ def prepare(pod, config, read, runtime_profile):
             'policySHA256':hashlib.sha256(policy.encode()).hexdigest(),'policy':policy}
 
 
+def _guest_runtime_policy(policy):
+    """Drop admin-only source provenance after the generated policy is checked."""
+    try:
+        prefix, encoded = policy.rsplit('\n\npolicy_data := ', 1)
+        if 'saw_crio_source' in prefix:
+            raise ValueError()
+        data = json.loads(encoded, object_pairs_hook=_unique)
+        source = data.pop('saw_crio_source')
+        if not isinstance(data, dict) or not isinstance(source, dict) or not source:
+            raise ValueError()
+        return prefix + '\n\npolicy_data := ' + a.canonical(data) + '\n'
+    except Exception:
+        raise PolicyError('ConfidentialStoragePolicyProvenanceRejected') from None
+
+
 def prepare_initdata(pod, config, read, runtime_profile):
     """Prepare a measured candidate. This never approves or releases it."""
     from . import storage_contract, bootstrap_binding
@@ -310,7 +325,8 @@ def prepare_initdata(pod, config, read, runtime_profile):
         original=config['identity']
         identity={key:original[key] for key in ('owner','registration','installation')}
         identity.update(slot=original['workspace']+'/'+original['sandbox'],role=role)
-        policy=prepared['policy'].replace(a.IDENTITY_MARKER,a.canonical(identity))
+        source_policy=prepared['policy'].replace(a.IDENTITY_MARKER,a.canonical(identity))
+        policy=_guest_runtime_policy(source_policy)
         components=a._guest_components(config['attestation'],original['owner'],original['registration'],policy)
         encoded=a.encode_initdata(components,compact=True)
         reference=prepared['request'].get('bootstrapReference')
@@ -320,6 +336,7 @@ def prepare_initdata(pod, config, read, runtime_profile):
         decoded=bootstrap_binding._initdata(encoded['annotation'])
         final_policy=decoded['data']['policy.rego']
         return {**prepared,'policy':final_policy,'policySHA256':hashlib.sha256(final_policy.encode()).hexdigest(),
+                'sourcePolicySHA256':hashlib.sha256(source_policy.encode()).hexdigest(),
                 'initdata':{**encoded,'identity':identity,'boundarySHA256':a.digest(config)}}
     except Exception:
         raise PolicyError('ConfidentialStorageInitdataRejected') from None

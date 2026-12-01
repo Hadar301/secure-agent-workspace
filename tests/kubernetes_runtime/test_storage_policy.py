@@ -247,16 +247,18 @@ def test_prepared_policy_passes_opa_and_keeps_debug_requests_denied(monkeypatch,
     if not opa: pytest.skip('OPA is required for executable policy checks')
     pod,config,objects=reserved(enrolled,role)
     fake_generated(monkeypatch,role)
-    result=m.prepare(pod,config,objects.__getitem__,PROFILE)
+    candidates=[m.prepare(pod,config,objects.__getitem__,PROFILE)['policy'],
+                m.prepare_initdata(pod,config,objects.__getitem__,PROFILE)['policy']]
     path=tmp_path/'policy.rego'
-    path.write_text(result['policy'].replace(a.IDENTITY_MARKER,a.canonical({'owner':'alice','role':role})))
-    checked=subprocess.run([opa,'check',str(path)],capture_output=True,text=True,timeout=20)
-    assert checked.returncode==0,'prepared storage policy must pass OPA check'
-    for operation in ('SetPolicyRequest','ExecProcessRequest'):
-        evaluated=subprocess.run([opa,'eval','--format=json','-d',str(path),'data.agent_policy.'+operation],
-            capture_output=True,text=True,timeout=20)
-        assert evaluated.returncode==0
-        assert json.loads(evaluated.stdout)['result'][0]['expressions'][0]['value'] is False
+    for candidate in candidates:
+        path.write_text(candidate.replace(a.IDENTITY_MARKER,a.canonical({'owner':'alice','role':role})))
+        checked=subprocess.run([opa,'check',str(path)],capture_output=True,text=True,timeout=20)
+        assert checked.returncode==0,'prepared storage policy must pass OPA check'
+        for operation in ('SetPolicyRequest','ExecProcessRequest'):
+            evaluated=subprocess.run([opa,'eval','--format=json','-d',str(path),'data.agent_policy.'+operation],
+                capture_output=True,text=True,timeout=20)
+            assert evaluated.returncode==0
+            assert json.loads(evaluated.stdout)['result'][0]['expressions'][0]['value'] is False
 
 from saw_kubernetes import bootstrap_binding
 from .test_bootstrap_binding import bound
@@ -278,10 +280,40 @@ def test_measured_storage_candidate_reuses_aa_cdh_and_binds_role(monkeypatch,enr
     for key in ('aa.toml','cdh.toml'): assert decoded['data'][key]==legacy_data[key]
     assert a.IDENTITY_MARKER not in result['policy']
     assert decoded['data']['policy.rego']==result['policy']
+    assert 'saw_crio_source' not in result['policy']
+    assert result['sourcePolicySHA256'] != result['policySHA256']
     assert '"role":"'+role+'"' in result['policy']
     assert result['request']['initdataPending'] is True
     assert result['status']=='prepared-unqualified'
     assert result==m.prepare_initdata(pod,config,objects.__getitem__,PROFILE)
+
+
+def test_guest_runtime_policy_drops_only_validated_source_provenance():
+    source={'cluster_config':{'debug':False},'containers':[{'OCI':{'Process':{'Args':['/app']}}}],
+            'common':{'name':'source'}}
+    runtime={'containers':copy.deepcopy(source['containers']),'saw_crio_source':source,
+             'saw_identity':{'owner':'alice','registration':'0123456789abcdef'}}
+    prefix='package agent_policy\n'
+    policy=prefix+'\npolicy_data := '+a.canonical(runtime)+'\n'
+
+    compact=m._guest_runtime_policy(policy)
+    compact_data=json.loads(compact.split('\n\npolicy_data := ',1)[1])
+
+    expected=copy.deepcopy(runtime)
+    del expected['saw_crio_source']
+    assert compact_data==expected
+    assert compact.startswith(prefix)
+    assert 'saw_crio_source' not in compact
+    assert 'saw_crio_source' not in prefix
+
+
+def test_guest_runtime_policy_rejects_unchecked_source_or_runtime_reference():
+    missing='package agent_policy\n\npolicy_data := {}\n'
+    referenced='package agent_policy\nallow if { policy_data.saw_crio_source != null }\n\npolicy_data := {}\n'
+    with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicyProvenanceRejected$'):
+        m._guest_runtime_policy(missing)
+    with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicyProvenanceRejected$'):
+        m._guest_runtime_policy(referenced)
 
 
 def test_measured_workload_binds_full_bootstrap_reference(monkeypatch,bound):
