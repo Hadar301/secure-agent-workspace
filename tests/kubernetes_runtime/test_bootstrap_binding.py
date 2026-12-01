@@ -193,7 +193,8 @@ def test_full_bootstrap_review_release_and_revocation(bound,change):
     staged=copy.deepcopy(pod);staged['metadata']['annotations']=patch[-1]['value']
     now=datetime(2026,1,1,tzinfo=timezone.utc)
     receipt={'schemaVersion':1,'request':request,'checkedAt':'2026-01-01T00:00:00Z','expiresAt':'2026-01-01T00:05:00Z',
-        'checks':{key:True for key in launch_approval.CHECKS},'references':refs}
+        'checks':{key:True for key in launch_approval.CHECKS},'references':refs,
+        'azureUserDataBudget':launch_approval.azure_userdata_budget(staged['metadata']['annotations'][a.ANNOTATION])}
     review=a.digest(receipt)
     assert launch_approval.verify_review(staged,ns,rc,a.digest(config),receipt,review,objects.__getitem__,
         now=now,storage=config,authority=config['authority'],measurement_only=True)==request

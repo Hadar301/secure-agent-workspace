@@ -2,6 +2,7 @@
 import base64
 import copy
 import gzip
+import os
 from datetime import datetime, timezone
 
 import pytest
@@ -41,7 +42,8 @@ def approved(inputs):
         references[name] = {"path": path, "uid": UID, "sha256": a.digest(obj[field])}
     receipt = {"schemaVersion": 1, "request": m.capture(*inputs, "a" * 64),
                "checkedAt": "2026-01-01T00:00:00Z", "expiresAt": "2026-01-01T00:05:00Z",
-               "checks": {k: True for k in m.CHECKS}, "references": references}
+               "checks": {k: True for k in m.CHECKS}, "references": references,
+               "azureUserDataBudget": m.azure_userdata_budget(inputs[0]["metadata"]["annotations"][a.ANNOTATION])}
     return receipt, objects
 
 
@@ -57,6 +59,27 @@ def test_release_removes_only_the_approved_gate(inputs, approved):
     assert patch[-1] == {"op": "remove", "path": "/spec/schedulingGates/1"}
     assert patch[:2] == [{"op": "test", "path": "/metadata/uid", "value": UID},
                          {"op": "test", "path": "/metadata/resourceVersion", "value": "1"}]
+
+
+def test_schema3_launch_uses_bounded_azure_userdata_budget(inputs):
+    budget = m.azure_userdata_budget(inputs[0]["metadata"]["annotations"][a.ANNOTATION])
+    assert budget["base64UserDataBytesMax"] <= budget["limitBytes"]
+    assert budget["platformBoundsVerified"] is False
+    assert budget["launchApprovalGranted"] is False
+    assert m.AZURE_BUDGET_CHECK in m.CHECKS
+
+
+def test_oversized_schema3_initdata_stays_gated(inputs, approved, monkeypatch):
+    pod, _, _ = inputs
+    oversized = base64.b64encode(gzip.compress(os.urandom(40_000), mtime=0)).decode()
+    pod["metadata"]["annotations"][a.ANNOTATION] = oversized
+    receipt, objects = approved
+    monkeypatch.setattr(m, "capture", lambda *args, **kwargs: receipt["request"])
+    receipt["checks"] = {key: True for key in m.CHECKS}
+    receipt["azureUserDataBudget"] = {}
+    with pytest.raises(m.LaunchError, match="^ConfidentialAzureUserDataTooLarge$"):
+        m.release_patch(*inputs, "a" * 64, receipt, a.digest(receipt), objects.__getitem__, now=NOW)
+    assert any(gate["name"] == m.GATE for gate in pod["spec"]["schedulingGates"])
 
 
 @pytest.mark.parametrize("change", ["pod", "namespace", "class", "placement", "command", "annotation", "mount"])

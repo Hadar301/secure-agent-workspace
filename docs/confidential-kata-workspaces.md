@@ -2440,12 +2440,13 @@ and garbage collector removed the Pod and Job without force. The original
 policy was restored and the temporary public flag removed.
 
 Final checks confirmed loaded default-deny, no Pod approval, no peer VM and
-three detached, retained disks. No provider key was used. Keep new guest
-requests stopped until the complete Azure user-data fits the vendor limit and
-permanent terminal bookkeeping is corrected and reviewed. Do not increase a
-runtime timeout or remove measured policy checks to bypass this limit.
-Source tests and admission dry-runs do
-not establish confidential guest or workspace acceptance.
+three detached, retained disks. No provider key was used. The source now checks
+the complete Azure user-data estimate before gate release. The terminal Job
+rule and the new size check are not deployed. Keep guest launch gates closed
+until the updated runtime and measured boundary pass review. Do not increase a
+runtime timeout or remove measured policy checks to bypass this limit. Source
+tests and admission dry-runs do not establish confidential guest or workspace
+acceptance.
 
 
 ### Prepare an Azure user-data size bound
@@ -2461,8 +2462,8 @@ Use the read-only artifact command before requesting a guest launch:
 ```sh
 uv run --locked python scripts/confidential-artifacts.py azure-userdata-budget \
   --initdata-artifact prepared-initdata.json \
-  --forwarder-max-bytes <reviewed-byte-ceiling> \
-  --forwarder-max-lines <reviewed-line-ceiling> \
+  --forwarder-max-bytes 3584 \
+  --forwarder-max-lines 64 \
   --output azure-userdata-budget.json
 ```
 
@@ -2474,13 +2475,20 @@ input fails with `ConfidentialAzureUserDataBudgetRejected`. The command reads
 no API credential or Kubernetes Secret and applies no object. Vendor Go
 renderer fixtures include the exact limit and the next rejected size.
 
-The forwarder ceilings are administrator-reviewed length bounds, not private
-configuration values. Verify them for the exact approved platform and network
-configuration. A returned calculation explicitly leaves platform verification
-and launch approval false. It cannot qualify a guest or replace the final
-launch checks. Keep Make, GitOps and RHDH qualification gates closed until the
-complete live preparation passes. Automatic integration of this new size proof
-with those final launch paths remains pending.
+The launch reviewer now recomputes this budget from the exact Pod annotation
+for every confidential `kata-remote` launch. The approval receipt must include
+the exact budget object and set `azureUserDataBudgetReviewed` to `true`. A
+missing or changed proof fails closed. An estimate over 65,536 bytes returns
+`ConfidentialAzureUserDataTooLarge` before the launch gate is removed.
+
+The current Azure-first path pins candidate forwarder ceilings of 3,584 bytes and
+64 lines. These limits came from the earlier replay. Platform verification is
+still false. The calculation does not prove that the deployed forwarder stays
+within those ceilings. A larger measured forwarder requires a reviewed source
+change and new measured artifacts. Keep Make, GitOps and RHDH gates closed until
+the runtime update, measured boundary and live preparation pass review. The
+budget check is integrated in source, but it is not deployed. AWS needs a
+provider-specific size check before it can use this launch path.
 
 The historical initializer replay shrank from 40,600 to 32,164 annotation
 bytes. Its complete conservative payload was 64,868 bytes for the proposed
@@ -2493,6 +2501,11 @@ The permanent terminal Job rule permits only the two existing Job-controller
 identities to remove one tracking finalizer from an unchanged terminal Pod.
 It preserves all other admission checks and foreign finalizers. Its source
 tests pass. It has not been activated on the live cluster.
+
+The source review and budget gate checks passed 296 tests. Two tests were
+skipped. Two `ci_external` tests were deselected. One external Go test was
+attempted earlier, but the Mac could not resolve its upstream toolchain host.
+This does not verify the live OpenShift runtime or the current Pod.
 
 
 ### Completion bookkeeping and inert qualification refresh

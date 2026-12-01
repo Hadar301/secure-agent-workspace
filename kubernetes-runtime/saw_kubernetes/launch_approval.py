@@ -15,8 +15,9 @@ from datetime import datetime, timezone
 from . import attestation, storage_approval
 
 GATE = attestation.MANUAL_LAUNCH_GATE
+AZURE_BUDGET_CHECK = "azureUserDataBudgetReviewed"
 CHECKS = {"referenceValuesVerified", "trusteeLoadedHashesMatch", "previousInstanceRevoked",
-          "storageBindingsVerified", "admittedPodValidated"}
+          "storageBindingsVerified", "admittedPodValidated", AZURE_BUDGET_CHECK}
 
 
 class LaunchError(ValueError):
@@ -57,6 +58,18 @@ def initdata_sha256(encoded):
     if not raw or len(raw) > 1024 * 1024:
         raise ValueError()
     return hashlib.sha256(raw).hexdigest()
+
+
+def azure_userdata_budget(encoded):
+    """Calculate the current Azure budget for every confidential Kata Pod."""
+    from . import storage_policy
+    try:
+        return storage_policy.azure_userdata_budget(
+            encoded,
+            forwarder_bytes=storage_policy.AZURE_USERDATA_FORWARDER_MAX_BYTES,
+            forwarder_lines=storage_policy.AZURE_USERDATA_FORWARDER_MAX_LINES)
+    except storage_policy.PolicyError as error:
+        raise LaunchError(str(error)) from None
 
 
 def capture(pod, namespace, runtime_class, boundary_sha256, *, storage=None, read=None, authority=None, _pending_initdata=False):
@@ -167,20 +180,28 @@ def verify_review(pod, namespace, runtime_class, boundary_sha256, approval,
     supplied_now = now
     now = now or datetime.now(timezone.utc)
     try:
+        expected_fields = {"schemaVersion", "request", "checkedAt", "expiresAt", "checks", "references",
+                           "azureUserDataBudget"}
         if (not isinstance(approval, dict)
-                or set(approval) != {"schemaVersion", "request", "checkedAt", "expiresAt", "checks", "references"}
+                or set(approval) != expected_fields
                 or type(approval["schemaVersion"]) is not int or approval["schemaVersion"] != 1
                 or attestation.digest(approval) != _sha(approved_sha256)
-                or not isinstance(approval["checks"], dict) or set(approval["checks"]) != CHECKS
+                or not isinstance(approval["checks"], dict)
+                or set(approval["checks"]) != CHECKS
                 or any(v is not True for v in approval["checks"].values())):
             raise ValueError()
         checked, expires = [datetime.strptime(approval[k], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
                             for k in ("checkedAt", "expiresAt")]
         if not checked <= now < expires or (expires - checked).total_seconds() > 600:
             raise LaunchError("ConfidentialLaunchApprovalExpired")
+        annotations = pod.get("metadata", {}).get("annotations", {})
+        encoded = annotations.get(attestation.ANNOTATION) if isinstance(annotations, dict) else None
+        budget = azure_userdata_budget(encoded) if encoded is not None else None
         request = capture(pod, namespace, runtime_class, boundary_sha256, storage=storage, read=read, authority=authority)
         if request != approval["request"]:
             raise LaunchError("ConfidentialLaunchInputsChanged")
+        if approval["azureUserDataBudget"] != budget:
+            raise LaunchError("ConfidentialAzureUserDataBudgetChanged")
         if type(measurement_only) is not bool or (measurement_only and authority is None):
             raise ValueError()
         observed = _references(read, approval["references"], instance=authority is not None and not measurement_only)

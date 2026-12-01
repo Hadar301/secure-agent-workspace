@@ -119,6 +119,10 @@ def _unique(pairs):
 AZURE_USERDATA_SOURCE = '1aec1b36f2fa5120376c78d4f53bb299152aa029'
 AZURE_USERDATA_LIMIT = 64 * 1024
 AZURE_PULL_AUTH_LIMIT = 12288
+# Current ARO canary ceilings. These are explicit review inputs, not proof
+# that every platform forwarder stays within these lengths.
+AZURE_USERDATA_FORWARDER_MAX_BYTES = 3584
+AZURE_USERDATA_FORWARDER_MAX_LINES = 64
 
 
 def azure_userdata_budget(encoded, *, forwarder_bytes, forwarder_lines):

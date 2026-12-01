@@ -4,6 +4,7 @@ import copy
 from datetime import datetime, timedelta, timezone
 import gzip
 import json
+import os
 from pathlib import Path
 
 from cryptography import x509
@@ -576,7 +577,8 @@ def test_complete_schema3_request_can_publish_and_verify_authority(enrolled, rol
 
 
 @pytest.mark.parametrize('role', m.ROLES)
-def test_schema3_measurement_publication_and_release_form_one_protocol(enrolled, role):
+@pytest.mark.parametrize('budget_change', [None, 'missing-check', 'missing-proof', 'changed-budget', 'oversized'])
+def test_schema3_measurement_publication_and_release_form_one_protocol(enrolled, role, budget_change):
     from saw_kubernetes import launch_authority
     config, objects = enrolled
     refs = {}
@@ -603,8 +605,34 @@ def test_schema3_measurement_publication_and_release_form_one_protocol(enrolled,
     boundary = a.digest(config)
     request = launch_approval.capture(pod,namespace,runtime,boundary,storage=config,read=objects.__getitem__,authority=config['authority'])
     receipt = {'schemaVersion':1,'request':request,'checkedAt':'2026-01-01T00:00:00Z','expiresAt':'2026-01-01T00:05:00Z',
-        'checks':{key:True for key in launch_approval.CHECKS},'references':refs}
+        'checks':{key:True for key in launch_approval.CHECKS},'references':refs,
+        'azureUserDataBudget':launch_approval.azure_userdata_budget(pod['metadata']['annotations'][a.ANNOTATION])}
     now = datetime(2026,1,1,tzinfo=timezone.utc)
+    if budget_change == 'missing-check':
+        receipt['checks'].pop(launch_approval.AZURE_BUDGET_CHECK)
+        with pytest.raises(launch_approval.LaunchError,match='^ConfidentialLaunchApprovalRejected$'):
+            launch_approval.verify_review(pod,namespace,runtime,boundary,receipt,a.digest(receipt),objects.__getitem__,
+                now=now,storage=config,authority=config['authority'],measurement_only=True)
+        return
+    if budget_change == 'missing-proof':
+        receipt.pop('azureUserDataBudget')
+        with pytest.raises(launch_approval.LaunchError,match='^ConfidentialLaunchApprovalRejected$'):
+            launch_approval.verify_review(pod,namespace,runtime,boundary,receipt,a.digest(receipt),objects.__getitem__,
+                now=now,storage=config,authority=config['authority'],measurement_only=True)
+        return
+    if budget_change == 'changed-budget':
+        receipt['azureUserDataBudget']['base64UserDataBytesMax'] -= 1
+        with pytest.raises(launch_approval.LaunchError,match='^ConfidentialAzureUserDataBudgetChanged$'):
+            launch_approval.verify_review(pod,namespace,runtime,boundary,receipt,a.digest(receipt),objects.__getitem__,
+                now=now,storage=config,authority=config['authority'],measurement_only=True)
+        return
+    if budget_change == 'oversized':
+        pod['metadata']['annotations'][a.ANNOTATION] = base64.b64encode(
+            gzip.compress(os.urandom(40_000),mtime=0)).decode()
+        with pytest.raises(launch_approval.LaunchError,match='^ConfidentialAzureUserDataTooLarge$'):
+            launch_approval.verify_review(pod,namespace,runtime,boundary,receipt,a.digest(receipt),objects.__getitem__,
+                now=now,storage=config,authority=config['authority'],measurement_only=True)
+        return
     assert launch_approval.verify_review(pod,namespace,runtime,boundary,receipt,a.digest(receipt),objects.__getitem__,
         now=now,storage=config,authority=config['authority'],measurement_only=True) == request
     review_digest = a.digest(receipt)
