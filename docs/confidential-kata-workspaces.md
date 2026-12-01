@@ -2452,10 +2452,12 @@ acceptance.
 ### Prepare an Azure user-data size bound
 
 The experimental storage path uses TOML literal strings where they preserve
-all component bytes. Other strings use escaped TOML strings. The storage policy
-keeps its complete generator-source snapshot and every guest data field. A
-fixed JSON key order places repeated OCI data near each other for gzip. The
-ordinary encoder retains its prior bytes. No guest allow rule is removed.
+all component bytes. Other strings use escaped TOML strings. The administrator
+review retains the complete generator-source snapshot. After the generated
+policy passes its checks, the measured guest copy removes only the
+`saw_crio_source` provenance field. It keeps all runtime data and rules. A fixed
+JSON key order places repeated OCI data near each other for gzip. The ordinary
+encoder retains its prior bytes.
 
 Use the read-only artifact command before requesting a guest launch:
 
@@ -2490,10 +2492,9 @@ the runtime update, measured boundary and live preparation pass review. The
 budget check is integrated in source, but it is not deployed. AWS needs a
 provider-specific size check before it can use this launch path.
 
-The historical initializer replay shrank from 40,600 to 32,164 annotation
-bytes. Its complete conservative payload was 64,868 bytes for the proposed
-candidate ceilings, including maximum pull-auth data. The unchanged vendor
-renderer reproduced this result. This is a local replay, not a new live launch.
+An earlier initializer replay shrank from 40,600 to 32,164 annotation bytes.
+Its estimated payload was 64,868 bytes with the proposed candidate ceilings,
+including maximum pull-auth data. This was a local replay, not a live launch.
 Changed init-data and checker source require fresh measured artifacts and
 vendor reference verification before another activation review.
 
@@ -2506,6 +2507,28 @@ The source review and budget gate checks passed 296 tests. Two tests were
 skipped. Two `ci_external` tests were deselected. One external Go test was
 attempted earlier, but the Mac could not resolve its upstream toolchain host.
 This does not verify the live OpenShift runtime or the current Pod.
+
+#### Follow-up after compacting guest provenance (2026-12-01)
+
+Commit `deb4f385` keeps the full CRI-O source snapshot in the administrator
+review, then removes it only from the measured guest copy. The focused test
+file passed 85 tests; two OPA checks skipped because OPA is not installed.
+`git diff --check` passed.
+
+A deterministic replay of the earlier 40,600-byte annotation produced a
+31,036-byte candidate, a reduction of 9,564 bytes. The estimated complete
+Azure user data is 63,364 bytes against the 65,536-byte limit. This estimate
+still uses unverified forwarder bounds. It is not evidence that the live
+payload fits or permission to launch.
+
+The source digest is
+`d74603e9bdf11ebcc458a04a80b0ed39bcc6a32a55e03f8267f37863ba2d1cf2`. The
+live Argo Application is Synced and Healthy at `e9506209`, before this commit.
+The current initializer Pod is Pending with its launch gate still set and no
+node assigned. No guest VM has started. The old approval belongs to another
+Pod and is expired. Rebuild and deploy the runtime, update the measured
+boundary, prepare the current Pod again, and prove the pinned CAA forwarder
+bounds before a new launch review.
 
 
 ### Completion bookkeeping and inert qualification refresh
