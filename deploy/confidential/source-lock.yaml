@@ -83,13 +83,13 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/bootstrap_binding.py
     sha256: 366faf795eb73c7937feda17e7e5d7bdb6077003ba93ccc2e31f047a5466dda4
   - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
-    sha256: 9f9ab8dd1d4f9d1df884b63fa77e29bf98530c78a2b2fb577c08ab0fd1eaf8d4
+    sha256: 392aeafdf9b2960071233d3810090ad75eb5d53ca6ba352f801e1f86f2167563
   - path: scripts/confidential-artifacts.py
     sha256: 3cbfef635ff294e8898cb64e5f0c6d4da97a448b14e6d10e8b768ce2b56f2529
   - path: deploy/confidential/admission-test/secret_template_test.go
     sha256: a2b7de9846692bb57583780b83cd7104a1e750b1f2cf8582dbef6e0bc4e2df5d
   - path: kubernetes-runtime/saw_kubernetes/storage_policy.py
-    sha256: affe92bcd8c7340f9dc9318b2bc89d092fc57dae7d40606bc98eb8a99917b596
+    sha256: 6a2c087530b4c4297626ec2158ed6bad14d374822c206d47fd656a8061052927
   - path: kubernetes-runtime/saw_kubernetes/storage_runtime_policy.py
     sha256: 229ce25e9bd7f5f941f9f98068c098bc9c903f6b056a03f25d3e05c509b1d665
   - path: kubernetes-runtime/saw_kubernetes/policy_assets/rules.rego
@@ -162,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: f41c07d9ccc8dd3d9dfc6dc7bf55906fac6b3548b32fcacbac27730fbe8e30bf
+    sourceSHA256: d74603e9bdf11ebcc458a04a80b0ed39bcc6a32a55e03f8267f37863ba2d1cf2
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

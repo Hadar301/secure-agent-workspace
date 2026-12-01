@@ -2515,6 +2515,12 @@ review, then removes it only from the measured guest copy. The focused test
 file passed 85 tests; two OPA checks skipped because OPA is not installed.
 `git diff --check` passed.
 
+The confidential source lock now records the updated hashes for
+`storage_policy.py` and `launch_approval.py`, and the current aggregate source
+digest. The runtime test suite passed 1,349 tests. Four tests skipped and nine
+external checks were deselected. The Go check needs a public checksum service
+that this Mac could not resolve.
+
 A deterministic replay of the earlier 40,600-byte annotation produced a
 31,036-byte candidate, a reduction of 9,564 bytes. The estimated complete
 Azure user data is 63,364 bytes against the 65,536-byte limit. This estimate
@@ -2526,11 +2532,12 @@ The source digest is
 runtime image built locally for `linux/amd64` from commit `deb4f385` with
 image ID `2e04e006e8d80892fd4ecbaf8a1614277ac841e6666de3a6e3479c6673a895bc`.
 An offline container smoke check imported the package and confirmed the
-provenance field is absent from the guest copy. This image is not published or
-deployed.
+provenance field is absent from the guest copy.
 
-The live Argo Application is Synced and Healthy at `e9506209`. This revision
-predates the compact-policy source change.
+The live Argo Application is Synced and Healthy at `deb4f385`. The generator
+still runs internal image digest
+`sha256:3925e4ca58d21bff306106a167c6d99dd781e9a2c5e2d3fcd8f2792079ac143e`.
+The new image is local only; it is not published or deployed.
 The current initializer Pod is Pending with its launch gate still set and no
 node assigned. No guest VM has started. The old approval belongs to another
 Pod and is expired. Rebuild and deploy the runtime, update the measured
