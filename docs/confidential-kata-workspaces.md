@@ -4,6 +4,56 @@ Status: implementation in progress. Deployment requires restrictive launch
 policies and verified platform approvals. The real NVIDIA workspace is not yet
 qualified.
 
+## ARO integration checkpoint (2026-12-01)
+
+The next credential implementation uses OpenShell's native supervisor provider
+bindings. Its source candidate ports the team's in-guest CDH resolver. It passes
+11 resolver tests and the actual pinned supervisor's placeholder/endpoint test.
+The candidate supports static bearer Authorization credentials only. Keep
+the existing provider proxy until the replacement passes equivalent release,
+isolation and placeholder tests. Browser relay proof handling remains separate.
+Do not select the team's shared demo resource or permissive guest policy.
+
+The latest initializer passed Azure startup-data validation and created
+confidential peer VMs. It then failed at sandbox startup. Initializer completion,
+hardware evidence and public Trustee release were not established. No provider
+credential was used. Trustee default deny and per-Pod approval revocation were
+verified. Recorded cloud cleanup found no peer VMs and all three disks detached.
+One requested Pod triggered two internal sandbox VM attempts; this is not a
+successful single-attempt test.
+
+Normal cleanup completed at 2026-12-01T15:41:09Z. A server dry run identified
+`ConfidentialStorageApprovalMissing` as the garbage collector's blocker. The
+reviewed recovery permitted only its exact `foregroundDeletion` update for the
+one Failed, deleting initializer. Normal controllers removed the Pod and Job.
+The original policy was restored and type-checked. No force deletion or manual
+finalizer patch was used. Post-cleanup checks confirmed loaded default-deny,
+revoked Pod approval, empty qualification, no peer VMs and three detached disks.
+The general source correction has not been deployed as a persistent policy.
+
+Use `deploy/confidential/probe_watch.py` in the next guest observer. On the first
+failure, request normal Job deletion with fresh ownership and UID/version
+preconditions before waiting for cloud threads or collecting logs. Keep all VM
+attempt identities. Deletion acceptance is not cleanup proof. Verify API and
+cloud absence separately. Seventeen offline tests cover ordering, identity
+changes, repeated failure and safe delete errors.
+
+The native source candidate has one canonical resolver file. See
+[its test and source preparation guide](../deploy/confidential/native-credentials-test/README.md).
+The build preparation verifies the pinned OpenShell revision, clean state,
+patch hashes and applicability. It does not build or deploy an image. The
+existing provider proxy remains active. Native driver configuration, enrollment,
+image publication and live replacement still require integration and review.
+
+Matan's [Trustee prerequisite PR #178](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/pull/178)
+is open and ready for review. It has not merged. The meeting requires its merge
+before dependent platform integration. Do not install a second Trustee owner.
+
+OpenShell issue #6069 affects application egress after startup. The pinned
+sandbox carry contains its auxv warm-up workaround. Qualify allowed and denied
+egress plus telemetry on the actual guest kernel before provider use. The
+current sandbox startup timeout has not been attributed to that application bug.
+
 ## Current integration
 
 The confidential driver is now ported to the OpenShell 0.1.10 source selected

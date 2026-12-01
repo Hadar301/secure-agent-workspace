@@ -63,7 +63,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
     sha256: 80380da16be8b98b203dbb01e35bdf7a4156ebced3aa6ad5290fc946490d5e5a
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
-    sha256: 6f7fb6d6a54b1588bcec1cb8118c990305719cdc3e7ef7719ce1da66c2bc30d4
+    sha256: eafc0fd248c087e40ef7e7d07302d43a261bf3686c8fd87aa1d2d77b4503f163
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
     sha256: d0cf289e52510b01108ec44f6f501d6397b39cc19742189a7073f5181816ec43
   - path: deploy/confidential/pod-fields/main.go
@@ -162,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: de0d3ddd6c58781f65a66d4b5b2fb7e25038733ca624ce7483710fed9b598d36
+    sourceSHA256: 5c9f15fbbf84e28b169273a299f0d2f873da4cafe2fe412a4b606fcc1cd13180
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false
@@ -230,3 +230,17 @@ confidentialBrowserProof:
     sha256: b0c9882c725ea18b4f2153885379b553f48a4a35c7e36897b7abde028f01e060
   - path: credential-proxy/internal/browserproof/run.go
     sha256: 7bac3020f47007db51415cfa019382fff24a9ead98e200b53d1b57873c596389
+nativeCredentials:
+  status: source-candidate-unqualified
+  liveActivation: false
+  credentialTransport: supervisor-local-cdh
+  startupDeadlineSeconds: 300
+  rotation: controlled-supervisor-restart
+  supportedPlacement: static-bearer-authorization
+  files:
+  - path: deploy/confidential/openshell-confidential.patch
+    sha256: 0947bcc5d6b5433c66a01cee749a1fe88b85122fb105906d3b5ea78f8e6e0698
+  - path: deploy/confidential/native-supervisor.patch
+    sha256: b326da85e323900ab9f6687191f567d1d86e91201e6b95801195fd2795948bf2
+  - path: deploy/confidential/native-credentials.rs
+    sha256: 3c1a8ed0ed4b2e4603d90cbb53b6d3b68ac4c0a27f372c5f25aa55311a851e13

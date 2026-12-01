@@ -95,6 +95,60 @@ def decisions(config, enrolled):
         cleaned=copy.deepcopy(terminal);cleaned['metadata']['finalizers']=[]
         append(role+'-terminal-job-bookkeeping',cleaned,terminal,creator,role=='initializer')
         if role=='initializer':
+            gc='system:serviceaccount:kube-system:generic-garbage-collector'
+            deleting=copy.deepcopy(terminal)
+            deleting['metadata']['deletionTimestamp']='2030-01-01T00:00:00Z'
+            deleting['metadata']['finalizers']=['foregroundDeletion']
+            for phase in ('Succeeded','Failed'):
+                for omitted in (False,True):
+                    old=copy.deepcopy(deleting);old['status']['phase']=phase
+                    new=copy.deepcopy(old)
+                    if omitted:new['metadata'].pop('finalizers')
+                    else:new['metadata']['finalizers']=[]
+                    append('gc-terminal-'+phase+'-'+str(omitted),new,old,gc,True)
+            old=copy.deepcopy(deleting)
+            old['metadata']['finalizers']=['example.test/keep-before','foregroundDeletion',
+                'batch.kubernetes.io/job-tracking','example.test/keep-after']
+            new=copy.deepcopy(old)
+            new['metadata']['finalizers']=[f for f in old['metadata']['finalizers'] if f!='foregroundDeletion']
+            append('gc-preserves-every-other-finalizer',new,old,gc,True)
+            for change in ('administrator','job-controller','other-controller','not-deleting','pending','running',
+                           'status','image','label','annotation','owner','uid','name','deletion','grace',
+                           'removed-foreign-finalizer','removed-job-tracking','added-finalizer','duplicate-foreground',
+                           'missing-foreground','unchanged-finalizers','reordered-finalizers','release-gate',
+                           'replacement-authority','changed-authority-header','initdata'):
+                old=copy.deepcopy(deleting);new=copy.deepcopy(old)
+                new['metadata']['finalizers']=[]
+                user=gc;params=copy.deepcopy(header)
+                if change=='administrator':user='admin@example.test'
+                elif change=='job-controller':user=creator
+                elif change=='other-controller':user='system:serviceaccount:example:foreign'
+                elif change=='not-deleting':
+                    old['metadata'].pop('deletionTimestamp');new['metadata'].pop('deletionTimestamp')
+                elif change in ('pending','running'):old['status']['phase']=new['status']['phase']=change.title()
+                elif change=='status':new['status']['reason']='changed'
+                elif change=='image':new['spec']['containers'][0]['image']='registry.example.test/changed:denied'
+                elif change=='label':new['metadata']['labels']['example.test/change']='denied'
+                elif change=='annotation':new['metadata']['annotations']['example.test/change']='denied'
+                elif change=='owner':new['metadata']['ownerReferences'][0]['uid']='99999999-9999-4999-8999-999999999999'
+                elif change=='uid':new['metadata']['uid']='99999999-9999-4999-8999-999999999999'
+                elif change=='name':new['metadata']['name']='changed'
+                elif change=='deletion':new['metadata']['deletionTimestamp']='2030-01-02T00:00:00Z'
+                elif change=='grace':new['metadata']['deletionGracePeriodSeconds']=0
+                elif change=='removed-foreign-finalizer':old['metadata']['finalizers'].append('example.test/keep')
+                elif change=='removed-job-tracking':old['metadata']['finalizers'].append('batch.kubernetes.io/job-tracking')
+                elif change=='added-finalizer':new['metadata']['finalizers']=['example.test/new']
+                elif change=='duplicate-foreground':old['metadata']['finalizers']*=2
+                elif change=='missing-foreground':old['metadata']['finalizers']=[]
+                elif change=='unchanged-finalizers':new['metadata']['finalizers']=['foregroundDeletion']
+                elif change=='reordered-finalizers':
+                    old['metadata']['finalizers']=['example.test/one','foregroundDeletion','example.test/two']
+                    new['metadata']['finalizers']=['example.test/two','example.test/one']
+                elif change=='release-gate':old['spec']['schedulingGates']=copy.deepcopy(config['pods'][role]['spec']['schedulingGates'])
+                elif change=='replacement-authority':params['metadata']['uid']='99999999-9999-4999-8999-999999999999'
+                elif change=='changed-authority-header':params['data']['boundarySHA256']='f'*64
+                elif change=='initdata':new['metadata']['annotations'][a.ANNOTATION]='changed-public-policy'
+                append('gc-denies-'+change,new,old,user,False,params)
             for phase in ('Succeeded','Failed'):
                 for controller in (creator,'system:kube-controller-manager'):
                     for omitted in (False,True):
