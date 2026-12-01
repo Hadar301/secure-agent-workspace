@@ -2363,3 +2363,33 @@ only its approved public image policy. Qualification remains empty.
 No guest or provider request started. A new initializer-only activation review
 must approve the new measurements, temporary public-resource binding and one
 bounded VM test before hardware or workspace acceptance can proceed.
+
+
+### Initializer sandbox failure and cleanup (2026-12-01)
+
+The reviewed initializer test passed the Trustee reload, exact measured-input
+checks and final launch receipt. It failed during Pod sandbox creation before
+the guest application started. All four corresponding cloud-adapter attempts
+reported `base64 encoded userData is greater than 64KB`. The adapter rejected
+the Azure request before VM creation. The generic container timeout did not
+show that cause. No peer VM was observed. The measured init-data annotation
+was 40,600 bytes; the raw TOML was 151,336 bytes. Those are artifact sizes,
+not the complete rendered cloud-config size. Hardware qualification and
+NVIDIA inference remain unverified.
+
+Temporary Trustee release access and the per-Pod launch approval were revoked.
+Normal Job cleanup then exposed an admission defect: removal of the terminal
+Job-tracking finalizer still required the revoked launch approval. A reviewed,
+one-Pod correction allowed only the existing Job-controller identities to
+remove that finalizer from the unchanged Failed, deleting Pod. Seventeen native
+CEL cases, server dry-runs and live type checking passed. The Job controller
+and garbage collector removed the Pod and Job without force. The original
+policy was restored and the temporary public flag removed.
+
+Final checks confirmed loaded default-deny, no Pod approval, no peer VM and
+three detached, retained disks. No provider key was used. Keep new guest
+requests stopped until the complete Azure user-data fits the vendor limit and
+permanent terminal bookkeeping is corrected and reviewed. Do not increase a
+runtime timeout or remove measured policy checks to bypass this limit.
+Source tests and admission dry-runs do
+not establish confidential guest or workspace acceptance.
