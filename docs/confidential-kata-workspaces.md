@@ -46,8 +46,11 @@ existing provider proxy remains active. Native driver configuration, enrollment,
 image publication and live replacement still require integration and review.
 
 Matan's [Trustee prerequisite PR #178](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/pull/178)
-is open and ready for review. It has not merged. The meeting requires its merge
-before dependent platform integration. Do not install a second Trustee owner.
+merged into upstream main on 2026-12-01. This branch includes that merge.
+The optional bootstrap stays disabled by default. Reuse the existing installed
+Trustee and OSC owners. Do not install a second Trustee owner. The new OSC check
+requires the Subscription's installed CSV to report Succeeded; a leftover CRD
+alone does not pass. The native supervisor and guest acceptance gates remain.
 
 OpenShell issue #6069 affects application egress after startup. The pinned
 sandbox carry contains its auxv warm-up workaround. Qualify allowed and denied

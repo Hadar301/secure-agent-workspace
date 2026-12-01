@@ -50,6 +50,8 @@ class Publications:
             "/apis/kataconfiguration.openshift.io/v1/kataconfigs",
             "/api/v1/nodes",
             "/apis/admissionregistration.k8s.io/v1",
+            preflight.OSC_SUBSCRIPTIONS_PATH,
+            preflight.OSC_CSVS_PATH,
         }
         allowed = (path in approved_paths or path in fixed or re.fullmatch(
             r"/api/v1/namespaces/saw-[a-z0-9-]+", path) or re.fullmatch(
@@ -131,6 +133,9 @@ def verify_gitops_preflight(owner, site, mode, read):
             configs = read("/apis/kataconfiguration.openshift.io/v1/kataconfigs")
             nodes = read("/api/v1/nodes")
             readiness = {}
+            readiness["sandboxedOperator"] = preflight.sandboxed_operator_ready(
+                (read(preflight.OSC_SUBSCRIPTIONS_PATH) or {}).get("items"),
+                (read(preflight.OSC_CSVS_PATH) or {}).get("items"))
             for name in ("kataconfigs.kataconfiguration.openshift.io",
                          "sandboxes.agents.x-k8s.io",
                          "externalsecrets.external-secrets.io",

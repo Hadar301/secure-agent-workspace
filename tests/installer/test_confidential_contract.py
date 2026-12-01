@@ -1929,6 +1929,7 @@ def test_enrollment_reads_fresh_membership_and_rollout_after_patch(
     import ast
     import copy
     import urllib.error
+    from saw_kubernetes import preflight as shared_preflight
     site, objects = deployable_launch_site
     cfg = site["attestation"]
     trustee_ref = cfg["references"]["trustee"]
@@ -1947,6 +1948,13 @@ def test_enrollment_reads_fresh_membership_and_rollout_after_patch(
     objects["/api/v1/nodes"] = {"items": []}
     objects["/apis/config.openshift.io/v1/clusterversions/version"] = {}
     objects["/apis/admissionregistration.k8s.io/v1"] = {}
+    csv = "sandboxed-containers-operator.v1.13.1"
+    objects[shared_preflight.OSC_SUBSCRIPTIONS_PATH] = {"items": [{
+        "metadata": {"name": "sandboxed-containers", "namespace": shared_preflight.OSC_NAMESPACE},
+        "spec": {"name": "sandboxed-containers-operator"}, "status": {"installedCSV": csv}}]}
+    objects[shared_preflight.OSC_CSVS_PATH] = {"items": [{
+        "metadata": {"name": csv, "namespace": shared_preflight.OSC_NAMESPACE},
+        "status": {"phase": "Succeeded"}}]}
     for name in ("kataconfigs.kataconfiguration.openshift.io", "sandboxes.agents.x-k8s.io",
                  "externalsecrets.external-secrets.io", "adminnetworkpolicies.policy.networking.k8s.io"):
         objects["/apis/apiextensions.k8s.io/v1/customresourcedefinitions/" + name] = {}
@@ -1976,6 +1984,9 @@ def test_enrollment_reads_fresh_membership_and_rollout_after_patch(
     namespace = {"api": api, "attestation": a, "capture": capture,
                  "RetryEnrollment": RetryEnrollment, "PreflightError": ValueError,
                  "urllib": urllib, "verify_kata_platform": lambda *args: None,
+                 "OSC_SUBSCRIPTIONS_PATH": shared_preflight.OSC_SUBSCRIPTIONS_PATH,
+                 "OSC_CSVS_PATH": shared_preflight.OSC_CSVS_PATH,
+                 "sandboxed_operator_ready": shared_preflight.sandboxed_operator_ready,
                  "crd_established": lambda *args: True, "api_resources_available": lambda *args: True}
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), "exec"), namespace)
     with pytest.raises(Captured):

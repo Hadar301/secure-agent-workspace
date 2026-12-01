@@ -293,6 +293,11 @@ def preflight(config, namespace, user):
         approval = site.get("kataRuntimeClass") or {}
         runtime = get("runtimeclass", approval.get("name")) if approval.get("name") else None
         try:
+            api_readiness["sandboxedOperator"] = preflight_checks.sandboxed_operator_ready(
+                json.loads(run("oc", "get", "subscriptions.operators.coreos.com", "-n",
+                               preflight_checks.OSC_NAMESPACE, "-o", "json")).get("items"),
+                json.loads(run("oc", "get", "clusterserviceversions.operators.coreos.com", "-n",
+                               preflight_checks.OSC_NAMESPACE, "-o", "json")).get("items"))
             configs = json.loads(run("oc", "get", "kataconfigs", "-o", "json"))["items"]
             nodes = json.loads(run("oc", "get", "nodes", "-o", "json"))["items"]
             kata_crd = "kataconfigs.kataconfiguration.openshift.io"
