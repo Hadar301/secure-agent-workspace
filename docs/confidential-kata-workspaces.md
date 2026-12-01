@@ -2529,9 +2529,10 @@ payload fits or permission to launch.
 
 The source digest is
 `d74603e9bdf11ebcc458a04a80b0ed39bcc6a32a55e03f8267f37863ba2d1cf2`. The
-runtime image built locally for `linux/amd64` from commit `deb4f385` with
-image ID `2e04e006e8d80892fd4ecbaf8a1614277ac841e6666de3a6e3479c6673a895bc`.
-An offline container smoke check imported the package and confirmed the
+confidential-profile runtime image built locally for `linux/amd64` from commit
+`1b4d436b` with image ID
+`c15ceaf569084106133294579af353367a587973ada14bf5213942bcbb64dc1a`. An
+offline container smoke check imported the package and confirmed the
 provenance field is absent from the guest copy.
 
 The live Argo Application is Synced and Healthy at `deb4f385`. The generator
