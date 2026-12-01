@@ -2523,7 +2523,14 @@ payload fits or permission to launch.
 
 The source digest is
 `d74603e9bdf11ebcc458a04a80b0ed39bcc6a32a55e03f8267f37863ba2d1cf2`. The
-live Argo Application is Synced and Healthy at `e9506209`, before this commit.
+runtime image built locally for `linux/amd64` from commit `deb4f385` with
+image ID `2e04e006e8d80892fd4ecbaf8a1614277ac841e6666de3a6e3479c6673a895bc`.
+An offline container smoke check imported the package and confirmed the
+provenance field is absent from the guest copy. This image is not published or
+deployed.
+
+The live Argo Application is Synced and Healthy at `e9506209`. This revision
+predates the compact-policy source change.
 The current initializer Pod is Pending with its launch gate still set and no
 node assigned. No guest VM has started. The old approval belongs to another
 Pod and is expired. Rebuild and deploy the runtime, update the measured
