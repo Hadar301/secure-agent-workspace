@@ -96,6 +96,32 @@ def spec_rules(spec):
     return _walk('object.spec', spec, fields['root'], fields['types'], skip={'schedulingGates', 'nodeName'})
 
 
+def terminal_job_finalizer_cleanup():
+    """Allow only terminal Job bookkeeping after a launch approval is revoked.
+
+    Every other Pod validation still runs. No execution input can change.
+    """
+    same_metadata = " && ".join(
+        "(has(object.metadata." + field + ") == has(oldObject.metadata." + field +
+        ") && (!has(oldObject.metadata." + field + ") || object.metadata." + field +
+        " == oldObject.metadata." + field + "))"
+        for field in ('name', 'generateName', 'namespace', 'uid', 'labels',
+                      'annotations', 'ownerReferences', 'creationTimestamp',
+                      'deletionTimestamp', 'deletionGracePeriodSeconds'))
+    return (
+        "oldObject != null && request.operation == 'UPDATE' && "
+        "request.userInfo.username in ['system:serviceaccount:kube-system:job-controller',"
+        "'system:kube-controller-manager'] && variables.role == 'initializer' && "
+        "has(oldObject.status) && has(oldObject.status.phase) && "
+        "oldObject.status.phase in ['Succeeded','Failed'] && has(object.status) && "
+        "dyn(object.status) == dyn(oldObject.status) && " + same_metadata + " && "
+        "dyn(object.spec) == dyn(oldObject.spec) && "
+        "has(oldObject.metadata.finalizers) && "
+        "oldObject.metadata.finalizers.filter(f, f == 'batch.kubernetes.io/job-tracking').size() == 1 && "
+        "(has(object.metadata.finalizers) ? object.metadata.finalizers : []) == "
+        "oldObject.metadata.finalizers.filter(f, f != 'batch.kubernetes.io/job-tracking')")
+
+
 def resources(value):
     """Return definitions only. Never create a policy, binding or authority."""
     config = storage_contract.validate(value)
@@ -138,6 +164,7 @@ def resources(value):
                 "params.data[variables.key+'bootstrapSecretUID'].matches('^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$') && "
                 "params.data[variables.key+'bootstrapSHA256'].matches('^[a-f0-9]{64}$')))")
         variables.append({'name':'approved', 'expression':approved})
+        variables.append({'name':'terminalJobCleanup', 'expression':terminal_job_finalizer_cleanup()})
         rules = []
         def check(expression, reason):
             rules.append({'expression':expression, 'message':reason, 'reason':'Forbidden'})
@@ -190,7 +217,7 @@ def resources(value):
               'ConfidentialStorageGateRejected')
         check("oldObject == null || ((variables.initdata == variables.previousInitdata && variables.targets == variables.previousTargets) || "
               "request.userInfo.username in "+users+")", 'ConfidentialStorageStagingRequiresAdministrator')
-        check("(variables.gated && !variables.hasInitdata && variables.previousInitdata == '') || variables.approved",
+        check("variables.terminalJobCleanup || (variables.gated && !variables.hasInitdata && variables.previousInitdata == '') || variables.approved",
               'ConfidentialStorageApprovalMissing')
         target = " + ',' + ".join("'/var/lib/kubelet/pods/' + object.metadata.uid + "+attestation.canonical('/volumes/kubernetes.io~csi/'+v['pvName']+'/mount') for v in config['storage']['volumes'])
         check("(variables.targets == '' && variables.gated && !variables.hasInitdata) || "

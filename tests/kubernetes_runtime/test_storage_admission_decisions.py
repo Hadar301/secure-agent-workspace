@@ -88,6 +88,70 @@ def decisions(config, enrolled):
         assigned=copy.deepcopy(running); assigned['spec']['nodeName']=config['transportNode']['name']
         append(role+'-assigned-metadata-update',assigned,assigned,creator,True,approved)
         append(role+'-cannot-bypass-binding',assigned,running,creator,False,approved)
+        # Revocation must stop launches without blocking terminal Job tracking.
+        terminal=copy.deepcopy(assigned)
+        terminal['status']={'phase':'Failed'}
+        terminal['metadata']['finalizers']=['batch.kubernetes.io/job-tracking']
+        cleaned=copy.deepcopy(terminal);cleaned['metadata']['finalizers']=[]
+        append(role+'-terminal-job-bookkeeping',cleaned,terminal,creator,role=='initializer')
+        if role=='initializer':
+            for phase in ('Succeeded','Failed'):
+                for controller in (creator,'system:kube-controller-manager'):
+                    for omitted in (False,True):
+                        old=copy.deepcopy(terminal);old['status']['phase']=phase
+                        new=copy.deepcopy(old)
+                        if omitted:new['metadata'].pop('finalizers')
+                        else:new['metadata']['finalizers']=[]
+                        append('terminal-'+phase+'-'+controller.rsplit(':',1)[-1]+'-'+str(omitted),new,old,controller,True)
+            old=copy.deepcopy(terminal)
+            old['metadata']['finalizers']=['example.test/keep-before','batch.kubernetes.io/job-tracking','example.test/keep-after']
+            new=copy.deepcopy(old);new['metadata']['finalizers']=['example.test/keep-before','example.test/keep-after']
+            append('terminal-preserves-foreign-finalizers',new,old,creator,True)
+            for phase in ('Succeeded', 'Failed'):
+                for omitted in (False, True):
+                    old=copy.deepcopy(terminal);old['status']={'phase':phase}
+                    old['metadata']['finalizers']=['batch.kubernetes.io/job-tracking']
+                    old['metadata']['deletionTimestamp']='2030-01-01T00:00:00Z'
+                    new=copy.deepcopy(old)
+                    if omitted:del new['metadata']['finalizers']
+                    else:new['metadata']['finalizers']=[]
+                    append(role+'-revoked-'+phase+'-finalizer-'+str(omitted),new,old,creator,True)
+            old=copy.deepcopy(terminal);old['status']={'phase':'Succeeded'}
+            old['metadata']['finalizers']=['batch.kubernetes.io/job-tracking']
+            new=copy.deepcopy(old);new['metadata'].pop('finalizers')
+            append(role+'-succeeded-before-deletion',new,old,'system:kube-controller-manager',True)
+            for change in ('admin','foreign-controller','pending','running','changed-status','changed-image',
+                           'changed-label','changed-annotation','changed-owner','changed-uid','changed-name',
+                           'added-deletion','changed-grace','changed-finalizer','added-finalizer','unchanged-finalizer',
+                           'missing-tracking','duplicate-tracking','removed-foreign-finalizer','reordered-foreign-finalizers',
+                           'changed-initdata','release-gate','replacement-authority','changed-authority-header'):
+                old=copy.deepcopy(terminal);new=copy.deepcopy(cleaned);user=creator;params=copy.deepcopy(header)
+                if change=='admin':user='admin@example.test'
+                elif change=='foreign-controller':user='system:serviceaccount:example:foreign'
+                elif change in ('pending','running'):old['status']['phase']=new['status']['phase']=change.title()
+                elif change=='changed-status':new['status']['reason']='changed'
+                elif change=='changed-image':new['spec']['containers'][0]['image']='registry.example.test/changed:denied'
+                elif change=='changed-label':new['metadata']['labels']['example.test/change']='denied'
+                elif change=='changed-annotation':new['metadata']['annotations']['example.test/change']='denied'
+                elif change=='changed-owner':new['metadata']['ownerReferences'][0]['uid']='99999999-9999-4999-8999-999999999999'
+                elif change=='changed-uid':new['metadata']['uid']='99999999-9999-4999-8999-999999999999'
+                elif change=='changed-name':new['metadata']['name']='changed'
+                elif change=='added-deletion':new['metadata']['deletionTimestamp']='2030-01-01T00:00:00Z'
+                elif change=='changed-grace':new['metadata']['deletionGracePeriodSeconds']=0
+                elif change=='changed-finalizer':new['metadata']['finalizers']=['example.test/replacement']
+                elif change=='added-finalizer':new['metadata']['finalizers']=['batch.kubernetes.io/job-tracking','example.test/new']
+                elif change=='unchanged-finalizer':new['metadata']['finalizers']=copy.deepcopy(old['metadata']['finalizers'])
+                elif change=='missing-tracking':old['metadata']['finalizers']=[]
+                elif change=='duplicate-tracking':old['metadata']['finalizers']*=2
+                elif change=='removed-foreign-finalizer':old['metadata']['finalizers'].append('example.test/keep')
+                elif change=='reordered-foreign-finalizers':
+                    old['metadata']['finalizers']=['example.test/one','batch.kubernetes.io/job-tracking','example.test/two']
+                    new['metadata']['finalizers']=['example.test/two','example.test/one']
+                elif change=='changed-initdata':new['metadata']['annotations'][a.ANNOTATION]='changed-public-policy'
+                elif change=='release-gate':old['spec']['schedulingGates']=copy.deepcopy(config['pods'][role]['spec']['schedulingGates'])
+                elif change=='replacement-authority':params['metadata']['uid']='99999999-9999-4999-8999-999999999999'
+                elif change=='changed-authority-header':params['data']['boundarySHA256']='f'*64
+                append('terminal-denies-'+change,new,old,user,False,params)
     supervisor={'metadata':{'labels':{'openshell.ai/boundary-role':'supervisor'}},'spec':{'serviceAccountName':'normal-supervisor'}}
     append('ordinary-supervisor-stays-in-parent-policy',supervisor,None,'parent-controller',True)
     return policy,cases

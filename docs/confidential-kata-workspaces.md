@@ -2393,3 +2393,50 @@ permanent terminal bookkeeping is corrected and reviewed. Do not increase a
 runtime timeout or remove measured policy checks to bypass this limit.
 Source tests and admission dry-runs do
 not establish confidential guest or workspace acceptance.
+
+
+### Prepare an Azure user-data size bound
+
+The experimental storage path uses TOML literal strings where they preserve
+all component bytes. Other strings use escaped TOML strings. The storage policy
+keeps its complete generator-source snapshot and every guest data field. A
+fixed JSON key order places repeated OCI data near each other for gzip. The
+ordinary encoder retains its prior bytes. No guest allow rule is removed.
+
+Use the read-only artifact command before requesting a guest launch:
+
+```sh
+uv run --locked python scripts/confidential-artifacts.py azure-userdata-budget \
+  --initdata-artifact prepared-initdata.json \
+  --forwarder-max-bytes <reviewed-byte-ceiling> \
+  --forwarder-max-lines <reviewed-line-ceiling> \
+  --output azure-userdata-budget.json
+```
+
+The calculation matches the cloud-config renderer at the pinned OSC 1.13
+cloud-adapter revision. It reserves the maximum included pull-auth JSON and
+the optional scratch marker. It counts the complete outer base64 payload.
+Oversized input fails with `ConfidentialAzureUserDataTooLarge`. Malformed
+input fails with `ConfidentialAzureUserDataBudgetRejected`. The command reads
+no API credential or Kubernetes Secret and applies no object. Vendor Go
+renderer fixtures include the exact limit and the next rejected size.
+
+The forwarder ceilings are administrator-reviewed length bounds, not private
+configuration values. Verify them for the exact approved platform and network
+configuration. A returned calculation explicitly leaves platform verification
+and launch approval false. It cannot qualify a guest or replace the final
+launch checks. Keep Make, GitOps and RHDH qualification gates closed until the
+complete live preparation passes. Automatic integration of this new size proof
+with those final launch paths remains pending.
+
+The historical initializer replay shrank from 40,600 to 32,164 annotation
+bytes. Its complete conservative payload was 64,868 bytes for the proposed
+candidate ceilings, including maximum pull-auth data. The unchanged vendor
+renderer reproduced this result. This is a local replay, not a new live launch.
+Changed init-data and checker source require fresh measured artifacts and
+vendor reference verification before another activation review.
+
+The permanent terminal Job rule permits only the two existing Job-controller
+identities to remove one tracking finalizer from an unchanged terminal Pod.
+It preserves all other admission checks and foreign finalizers. Its source
+tests pass. It has not been activated on the live cluster.

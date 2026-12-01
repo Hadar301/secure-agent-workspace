@@ -7,6 +7,7 @@ import io
 import json
 import re
 import ssl
+import tomllib
 import uuid
 from datetime import datetime, timezone
 from http.client import HTTPException
@@ -829,15 +830,22 @@ def _guest_components(cfg, owner, registration, policy):
     return {"aa.toml": aa, "cdh.toml": cdh, "policy.rego": policy}
 
 
-def encode_initdata(values):
+def encode_initdata(values, *, compact=False):
     """Encode the three supported public guest components deterministically."""
-    if (not isinstance(values,dict) or set(values)!={'aa.toml','cdh.toml','policy.rego'}
+    if (type(compact) is not bool or not isinstance(values,dict) or set(values)!={'aa.toml','cdh.toml','policy.rego'}
             or any(not isinstance(v,str) for v in values.values())
             or sum(len(v.encode()) for v in values.values())>1024*1024):
         raise AttestationError('AttestationInitdataRejected')
     # Format follows OSC initdata: only supported guest component keys.
     text = 'version = "0.1.0"\nalgorithm = "sha256"\n[data]\n'
-    text += "".join(json.dumps(k)+" = "+json.dumps(v, ensure_ascii=True)+"\n" for k,v in sorted(values.items()))
+    for key,value in sorted(values.items()):
+        # A literal preserves Rego's JSON and regex backslashes. Fall back to
+        # the legacy escaped form for unsupported literal-string characters.
+        literal = compact and "'" * 3 not in value and not re.search(r'[\x00-\x08\x0b-\x1f\x7f]', value)
+        encoded = "'" * 3 + "\n" + value + "'" * 3 if literal else json.dumps(value, ensure_ascii=not compact)
+        text += json.dumps(key) + " = " + encoded + "\n"
+    if compact and tomllib.loads(text)['data'] != values:
+        raise AttestationError('AttestationInitdataRejected')
     raw = text.encode()
     if len(raw)>1024*1024:
         raise AttestationError('AttestationInitdataRejected')

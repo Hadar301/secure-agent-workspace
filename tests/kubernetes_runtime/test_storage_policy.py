@@ -311,6 +311,57 @@ def test_canonical_encoder_retains_legacy_bytes():
     assert result==a.encode_initdata(values)
 
 
+@pytest.mark.parametrize('text', [
+    '', '\nfirst\nlast\n', 'tab\tvalue', "ends'", "ends''",
+    "contains" + "'" * 3 + "delimiter", 'double"quote\\path',
+    'carriage\r\nreturn', 'control\x00\b\f', 'Unicode: \u03b1 \U0001f512',
+    'fallback Unicode: \x00\U0001f512' + "'" * 3,
+])
+def test_compact_initdata_preserves_every_component_byte(text):
+    import hashlib
+    import tomllib
+    values={'aa.toml':text, 'cdh.toml':'public-cdh\n', 'policy.rego':'package agent_policy\n'+text}
+    compact=a.encode_initdata(values,compact=True)
+    legacy=a.encode_initdata(values)
+    raw=gzip.decompress(base64.b64decode(compact['annotation']))
+    assert tomllib.loads(raw.decode())['data']==values
+    legacy_raw=('version = "0.1.0"\nalgorithm = "sha256"\n[data]\n'+''.join(
+        json.dumps(k)+' = '+json.dumps(v,ensure_ascii=True)+'\n' for k,v in sorted(values.items()))).encode()
+    assert gzip.decompress(base64.b64decode(legacy['annotation']))==legacy_raw
+    assert compact['sha256']==hashlib.sha256(raw).hexdigest()
+    assert compact==a.encode_initdata(dict(reversed(list(values.items()))),compact=True)
+
+
+def test_storage_transport_preserves_full_source_and_guest_policy_data():
+    source={'cluster_config':{'debug':False},'containers':[{'OCI':{'Process':{'Args':['/app'],
+        'Env':['PUBLIC_JSON={"route":"https://model.example.test/v1"}']}}}], 'common':{'name':'source'}}
+    value={'containers':copy.deepcopy(source['containers']), 'saw_crio_source':source,
+           'saw_identity':a.IDENTITY_MARKER, 'saw_storage':{'podUID':'public-synthetic-uid'}}
+    before=copy.deepcopy(value)
+    compact=m._compact_policy_data(value)
+    assert json.loads(compact)==before
+    assert value==before
+    assert json.loads(compact)['saw_crio_source']==source
+    assert a.digest(json.loads(compact))==a.digest(value)
+    assert compact==m._compact_policy_data(dict(reversed(list(value.items()))))
+
+
+def test_compact_bootstrap_binding_keeps_public_identity_and_components(bound):
+    from saw_kubernetes import bootstrap_binding
+    import tomllib
+    values={'aa.toml':'public-aa\n', 'cdh.toml':'public-cdh\n', 'policy.rego':'package agent_policy\n'}
+    initial=a.encode_initdata(values,compact=True)
+    pod,config,objects,_,_=bound
+    identity=bootstrap_binding.capture(pod,config,objects.__getitem__)
+    result=bootstrap_binding.bind_initdata(initial['annotation'],identity,compact=True)
+    decoded=tomllib.loads(gzip.decompress(base64.b64decode(result['annotation'])).decode())['data']
+    assert decoded['aa.toml']==values['aa.toml']
+    assert decoded['cdh.toml']==values['cdh.toml']
+    assert decoded['policy.rego'].startswith(values['policy.rego'])
+    assert result['bootstrapSHA256']==a.digest(identity)
+    bootstrap_binding.verify_initdata(result['annotation'],identity)
+
+
 @pytest.mark.parametrize('change',['extra-component','missing-component','not-text','oversize'])
 def test_canonical_encoder_rejects_unsupported_input(change):
     values={'aa.toml':'public-aa','cdh.toml':'public-cdh','policy.rego':'public-policy'}
@@ -371,3 +422,59 @@ def test_complete_preparation_stays_stable_after_loading_its_reference(enrolled,
     assert second['request']['storageBoundarySHA256']!=first['request']['storageBoundarySHA256']
     assert second['initdata']['annotation']==first['initdata']['annotation']
     assert second['initdata']['sha256']==first['initdata']['sha256']
+
+
+@pytest.mark.parametrize('index',range(4))
+def test_azure_budget_matches_pinned_vendor_go_renderer(index):
+    value=json.loads((Path(__file__).parent/'fixtures/azure_userdata_vendor_sizes.json').read_text())
+    assert value['sourceRevision']==m.AZURE_USERDATA_SOURCE
+    case=value['cases'][index]
+    arguments={'forwarder_bytes':case['forwarderBytes'],'forwarder_lines':case['forwarderLines']}
+    if not case['fits']:
+        with pytest.raises(m.PolicyError,match='^ConfidentialAzureUserDataTooLarge$'):
+            m.azure_userdata_budget(value['inputAnnotation'],**arguments)
+        return
+    result=m.azure_userdata_budget(value['inputAnnotation'],**arguments)
+    assert result['cloudConfigBytesMax']==case['cloudConfigBytes']
+    assert result['base64UserDataBytesMax']==case['base64UserDataBytes']
+    assert result['pullAuthBytesMax']==12288
+    assert result['platformBoundsVerified'] is False
+    assert result['launchApprovalGranted'] is False
+
+
+@pytest.mark.parametrize('size,lines',[(0,1),(-1,1),(10,0),(1,2),(True,1),(10,False),(10.0,1),(1048577,1)])
+def test_azure_budget_rejects_invalid_public_bounds(size,lines):
+    encoded=a.encode_initdata({'aa.toml':'aa','cdh.toml':'cdh','policy.rego':'public-policy'})['annotation']
+    with pytest.raises(m.PolicyError,match='^ConfidentialAzureUserDataBudgetRejected$'):
+        m.azure_userdata_budget(encoded,forwarder_bytes=size,forwarder_lines=lines)
+
+
+def test_azure_budget_reports_safe_failure_without_input():
+    with pytest.raises(m.PolicyError,match='^ConfidentialAzureUserDataBudgetRejected$') as error:
+        m.azure_userdata_budget('PRIVATE_INPUT',forwarder_bytes=128,forwarder_lines=1)
+    assert 'PRIVATE_INPUT' not in str(error.value)
+
+
+@pytest.mark.parametrize('valid',[True,False])
+def test_azure_budget_cli_reads_public_artifact_only(monkeypatch,tmp_path,capsys,valid):
+    import importlib.util
+    import sys
+    path=Path(__file__).resolve().parents[2]/'scripts/confidential-artifacts.py'
+    spec=importlib.util.spec_from_file_location('azure_budget_artifact_cli',path)
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    artifact=tmp_path/'prepared.json';output=tmp_path/'budget.json'
+    encoded=a.encode_initdata({'aa.toml':'aa','cdh.toml':'cdh','policy.rego':'public-policy'})['annotation']
+    artifact.write_text(json.dumps({'initdata':{'annotation':encoded if valid else 'PRIVATE_INPUT'}}))
+    monkeypatch.setattr(sys,'argv',['confidential-artifacts.py','azure-userdata-budget',
+        '--initdata-artifact',str(artifact),'--forwarder-max-bytes','3584','--forwarder-max-lines','64','--output',str(output)])
+    assert module.main()==(0 if valid else 1)
+    captured=capsys.readouterr()
+    assert 'PRIVATE_INPUT' not in captured.out+captured.err
+    if valid:
+        value=json.loads(output.read_text())
+        assert value['launchApprovalGranted'] is False
+        assert value['base64UserDataBytesMax']<=value['limitBytes']
+        assert output.stat().st_mode&0o777==0o600
+    else:
+        assert captured.err.strip()=='ConfidentialAzureUserDataBudgetRejected'
+        assert not output.exists()

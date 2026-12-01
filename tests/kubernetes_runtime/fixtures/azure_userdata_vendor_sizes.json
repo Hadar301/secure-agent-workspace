@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "sourceRepository": "https://github.com/openshift/cloud-api-adaptor",
+  "sourceRevision": "1aec1b36f2fa5120376c78d4f53bb299152aa029",
+  "cloudConfigSourceSHA256": "d0c89d420a7200e6f53e68923c81df76bbf38c7823b6b5bbfa54e228e4d7701d",
+  "inputAnnotation": "H4sIAAAAAAAC/2XJwQqDMBCE4fs+Rdi7QQv21iepItMYktCYlRgLfXsjHj0MDP/3s3kLktRLcas73TIhOsmh+OVsm8ejfzK9ZxSMxIAuskQ+bd0/MZgGYGIz+xvUVmWV+v86WycXwnzhrKpLZbp0SEwHlzLo+IkAAAA=",
+  "sourceMethod": "Unchanged vendor Go CloudConfig.Generate with synthetic content and maximum included pull-auth size. No cluster access or credentials.",
+  "cases": [
+    {
+      "base64UserDataBytes": 22200,
+      "cloudConfigBytes": 16649,
+      "forwarderBytes": 3584,
+      "forwarderLines": 64,
+      "name": "multiline-forwarder",
+      "fits": true
+    },
+    {
+      "base64UserDataBytes": 17088,
+      "cloudConfigBytes": 12815,
+      "forwarderBytes": 128,
+      "forwarderLines": 1,
+      "name": "one-line-forwarder",
+      "fits": true
+    },
+    {
+      "base64UserDataBytes": 65536,
+      "cloudConfigBytes": 49152,
+      "forwarderBytes": 36087,
+      "forwarderLines": 64,
+      "name": "exact-provider-limit",
+      "fits": true
+    },
+    {
+      "base64UserDataBytes": 65540,
+      "cloudConfigBytes": 49153,
+      "forwarderBytes": 36088,
+      "forwarderLines": 64,
+      "name": "over-provider-limit",
+      "fits": false
+    }
+  ]
+}

@@ -25,8 +25,11 @@ def site_for_profile(site, profile):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input","storage-admission","storage-driver","storage-initializer","process-input"])
+    parser.add_argument("action",choices=["initdata","trustee-resources","launch-input","launch-policy","initializer-input","storage-admission","storage-driver","storage-initializer","process-input","azure-userdata-budget"])
     parser.add_argument("--process-inputs", help="Local JSON with public files and preparation inputs")
+    parser.add_argument("--initdata-artifact", help="Public prepared init-data JSON")
+    parser.add_argument("--forwarder-max-bytes", type=int, help="Reviewed byte bound")
+    parser.add_argument("--forwarder-max-lines", type=int, help="Reviewed line bound")
     parser.add_argument("--values")
     parser.add_argument("--owner")
     parser.add_argument("--subject")
@@ -46,7 +49,10 @@ def main():
     parser.add_argument("--job-name")
     parser.add_argument("--publication", help="Reviewed public harness/model publication JSON")
     args=parser.parse_args()
-    if args.action in ("launch-input", "launch-policy"):
+    if args.action == "azure-userdata-budget":
+        if not args.initdata_artifact or not args.output or args.forwarder_max_bytes is None or args.forwarder_max_lines is None:
+            parser.error("azure-userdata-budget requires --initdata-artifact, both forwarder bounds and --output")
+    elif args.action in ("launch-input", "launch-policy"):
         if not args.pod or not args.output or (args.action == "launch-policy" and not args.policy):
             parser.error("launch actions require --pod and --output; launch-policy also requires --policy")
     elif args.action in {"storage-admission","storage-driver","storage-initializer"}:
@@ -63,6 +69,27 @@ def main():
     if args.publication and args.action != "initializer-input":
         parser.error("--publication is only valid for initializer-input")
     try:
+        if args.action == "azure-userdata-budget":
+            sys.path.insert(0,str(ROOT/"kubernetes-runtime"))
+            from saw_kubernetes import storage_policy
+            try:
+                with open(args.initdata_artifact,"rb") as stream:
+                    raw=stream.read(2*1024*1024+1)
+                if len(raw)>2*1024*1024:raise ValueError()
+                artifact=json.loads(raw)
+                result=storage_policy.azure_userdata_budget(artifact["initdata"]["annotation"],
+                    forwarder_bytes=args.forwarder_max_bytes,forwarder_lines=args.forwarder_max_lines)
+                fd=os.open(args.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                with os.fdopen(fd,"w") as stream:
+                    stream.write(json.dumps(result,sort_keys=True,separators=(",",":"))+"\n")
+            except storage_policy.PolicyError as error:
+                print(str(error),file=sys.stderr)
+                return 1
+            except (OSError,ValueError,TypeError,KeyError,RecursionError):
+                print("ConfidentialAzureUserDataBudgetRejected",file=sys.stderr)
+                return 1
+            print("Prepared a size bound; platform verification and launch approval remain required.")
+            return 0
         if args.action == "process-input":
             sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
             from saw_kubernetes.compiler import prepare_confidential_process, ContractError

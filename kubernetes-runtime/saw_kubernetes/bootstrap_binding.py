@@ -160,14 +160,14 @@ def _initdata(encoded):
     return value
 
 
-def bind_initdata(encoded, identity):
+def bind_initdata(encoded, identity, *, compact=False):
     """Add a public constant to the measured policy. Add no allow rule or file."""
     try:
         identity=reference(identity); value=_initdata(encoded)
         policy=value['data']['policy.rego']
         if CONSTANT in policy: raise ValueError()
         value['data']['policy.rego']=policy.rstrip()+'\n\n'+CONSTANT+' := '+a.canonical(identity)+'\n'
-        result=a.encode_initdata(value['data'])
+        result=a.encode_initdata(value['data'],compact=compact)
         verify_initdata(result['annotation'],identity)
         return {**result,'bootstrapSHA256':a.digest(identity)}
     except Exception:

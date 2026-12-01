@@ -115,6 +115,63 @@ def _unique(pairs):
     return result
 
 
+# Public source used by OSC 1.13's deployed Azure user-data renderer.
+AZURE_USERDATA_SOURCE = '1aec1b36f2fa5120376c78d4f53bb299152aa029'
+AZURE_USERDATA_LIMIT = 64 * 1024
+AZURE_PULL_AUTH_LIMIT = 12288
+
+
+def azure_userdata_budget(encoded, *, forwarder_bytes, forwarder_lines):
+    """Bound the complete vendor payload without reading private values.
+
+    The caller must prove that the forwarder length bounds cover its pinned
+    platform. This calculation does not verify those bounds or grant launch.
+    Reserve the largest included, compact JSON auth file and the optional
+    scratch marker. Assume no content ends in a newline, the larger form.
+    """
+    try:
+        from . import launch_approval
+        digest=launch_approval.initdata_sha256(encoded)
+        if (type(forwarder_bytes) is not int or type(forwarder_lines) is not int
+                or not 1 <= forwarder_lines <= forwarder_bytes <= 1024*1024):
+            raise ValueError()
+        entries=[('/run/peerpod/apf.json',forwarder_bytes,forwarder_lines),
+                 ('/run/peerpod/auth.json',AZURE_PULL_AUTH_LIMIT,1),
+                 ('/run/peerpod/initdata',len(encoded.encode('ascii')),1),
+                 ('/run/peerpod/scratch-space.marker',0,0)]
+        total=len('#cloud-config\n\nwrite_files:')+1
+        for path,size,lines in entries:
+            total+=len('\n  - path: '+path)
+            if size:
+                total+=len('\n    content: |')+size+6*lines+1
+        encoded_size=4*((total+2)//3)
+        if encoded_size>AZURE_USERDATA_LIMIT:
+            raise PolicyError('ConfidentialAzureUserDataTooLarge')
+        return {'schemaVersion':1,'provider':'azure','sourceRevision':AZURE_USERDATA_SOURCE,
+            'calculation':'conservative-upper-bound','initdataSHA256':digest,
+            'initdataAnnotationBytes':len(encoded),'forwarderBytesMax':forwarder_bytes,
+            'forwarderLinesMax':forwarder_lines,'pullAuthBytesMax':AZURE_PULL_AUTH_LIMIT,
+            'cloudConfigBytesMax':total,'base64UserDataBytesMax':encoded_size,
+            'limitBytes':AZURE_USERDATA_LIMIT,'platformBoundsVerified':False,
+            'launchApprovalGranted':False}
+    except PolicyError:raise
+    except Exception:
+        raise PolicyError('ConfidentialAzureUserDataBudgetRejected') from None
+
+def _compact_policy_data(value):
+    """Change only JSON key order to keep repeated OCI data near in gzip.
+
+    Keep the full generator snapshot and every runtime field. This format is
+    for the guest transport only; hashes still use the canonical JSON helper.
+    """
+    ordered=json.loads(a.canonical(value))
+    source=ordered['saw_crio_source']
+    source={'containers':source['containers'],**{k:v for k,v in source.items() if k!='containers'}}
+    transport={'containers':ordered['containers'],'saw_crio_source':source}
+    transport.update({k:v for k,v in ordered.items() if k not in transport})
+    return json.dumps(transport,separators=(',',':'),ensure_ascii=True)
+
+
 def _compile(pod, document, config, generated, runtime_profile):
     """Internal adapter. Only prepare() can obtain its trusted tool output."""
     from . import crio_policy, storage_runtime_policy as adapter, storage_contract
@@ -215,7 +272,7 @@ def _compile(pod, document, config, generated, runtime_profile):
         adapter.adapt_local_volumes(result,document['spec']['securityContext']['fsGroup'],{
             'azure-disk-helper':{'/csi':'socket','/tmp':'tmp'},'volume-wrapper':{'/csi':'socket'}})
         result['saw_identity']=a.IDENTITY_MARKER
-        return rules+'\n\npolicy_data := '+a.canonical(result).replace(json.dumps(a.IDENTITY_MARKER),a.IDENTITY_MARKER)+'\n'
+        return rules+'\n\npolicy_data := '+_compact_policy_data(result).replace(json.dumps(a.IDENTITY_MARKER),a.IDENTITY_MARKER)+'\n'
     except Exception:
         raise PolicyError('ConfidentialStoragePolicyOutputRejected') from None
 
@@ -251,11 +308,11 @@ def prepare_initdata(pod, config, read, runtime_profile):
         identity.update(slot=original['workspace']+'/'+original['sandbox'],role=role)
         policy=prepared['policy'].replace(a.IDENTITY_MARKER,a.canonical(identity))
         components=a._guest_components(config['attestation'],original['owner'],original['registration'],policy)
-        encoded=a.encode_initdata(components)
+        encoded=a.encode_initdata(components,compact=True)
         reference=prepared['request'].get('bootstrapReference')
         if reference is not None:
             if role!='workload': raise ValueError()
-            encoded=bootstrap_binding.bind_initdata(encoded['annotation'],reference)
+            encoded=bootstrap_binding.bind_initdata(encoded['annotation'],reference,compact=True)
         decoded=bootstrap_binding._initdata(encoded['annotation'])
         final_policy=decoded['data']['policy.rego']
         return {**prepared,'policy':final_policy,'policySHA256':hashlib.sha256(final_policy.encode()).hexdigest(),

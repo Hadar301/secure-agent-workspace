@@ -63,7 +63,7 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
     sha256: 80380da16be8b98b203dbb01e35bdf7a4156ebced3aa6ad5290fc946490d5e5a
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
-    sha256: 732f065099ad107c03fcdfeda1e15ed06361127c5ddf30627159278a3f59b68a
+    sha256: 6f7fb6d6a54b1588bcec1cb8118c990305719cdc3e7ef7719ce1da66c2bc30d4
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
     sha256: d0cf289e52510b01108ec44f6f501d6397b39cc19742189a7073f5181816ec43
   - path: deploy/confidential/pod-fields/main.go
@@ -81,15 +81,15 @@ experimentalStorageLaunch:
   - path: scripts/saw-confidential-launch.py
     sha256: 794d83f9ccadb881662065a73e3a5bfef6d2de55377de8826bf780eb66419fa0
   - path: kubernetes-runtime/saw_kubernetes/bootstrap_binding.py
-    sha256: 06b6dad01974866ea9ba9f55feff6f80eaae617f3566d60ebf90f39a6ca256f7
+    sha256: 366faf795eb73c7937feda17e7e5d7bdb6077003ba93ccc2e31f047a5466dda4
   - path: kubernetes-runtime/saw_kubernetes/launch_approval.py
     sha256: 9f9ab8dd1d4f9d1df884b63fa77e29bf98530c78a2b2fb577c08ab0fd1eaf8d4
   - path: scripts/confidential-artifacts.py
-    sha256: 6af527cbde88e2be34f8890d2fc2497b6bbef48db97f5fa04020b64bd075b11d
+    sha256: 3cbfef635ff294e8898cb64e5f0c6d4da97a448b14e6d10e8b768ce2b56f2529
   - path: deploy/confidential/admission-test/secret_template_test.go
     sha256: a2b7de9846692bb57583780b83cd7104a1e750b1f2cf8582dbef6e0bc4e2df5d
   - path: kubernetes-runtime/saw_kubernetes/storage_policy.py
-    sha256: 7fc816a33d92b9bcfe503794ac680e558f50ce5b426094137b3e4fa07539a29d
+    sha256: affe92bcd8c7340f9dc9318b2bc89d092fc57dae7d40606bc98eb8a99917b596
   - path: kubernetes-runtime/saw_kubernetes/storage_runtime_policy.py
     sha256: 229ce25e9bd7f5f941f9f98068c098bc9c903f6b056a03f25d3e05c509b1d665
   - path: kubernetes-runtime/saw_kubernetes/policy_assets/rules.rego
@@ -162,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: aeab1b10ec53e9dd9ff826c666b99c795b30f36090a77b64c3f467e77833442d
+    sourceSHA256: e03662dfb9976c289fb70030dd9e052e0dfc7baf94e641167b7e4a540b16b065
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false
