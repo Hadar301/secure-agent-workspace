@@ -99,9 +99,9 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/storage_lifecycle.py
     sha256: b1128278fb46b292828ae32ee641d4c117a5f2c8413e539498131d1b4f5e434b
   - path: kubernetes-runtime/saw_kubernetes/compiler.py
-    sha256: dcb2f7cf6428e13d6d9d188d7f59c450c13f0cbfaa09b2f6d75d3d4e31827ff2
+    sha256: a7fbedc522d2bf8828cbeec15c442bcd190c871772596254e86d6fd94b873179
   - path: kubernetes-runtime/saw_kubernetes/boundary.py
-    sha256: 2457700ea18f4b70e7f414a0e750eec1ba0cf1e8e18fd473ee7a0f334228bb10
+    sha256: 38311f69b76680b968ff5834b406cd758e3900cdd42177dcb89cf037e55ed570
   - path: kubernetes-runtime/saw_kubernetes/adapters.py
     sha256: aececa6fa83b1b4ba8e42a5d6fd569a80e57e497a688136912efeda83db291c8
   - path: kubernetes-runtime/saw_kubernetes/reconcile.py
@@ -113,13 +113,13 @@ experimentalStorageLaunch:
   - path: kubernetes-runtime/saw_kubernetes/storage_approval.py
     sha256: 4bf8b238537c274a35b16c975a19c6bede9bf46a0f4d6fe01051ed29cb23819f
   - path: charts/saw-portal-container/templates/stack.yaml
-    sha256: 54efc1c7edb2f32acf8595a2d94d551225da1a3c2caa0e30a33f9aef9e0102be
+    sha256: b2d475ac7b2ca15568500d85954d574d05d021cde194e1fcb34fa116222f5b0a
   - path: charts/saw-portal-container/templates/auto-enroll.yaml
     sha256: 7ac78fb2d8c635dbe6551ffcf4ed309afa87abd9fa57ee1332fc2914cad014f4
   - path: charts/saw-portal-container/templates/enrolled-runtime.yaml
     sha256: b3c5f43aae8106d1884e5f65c13c4d2b188d945392f923d5c6e6c9787e755322
   - path: charts/saw-portal-container/files/enroll.py
-    sha256: 21af948def43b0d23b23c7d53e3f7e821e52ddf29202c63a497165886f515d29
+    sha256: 25aa44e2c8f896fd3e917d9cfebc08313a2c9aa7d54036f9fb8a24f20a424e01
   - path: charts/saw-users/files/workspace.py
     sha256: d71de9981342788c37a7e2aafaff9770542511b116e116fcd7a5bc3dc88e1dc4
   - path: charts/saw-kubernetes-controller/templates/controller.yaml
@@ -129,7 +129,7 @@ experimentalStorageLaunch:
   - path: charts/openshell-saw-kubernetes/values.schema.json
     sha256: 7274d66651d37b3fbe4635193212e5d99b94b7cab28d89fb497aada70664a6ba
   - path: deploy/confidential/openshell-confidential.patch
-    sha256: 0947bcc5d6b5433c66a01cee749a1fe88b85122fb105906d3b5ea78f8e6e0698
+    sha256: d936e886a1001995030c931b9ee1c41aabe02cbe050573366d4b23c985d828b2
   - path: charts/saw-users/templates/projector.yaml
     sha256: 940e0032c5c574d7bde884a4f8f9b448d8658ca3eed27cb5b951ff052af86f38
   - path: charts/openshell-rhdh/files/workspace.py
@@ -162,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: d74603e9bdf11ebcc458a04a80b0ed39bcc6a32a55e03f8267f37863ba2d1cf2
+    sourceSHA256: dd8b8b6c577869ccaad6236f5e5e4945bb2af34df4e393b511ef4b1be4b027c0
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false
