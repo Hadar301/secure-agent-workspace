@@ -41,9 +41,20 @@ changes, repeated failure and safe delete errors.
 The native source candidate has one canonical resolver file. See
 [its test and source preparation guide](../deploy/confidential/native-credentials-test/README.md).
 The build preparation verifies the pinned OpenShell revision, clean state,
-patch hashes and applicability. It does not build or deploy an image. The
-existing provider proxy remains active. Native driver configuration, enrollment,
-image publication and live replacement still require integration and review.
+patch hashes and applicability. On 2026-12-02, the pinned source and patch
+checks passed, the offline Cargo check passed, and one native CDH contract test
+passed. The local AMD64 supervisor image built and passed no-network `--help`
+and `--version` smoke checks. Its local image ID is
+`afc7930a37a20fe58379593ecb838a438cc10102f377cadb0c8f96140529a2c8`. It is
+not signed, published or deployed. The existing provider proxy remains active
+until equivalent release, isolation and placeholder tests pass.
+
+The authenticated Jira page showed APPENG-6909 as In Progress on 2026-12-02.
+It requires the existing Confidential Inference service to use the supervisor
+without exposing its credential to the agent. Jira still names the missing
+upstream CDH client. The branch now contains a native resolver, but no
+successful request through a deployed supervisor has been recorded. An NVIDIA
+provider response does not close this separate acceptance gate.
 
 Matan's [Trustee prerequisite PR #178](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/pull/178)
 merged into upstream main on 2026-12-01. This branch includes that merge.
@@ -56,6 +67,9 @@ OpenShell issue #6069 affects application egress after startup. The pinned
 sandbox carry contains its auxv warm-up workaround. Qualify allowed and denied
 egress plus telemetry on the actual guest kernel before provider use. The
 current sandbox startup timeout has not been attributed to that application bug.
+Upstream closed #6069 in [PR #6076](https://github.com/ai-openshell/openshell/pull/6076)
+and released the fix in OpenShell v0.1.11. SAW still pins the custom 0.1.10
+sandbox carry; qualify a compatible v0.1.11 image set before replacing it.
 
 ## Current integration
 
