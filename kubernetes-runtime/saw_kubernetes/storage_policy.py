@@ -230,8 +230,16 @@ def _compile(pod, document, config, generated, runtime_profile):
                 if env.count(entry['name']+'='+entry['value'])!=1: raise ValueError()
             mounts=oci['Mounts']; destinations=[v['destination'] for v in mounts]
             requested={v['mountPath'] for v in spec.get('volumeMounts',[])}
+            allowed_defaults=defaults|({storage_contract.HELPER_TERMINATION_PATH}
+                if name=='azure-disk-helper' else set())
             if (len(set(destinations))!=len(destinations) or not requested.issubset(destinations)
-                    or set(destinations)-requested-defaults): raise ValueError()
+                    or set(destinations)-requested-allowed_defaults): raise ValueError()
+            if name=='azure-disk-helper' and spec.get('terminationMessagePath')==storage_contract.HELPER_TERMINATION_PATH:
+                termination,=[v for v in mounts if v['destination']==storage_contract.HELPER_TERMINATION_PATH]
+                expected={'destination':storage_contract.HELPER_TERMINATION_PATH,
+                    'source':'$(sfprefix)'+storage_contract.HELPER_TERMINATION_PATH.rsplit('/',1)[-1]+'$',
+                    'type_':'bind','options':['rbind','rprivate','rw']}
+                if termination!=expected: raise ValueError()
             if privileged and name!='azure-disk-helper': raise ValueError()
             roles[name]={'uid':uid,'noNewPrivileges':not privileged,
                 'rootfsPropagation':'rshared' if name=='azure-disk-helper' else

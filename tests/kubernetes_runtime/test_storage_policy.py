@@ -119,7 +119,15 @@ def fixture_generated(document,role):
     for container in data['containers']:
         annotations=container['OCI']['Annotations']
         name=annotations.get('io.kubernetes.cri.container-name')
-        if name in specs: annotations['io.kubernetes.cri.image-name']=specs[name]['image']
+        if name in specs:
+            annotations['io.kubernetes.cri.image-name']=specs[name]['image']
+            container['OCI']['Process']['Args']=(specs[name].get('command',[])
+                +specs[name].get('args',[]))
+            if name=='azure-disk-helper' and specs[name].get('terminationMessagePath')==storage_contract.HELPER_TERMINATION_PATH:
+                container['OCI']['Mounts'].append({
+                    'destination':storage_contract.HELPER_TERMINATION_PATH,
+                    'source':'$(sfprefix)'+storage_contract.HELPER_TERMINATION_PATH.rsplit('/',1)[-1]+'$',
+                    'type_':'bind','options':['rbind','rprivate','rw']})
     return data
 
 
@@ -169,6 +177,28 @@ def test_prepare_checks_both_complete_reserved_shapes(monkeypatch,enrolled,role)
         app=actual['agent']
         assert any(s['driver']=='ephemeral' and s['source']=='tmpfs' for s in app['storages'])
         assert actual['saw-volume-readiness']['OCI']['Process']['User']['UID']==65534
+
+
+@pytest.mark.parametrize('change',['none','source','type','options','missing','duplicate'])
+def test_helper_termination_mount_is_fixed(monkeypatch,enrolled,change):
+    pod,config,objects=reserved(enrolled,'initializer')
+    def mutate(data):
+        helper=next(c for c in data['containers']
+                    if c['OCI']['Annotations'].get('io.kubernetes.cri.container-name')=='azure-disk-helper')
+        mount=next(m for m in helper['OCI']['Mounts']
+                   if m['destination']==storage_contract.HELPER_TERMINATION_PATH)
+        if change=='source': mount['source']='/foreign'
+        elif change=='type': mount['type_']='tmpfs'
+        elif change=='options': mount['options']=['rbind','rprivate','ro']
+        elif change=='missing': helper['OCI']['Mounts'].remove(mount)
+        elif change=='duplicate': helper['OCI']['Mounts'].append(copy.deepcopy(mount))
+    fake_generated(monkeypatch,'initializer',mutate)
+    if change=='none':
+        result=m.prepare(pod,config,objects.__getitem__,PROFILE)
+        assert result['status']=='prepared-unqualified'
+    else:
+        with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicyOutputRejected$'):
+            m.prepare(pod,config,objects.__getitem__,PROFILE)
 
 
 @pytest.mark.parametrize('change',['command','uid','groups','capabilities','image','extra-mount','foreign-role','exec','defaults','pvc'])
