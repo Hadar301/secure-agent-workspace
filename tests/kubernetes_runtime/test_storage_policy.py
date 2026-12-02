@@ -196,6 +196,14 @@ def test_helper_termination_mount_is_fixed(monkeypatch,enrolled,change):
     if change=='none':
         result=m.prepare(pod,config,objects.__getitem__,PROFILE)
         assert result['status']=='prepared-unqualified'
+        data=json.loads(result['policy'].rsplit('\n\npolicy_data := ',1)[1].replace(a.IDENTITY_MARKER,'null'))
+        helper=next(c for c in data['containers']
+                    if c['OCI']['Annotations'].get('io.kubernetes.cri.container-name')=='azure-disk-helper')
+        mount,=[m for m in helper['OCI']['Mounts']
+                if m['destination']==storage_contract.HELPER_TERMINATION_PATH]
+        assert mount=={'destination':storage_contract.HELPER_TERMINATION_PATH,
+            'source':'$(sfprefix)'+storage_contract.HELPER_TERMINATION_PATH.rsplit('/',1)[-1]+'$',
+            'type_':'bind','options':['rbind','rprivate','rw','bind']}
     else:
         with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicyOutputRejected$'):
             m.prepare(pod,config,objects.__getitem__,PROFILE)

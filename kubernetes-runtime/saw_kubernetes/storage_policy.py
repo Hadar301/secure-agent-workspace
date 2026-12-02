@@ -240,6 +240,9 @@ def _compile(pod, document, config, generated, runtime_profile):
                     'source':'$(sfprefix)'+storage_contract.HELPER_TERMINATION_PATH.rsplit('/',1)[-1]+'$',
                     'type_':'bind','options':['rbind','rprivate','rw']}
                 if termination!=expected: raise ValueError()
+                # CRI-O adds this exact option to the runtime mount. Keep the
+                # measured path fixed, but make the guest policy match OCI.
+                termination['options']=['rbind','rprivate','rw','bind']
             if privileged and name!='azure-disk-helper': raise ValueError()
             roles[name]={'uid':uid,'noNewPrivileges':not privileged,
                 'rootfsPropagation':'rshared' if name=='azure-disk-helper' else

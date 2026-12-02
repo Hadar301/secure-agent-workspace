@@ -89,7 +89,7 @@ experimentalStorageLaunch:
   - path: deploy/confidential/admission-test/secret_template_test.go
     sha256: a2b7de9846692bb57583780b83cd7104a1e750b1f2cf8582dbef6e0bc4e2df5d
   - path: kubernetes-runtime/saw_kubernetes/storage_policy.py
-    sha256: b284835a94f49f3285f11cb3c2bebaa6b5a8a4020754e27c51d1ab30e5110710
+    sha256: 2646fd1124747c719785f3c0fdbf4fae9b7ed659c798a06415d49121182146df
   - path: kubernetes-runtime/saw_kubernetes/storage_runtime_policy.py
     sha256: 229ce25e9bd7f5f941f9f98068c098bc9c903f6b056a03f25d3e05c509b1d665
   - path: kubernetes-runtime/saw_kubernetes/policy_assets/rules.rego
@@ -162,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: 7b1d1b2a62525a7a7a0446b4102b6daca87806fe38dbfbeac0bffdbae4423ab5
+    sourceSHA256: 953cca5f510c04cfb1155fb053db282ecbd65828daebc72cbbf880e5baf9eb03
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false
