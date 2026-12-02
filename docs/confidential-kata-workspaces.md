@@ -56,6 +56,11 @@ upstream CDH client. The branch now contains a native resolver, but no
 successful request through a deployed supervisor has been recorded. An NVIDIA
 provider response does not close this separate acceptance gate.
 
+OpenShell issue [#6139](https://github.com/ai-openshell/openshell/issues/6139)
+was checked on 2026-12-02. It is in Backlog with `state:triage-needed`, no
+assignee and no linked pull request. Its body describes a design proposal.
+Keep SAW's resolver as a local carry patch while the upstream path is reviewed.
+
 Matan's [Trustee prerequisite PR #178](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/pull/178)
 merged into upstream main on 2026-12-01. This branch includes that merge.
 The optional bootstrap stays disabled by default. Reuse the existing installed
