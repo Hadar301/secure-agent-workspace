@@ -26,11 +26,14 @@ pinned dependency versions. It does not build, publish or activate an image.
 
 ## Local image build
 
-Build the candidate only from a clean Linux AMD64 OpenShell checkout at the
-pinned revision. The builder creates a temporary Git clone, applies the
-verified patches, builds the supervisor binary, then copies it into the
-digest-pinned runtime base from OpenShell's supervisor Dockerfile. The source
-checkout remains unchanged.
+Build the candidate from a clean OpenShell checkout at the pinned revision.
+The builder creates a temporary Git clone and applies the verified patches.
+It uses the pinned Rust 1.95 AMD64 builder image on Linux AMD64 and Apple
+Silicon. On Apple Silicon, Podman runs the builder with AMD64 emulation. The
+builder copies `libgcc_s.so.1` from that pinned image into the Distroless
+runtime, which does not include the library. The source checkout stays
+unchanged. The builder installs the pinned CMake package and may fetch locked
+public Cargo dependencies.
 
 ```sh
 uv run --locked python scripts/build-native-confidential-supervisor.py \
@@ -39,8 +42,10 @@ uv run --locked python scripts/build-native-confidential-supervisor.py \
 ```
 
 This creates a local image only. It does not sign, publish, deploy or qualify
-the image. The candidate has not been built or qualified. The builder needs a
-local OpenShell checkout at the exact revision in `source-lock.yaml`.
+the image. The candidate built locally on 2026-12-02, but it remains
+unqualified. The builder needs a local OpenShell checkout at the exact revision
+in `source-lock.yaml`. On Apple Silicon, it requires Podman and AMD64
+emulation.
 
 ## Tests
 

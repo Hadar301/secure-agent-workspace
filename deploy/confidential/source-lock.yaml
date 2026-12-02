@@ -245,11 +245,15 @@ nativeCredentials:
   - path: deploy/confidential/native-credentials.rs
     sha256: 0914db1ccd9ccb66998f87d31ce0d5b186430e4da34cc546c11f7dd363792f31
   imageBuild:
-    status: local-build-recipe-only
+    status: local-candidate-built-unqualified
     platform: linux/amd64
     baseImage: pinned-source:deploy/docker/Dockerfile.supervisor
+    amd64BuilderImage: docker.io/library/rust:1.95.0-bookworm@sha256:4c2fd73ef19c5ef9d54bee03b06b2839a392604fbfcd578ed948b71b37c1d7fb
+    builderPlatform: linux/amd64
+    cmakePackage: cmake=3.25.1-1
+    amd64RuntimeLibraryPath: /lib/x86_64-linux-gnu/libgcc_s.so.1
     publication: false
     liveActivation: false
     files:
     - path: scripts/build-native-confidential-supervisor.py
-      sha256: bb18874ac90e372ecbfe28debff637df7d7944f1207accb91526dd83f7ae33fa
+      sha256: ff2f3bb1d35fa63906d340411adef5cde477600d432527a7a6c1ebbb9d110fd4

@@ -111,9 +111,15 @@ def test_candidate_lock_pins_real_inputs_and_remains_unqualified():
 def test_native_supervisor_build_recipe_is_pinned_and_unqualified():
     lock = yaml.safe_load((ROOT/'deploy/confidential/source-lock.yaml').read_text())
     candidate = lock['nativeCredentials']['imageBuild']
-    assert candidate['status'] == 'local-build-recipe-only'
+    assert candidate['status'] == 'local-candidate-built-unqualified'
     assert candidate['platform'] == 'linux/amd64'
     assert candidate['baseImage'] == 'pinned-source:deploy/docker/Dockerfile.supervisor'
+    assert candidate['amd64BuilderImage'] == (
+        'docker.io/library/rust:1.95.0-bookworm@sha256:'
+        '4c2fd73ef19c5ef9d54bee03b06b2839a392604fbfcd578ed948b71b37c1d7fb')
+    assert candidate['builderPlatform'] == 'linux/amd64'
+    assert candidate['cmakePackage'] == 'cmake=3.25.1-1'
+    assert candidate['amd64RuntimeLibraryPath'] == '/lib/x86_64-linux-gnu/libgcc_s.so.1'
     assert candidate['publication'] is False and candidate['liveActivation'] is False
     for entry in candidate['files']:
         assert hashlib.sha256((ROOT/entry['path']).read_bytes()).hexdigest() == entry['sha256']
@@ -135,8 +141,33 @@ def test_native_supervisor_recipe_requires_pinned_base_and_expected_entrypoint(t
         build.verify_container_recipe(source)
 
 
-def test_native_supervisor_builder_rejects_wrong_host_before_source_access(tmp_path, monkeypatch):
-    monkeypatch.setattr(build.platform, 'system', lambda: 'Darwin')
-    monkeypatch.setattr(build.platform, 'machine', lambda: 'arm64')
-    with pytest.raises(build.BuildError, match='^NativeSupervisorBuildRequiresLinuxAmd64$'):
-        build.build(tmp_path/'missing-source', 'candidate:test', 'podman')
+def test_native_supervisor_builder_selects_pinned_amd64_container_on_apple_silicon():
+    assert build.build_mode('Darwin', 'arm64', 'podman') == 'podman-linux-amd64'
+    assert build.build_mode('Linux', 'x86_64', 'podman') == 'container-linux-amd64'
+    assert build.build_mode('Linux', 'x86_64', 'docker') == 'container-linux-amd64'
+    with pytest.raises(build.BuildError, match='^NativeSupervisorBuildPlatformUnsupported$'):
+        build.build_mode('Darwin', 'arm64', 'docker')
+
+
+def test_native_supervisor_builder_creates_target_dir_before_copy(tmp_path):
+    source = tmp_path/'build/openshell-supervisor'
+    source.parent.mkdir()
+    source.write_bytes(b'AMD64 binary')
+    destination = tmp_path/'checkout/target/x86_64-unknown-linux-gnu/release/openshell-supervisor'
+
+    build.stage_built_binary(source, destination)
+
+    assert destination.read_bytes() == b'AMD64 binary'
+
+
+def test_native_supervisor_builder_adds_the_pinned_runtime_library_copy(tmp_path):
+    dockerfile = tmp_path/'Dockerfile.supervisor'
+    dockerfile.write_text('FROM base\nENTRYPOINT ["/openshell-supervisor"]\n')
+
+    build.add_runtime_library_copy(dockerfile)
+
+    text = dockerfile.read_text()
+    assert text.index('COPY --chmod=0444') < text.index('ENTRYPOINT')
+    assert text.count('/lib/x86_64-linux-gnu/libgcc_s.so.1') == 1
+    with pytest.raises(build.BuildError, match='^NativeSupervisorRuntimeLibraryStageRejected$'):
+        build.add_runtime_library_copy(dockerfile)
