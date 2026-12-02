@@ -6,6 +6,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import subprocess
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -347,6 +348,47 @@ def test_transport_installation_identity_is_not_the_workspace_registration(enrol
     assert '--registration='+transport+' ' in disk['args'][0]
     assert '--registration='+registration+' ' not in disk['args'][0]
     assert '--workspace-binding-json=' + a.canonical(config['storage']['workspaceBinding']) in wrapper['args']
+
+
+def test_disk_helper_reports_fixed_startup_phase(enrolled, tmp_path):
+    config, _ = enrolled
+    disk, _ = m.helper_containers(config, 'workload')
+    command = disk['args'][0]
+    status_path = tmp_path / 'termination-message'
+    command = command.replace('status=' + m.HELPER_TERMINATION_PATH, 'status=' + str(status_path))
+    assert disk['terminationMessagePath'] == '/tmp/saw-azure-disk-helper-termination'
+    assert 'phase=mount-devtmpfs result=starting' in command
+    assert 'phase=mount-devtmpfs result=ok' in command
+    assert 'phase=mount-devtmpfs result=failed' in command
+    assert 'phase=disk-link-service result=starting' in command
+    assert 'phase=disk-link-service exit=$rc' in command
+    assert 'if mount -t devtmpfs none /dev; then' in command
+    assert 'if /usr/local/bin/saw-azure-disk-links' in command
+    assert command.endswith('exit "$rc"')
+    assert subprocess.run(['/bin/sh', '-n', '-c', command], capture_output=True, check=False).returncode == 0
+
+    fake_bin = tmp_path / 'bin'
+    fake_bin.mkdir()
+    fake_mount = fake_bin / 'mount'
+    fake_mount.write_text('#!/bin/sh\nexit "${MOUNT_EXIT:-0}"\n')
+    fake_mount.chmod(0o755)
+    fake_helper = fake_bin / 'saw-azure-disk-links'
+    fake_helper.write_text('#!/bin/sh\nexit "${HELPER_EXIT:-0}"\n')
+    fake_helper.chmod(0o755)
+    command = command.replace('/usr/local/bin/saw-azure-disk-links', str(fake_helper))
+    env = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ['PATH'])
+
+    mount_failure = subprocess.run(
+        ['/bin/sh', '-ec', command], env={**env, 'MOUNT_EXIT': '1'},
+        capture_output=True, text=True, check=False)
+    assert mount_failure.returncode == 1
+    assert status_path.read_text() == 'phase=mount-devtmpfs result=failed\n'
+
+    helper_failure = subprocess.run(
+        ['/bin/sh', '-ec', command], env={**env, 'MOUNT_EXIT': '0', 'HELPER_EXIT': '7'},
+        capture_output=True, text=True, check=False)
+    assert helper_failure.returncode == 7
+    assert status_path.read_text() == 'phase=disk-link-service exit=7\n'
 
 
 @pytest.mark.parametrize('change', ['none', 'foreign-path', 'foreign-uid', 'policy-digest', 'reference-digest', 'trustee-digest'])

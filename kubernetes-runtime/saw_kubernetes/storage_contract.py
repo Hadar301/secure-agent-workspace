@@ -14,6 +14,7 @@ ROLES = ('initializer', 'workload')
 FIELDS = {'schemaVersion', 'identity', 'namespace', 'runtimeClass', 'attestation',
           'authority', 'storage', 'helperImage', 'bundle', 'pods', 'transportNode', 'admission'}
 HELPERS = {'azure-disk-helper', 'volume-wrapper'}
+HELPER_TERMINATION_PATH = '/tmp/saw-azure-disk-helper-termination'
 TOKEN_PATH = '/var/run/secrets/kubernetes.io/serviceaccount'
 SPEC_FIELDS = {'containers', 'initContainers', 'volumes', 'runtimeClassName', 'serviceAccountName',
                'serviceAccount', 'automountServiceAccountToken', 'enableServiceLinks', 'restartPolicy',
@@ -82,12 +83,24 @@ def helper_containers(config, role):
     plan = attestation.canonical(volume_plan(config, role))
     endpoint = urlsplit(binding['apiServer'])
     driver = config['storage']['transport']['driver']
-    command = ('mount -t devtmpfs none /dev && exec /usr/local/bin/saw-azure-disk-links '
-               '--serve-ownership --registration=' + binding['transportNamespace'].removeprefix('saw-ppvc-')
-               + ' --pod-uid=$POD_UID --driver=' + driver + ' --volume-plan-json=' + shlex.quote(plan))
+    command = ('status=' + HELPER_TERMINATION_PATH + '; '
+               "printf '%s\\n' 'phase=mount-devtmpfs result=starting' > \"$status\"; "
+               'if mount -t devtmpfs none /dev; then '
+               "printf '%s\\n' 'phase=mount-devtmpfs result=ok' > \"$status\"; "
+               'else '
+               "printf '%s\\n' 'phase=mount-devtmpfs result=failed' > \"$status\"; "
+               'exit 1; fi; '
+               "printf '%s\\n' 'phase=disk-link-service result=starting' > \"$status\"; "
+               'if /usr/local/bin/saw-azure-disk-links --serve-ownership --registration='
+               + binding['transportNamespace'].removeprefix('saw-ppvc-')
+               + ' --pod-uid=$POD_UID --driver=' + driver + ' --volume-plan-json=' + shlex.quote(plan)
+               + '; then rc=0; else rc=$?; fi; '
+               "printf '%s\\n' \"phase=disk-link-service exit=$rc\" > \"$status\"; "
+               'exit "$rc"')
     common = {'image': config['helperImage'], 'imagePullPolicy': 'Always', 'restartPolicy':'Always'}
     return [
         {**common, 'name': 'azure-disk-helper', 'command': ['/bin/sh', '-ec'], 'args': [command],
+         'terminationMessagePath': HELPER_TERMINATION_PATH,
          'env': [_field('KUBE_NODE_NAME', 'spec.nodeName'), _field('POD_UID', 'metadata.uid')],
          'securityContext': _security(True), 'volumeMounts': [
              {'name': 'guest-kubelet', 'mountPath': '/var/lib/kubelet', 'mountPropagation': 'Bidirectional'},
@@ -110,7 +123,13 @@ def helper_containers(config, role):
 def _api_defaults(container):
     """Normalize only equivalent API defaults, without modifying the enrolled Pod."""
     result = copy.deepcopy(container)
-    for key, expected in (('terminationMessagePath', '/dev/termination-log'), ('terminationMessagePolicy', 'File')):
+    if result.get('name') == 'azure-disk-helper':
+        if result.get('terminationMessagePath') != HELPER_TERMINATION_PATH:
+            raise ValueError()
+    elif 'terminationMessagePath' in result:
+        if result.pop('terminationMessagePath') != '/dev/termination-log':
+            raise ValueError()
+    for key, expected in (('terminationMessagePolicy', 'File'),):
         if key in result:
             if result.pop(key) != expected:
                 raise ValueError()

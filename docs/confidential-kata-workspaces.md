@@ -22,6 +22,22 @@ verified. Recorded cloud cleanup found no peer VMs and all three disks detached.
 One requested Pod triggered two internal sandbox VM attempts; this is not a
 successful single-attempt test.
 
+On 2026-12-02, a credential-free initializer passed Azure startup-data
+validation but did not start its guest containers. The `azure-disk-helper`
+exited with code 1. The `volume-wrapper` exited with code 2 while waiting for
+its socket. No helper log identified the failing command. Normal cleanup
+removed the exact Job, Pod and PeerPod. The three bound PVCs remain. No
+VolumeAttachment or peer VM remains, and the per-Pod approval is revoked.
+
+The helper command now writes fixed mount-phase and helper-exit markers to a
+file in its existing `/tmp` volume. The approved Pod shape sets that file as
+its termination-message path. This avoids the default path, which disappears
+when the helper mounts devtmpfs over `/dev`. The storage-contract suite passed
+125 tests, including shell syntax and simulated mount/helper failures. This
+source change has not yet been enrolled or tested on the cluster. A retry needs
+fresh source, Pod and measurement approvals. Keep the user-data payload
+unchanged to isolate the helper failure. Use no provider key.
+
 Normal cleanup completed at 2026-12-01T15:41:09Z. A server dry run identified
 `ConfidentialStorageApprovalMissing` as the garbage collector's blocker. The
 reviewed recovery permitted only its exact `foregroundDeletion` update for the
