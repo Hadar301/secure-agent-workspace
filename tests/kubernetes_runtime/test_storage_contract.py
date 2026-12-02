@@ -357,6 +357,15 @@ def test_disk_helper_reports_fixed_startup_phase(enrolled, tmp_path):
     status_path = tmp_path / 'termination-message'
     command = command.replace('status=' + m.HELPER_TERMINATION_PATH, 'status=' + str(status_path))
     assert disk['terminationMessagePath'] == '/tmp/saw-azure-disk-helper-termination'
+    for role in ('initializer', 'workload'):
+        disk_defaults, wrapper_defaults = m.helper_containers(config, role)
+        for helper in (disk_defaults, wrapper_defaults):
+            assert helper['resources'] == {}
+            assert helper['terminationMessagePolicy'] == 'File'
+            assert all(env['valueFrom']['fieldRef']['apiVersion'] == 'v1'
+                       for env in helper.get('env', []) if 'valueFrom' in env)
+        assert disk_defaults['terminationMessagePath'] == '/tmp/saw-azure-disk-helper-termination'
+        assert wrapper_defaults['terminationMessagePath'] == '/dev/termination-log'
     assert 'phase=mount-devtmpfs result=starting' in command
     assert 'phase=mount-devtmpfs result=ok' in command
     assert 'phase=mount-devtmpfs result=failed' in command

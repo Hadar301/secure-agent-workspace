@@ -38,6 +38,16 @@ source change has not yet been enrolled or tested on the cluster. A retry needs
 fresh source, Pod and measurement approvals. Keep the user-data payload
 unchanged to isolate the helper failure. Use no provider key.
 
+The next server dry-run tested the actual Job-created Pod shape. It reached
+admission and failed with `ConfidentialStoragePodChanged`; no Job or Pod was
+created. The previous admitted Pod showed API defaults that the measured helper
+template had omitted: `fieldRef.apiVersion`, an empty helper `resources` map,
+and termination-message path and policy values. The canonical helper generator
+now includes these values, and the validator requires them. The focused
+storage-contract suite passes 125 tests. The new boundary has not been applied.
+No VM or provider key was used. A new exact boundary review is required before
+replacing the live admission policies and boundary hash.
+
 Normal cleanup completed at 2026-12-01T15:41:09Z. A server dry run identified
 `ConfidentialStorageApprovalMissing` as the garbage collector's blocker. The
 reviewed recovery permitted only its exact `foregroundDeletion` update for the

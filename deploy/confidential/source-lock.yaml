@@ -61,7 +61,7 @@ experimentalStorageLaunch:
   celEngine: github.com/google/cel-go@v0.26.0
   files:
   - path: kubernetes-runtime/saw_kubernetes/storage_contract.py
-    sha256: 80380da16be8b98b203dbb01e35bdf7a4156ebced3aa6ad5290fc946490d5e5a
+    sha256: 7489fcf9c1fc491b5ab0aaa3400d8cb10ae1d5fb27ed88fc0dbe5d7b99cb855a
   - path: kubernetes-runtime/saw_kubernetes/storage_admission.py
     sha256: eafc0fd248c087e40ef7e7d07302d43a261bf3686c8fd87aa1d2d77b4503f163
   - path: kubernetes-runtime/saw_kubernetes/pod_fields_v1_35.json
@@ -162,7 +162,7 @@ experimentalStorageLaunch:
     liveActivation: false
     enrollmentSourceBinding: sha256-of-runtime-modules-and-vendor-assets
     policyReadiness: observed-generation-and-completed-type-checking
-    sourceSHA256: dd8b8b6c577869ccaad6236f5e5e4945bb2af34df4e393b511ef4b1be4b027c0
+    sourceSHA256: e3aa61519ff6b004a52d7bcc6ee28d0c450fb8f51c66316d4998f591f8202a68
   policyPreparation:
     status: prepared-unqualified
     clusterWrites: false

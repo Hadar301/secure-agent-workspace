@@ -73,7 +73,8 @@ def _security(privileged=False, uid=0):
 
 
 def _field(name, path):
-    return {'name': name, 'valueFrom': {'fieldRef': {'fieldPath': path}}}
+    # Keep the API server's default explicit in the enrolled Pod shape.
+    return {'name': name, 'valueFrom': {'fieldRef': {'apiVersion': 'v1', 'fieldPath': path}}}
 
 
 def helper_containers(config, role):
@@ -97,7 +98,10 @@ def helper_containers(config, role):
                + '; then rc=0; else rc=$?; fi; '
                "printf '%s\\n' \"phase=disk-link-service exit=$rc\" > \"$status\"; "
                'exit "$rc"')
-    common = {'image': config['helperImage'], 'imagePullPolicy': 'Always', 'restartPolicy':'Always'}
+    # These fields are defaults on an admitted Pod. Include them in the
+    # measured template so native admission compares the post-defaulted shape.
+    common = {'image': config['helperImage'], 'imagePullPolicy': 'Always', 'restartPolicy':'Always',
+              'resources': {}, 'terminationMessagePolicy': 'File'}
     return [
         {**common, 'name': 'azure-disk-helper', 'command': ['/bin/sh', '-ec'], 'args': [command],
          'terminationMessagePath': HELPER_TERMINATION_PATH,
@@ -106,6 +110,7 @@ def helper_containers(config, role):
              {'name': 'guest-kubelet', 'mountPath': '/var/lib/kubelet', 'mountPropagation': 'Bidirectional'},
              {'name': 'socket', 'mountPath': '/csi'}, {'name': 'tmp', 'mountPath': '/tmp'}]},
         {**common, 'name': 'volume-wrapper', 'command': ['/usr/local/bin/csi-podvm-wrapper'],
+         'terminationMessagePath': '/dev/termination-log',
          'args': ['--endpoint=/csi/guest.sock', '--target-endpoint=/csi/backend.sock',
                   '--ownership-socket=/csi/ownership.sock', '--namespace=' + binding['transportNamespace'],
                   '--v=0', '--volume-plan-json=' + plan,
@@ -121,23 +126,20 @@ def helper_containers(config, role):
 
 
 def _api_defaults(container):
-    """Normalize only equivalent API defaults, without modifying the enrolled Pod."""
+    """Require API defaults in the measured Pod shape."""
     result = copy.deepcopy(container)
     if result.get('name') == 'azure-disk-helper':
         if result.get('terminationMessagePath') != HELPER_TERMINATION_PATH:
             raise ValueError()
-    elif 'terminationMessagePath' in result:
-        if result.pop('terminationMessagePath') != '/dev/termination-log':
-            raise ValueError()
-    for key, expected in (('terminationMessagePolicy', 'File'),):
-        if key in result:
-            if result.pop(key) != expected:
-                raise ValueError()
+    elif result.get('terminationMessagePath') != '/dev/termination-log':
+        raise ValueError()
+    if result.get('terminationMessagePolicy') != 'File':
+        raise ValueError()
     if 'securityContext' in result:
         attestation._host_mcs_label(result['securityContext'])
     for env in result.get('env', []):
         field = env.get('valueFrom', {}).get('fieldRef', {})
-        if 'apiVersion' in field and field.pop('apiVersion') != 'v1':
+        if field and field.get('apiVersion') != 'v1':
             raise ValueError()
     return result
 
@@ -219,9 +221,7 @@ def _pod_shape(config, role, pod):
     expected = helper_containers(config, role)
     for actual, fixed in zip(init[:2], expected):
         actual = _api_defaults(actual)
-        # Resources stay sealed by the complete enrolled spec, including the
-        # exact peer-pod webhook allocation. They grant no free-form authority.
-        actual.pop('resources', None)
+        # Keep API defaults and peer-pod allocation inside the enrolled shape.
         if not _equal(actual, fixed):
             raise ValueError()
     all_containers = containers + init
