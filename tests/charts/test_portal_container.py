@@ -449,9 +449,9 @@ def confidential_references():
 
 def confidential_site(site, *, structural=False):
     """Add synthetic, non-deployable Kata placement inputs for chart rendering."""
-    site.setdefault("providerPolicy", {"allowHosts": ["api.openai.com"],
-        "bindings": [{"secret": "inference", "key": "api_key", "providers": ["openai"]}],
-        "markerPrefix": "saw-cred", "profiles": {"openai": ["api.openai.com"]}})
+    site.setdefault("providerPolicy", {"allowHosts": ["integrate.api.nvidia.com"],
+        "bindings": [{"secret": "inference", "key": "api_key", "providers": ["nvidia"]}],
+        "markerPrefix": "saw-cred", "profiles": {"nvidia": ["integrate.api.nvidia.com"]}})
     site["targets"] = {"default/notebook": {
         "workspace": "default", "sandbox": "notebook", "ui": True,
         "base": U, "relayID": REG, "subjectMap": "notebook-subject",
@@ -486,6 +486,9 @@ def confidential_site(site, *, structural=False):
                           for key in settings["references"]})
         reference["confidentialProviderPolicy"] = "a"*64
         site["bootstrapEgress"] = [{"to": [{"ipBlock": {"cidr": "192.0.2.1/32"}}], "ports": [{"protocol": "TCP", "port": 443}]}]
+        from saw_kubernetes import attestation
+        bootstrap = attestation.supervisor_bootstrap(site["providerPolicy"], U, REG)
+        bindings["confidentialAttestation"]["bootstrapJSON"] = bootstrap
         site["preparedConfidential"] = copy.deepcopy(bindings["confidentialAttestation"])
     return site
 

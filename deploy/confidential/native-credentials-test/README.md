@@ -22,7 +22,25 @@ uv run --locked python scripts/prepare-native-supervisor.py --source /path/to/op
 The command verifies the revision, clean state, source hashes and patch
 applicability. It applies the existing confidential driver patch, then the native
 supervisor patch and the canonical module. The Cargo lock changes preserve the
-pinned dependency versions. No image build, publication or activation occurs.
+pinned dependency versions. It does not build, publish or activate an image.
+
+## Local image build
+
+Build the candidate only from a clean Linux AMD64 OpenShell checkout at the
+pinned revision. The builder creates a temporary Git clone, applies the
+verified patches, builds the supervisor binary, then copies it into the
+digest-pinned runtime base from OpenShell's supervisor Dockerfile. The source
+checkout remains unchanged.
+
+```sh
+uv run --locked python scripts/build-native-confidential-supervisor.py \
+  --source /path/to/openshell \
+  --tag saw-confidential-supervisor:native-cdh-candidate
+```
+
+This creates a local image only. It does not sign, publish, deploy or qualify
+the image. The candidate has not been built or qualified. The builder needs a
+local OpenShell checkout at the exact revision in `source-lock.yaml`.
 
 ## Tests
 
@@ -43,8 +61,9 @@ Fixtures use synthetic credentials and example domains. No cluster is needed.
 
 ## Credential contract
 
-The measured `OPENSHELL_CONFIDENTIAL_CREDENTIALS_JSON` value declares
-`schemaVersion: 1`, the owner, the registration and the bindings. Each binding
+The measured `SAW_CONFIDENTIAL_BOOTSTRAP_JSON` value contains a
+`nativeCredentials` object. It declares `schemaVersion: 1`, the owner, the
+registration and the bindings. Each binding
 maps a provider environment key to one registration-scoped KBS JSON resource,
 one JSON field and the exact approved endpoint metadata. The binding table is
 public. It never holds provider material.

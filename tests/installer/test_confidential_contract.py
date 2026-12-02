@@ -32,6 +32,35 @@ artifacts = importlib.util.module_from_spec(artifact_spec)
 artifact_spec.loader.exec_module(artifacts)
 UID = "11111111-1111-4111-8111-111111111111"
 IMAGE = "registry.example.test/supervisor@sha256:" + "a"*64
+TEST_PROVIDER_POLICY = {
+    "markerPrefix": "saw-cred",
+    "allowHosts": ["integrate.api.nvidia.com"],
+    "profiles": {"nvidia": ["integrate.api.nvidia.com"]},
+    "bindings": [{"secret": "inference", "key": "api_key", "providers": ["nvidia"]}],
+}
+
+
+def bootstrap_json_fixture():
+    return a.supervisor_bootstrap(TEST_PROVIDER_POLICY, "alice", "0123456789abcdef")
+
+
+@pytest.mark.parametrize("change", ["marker", "host", "profile", "key", "provider", "extra-binding"])
+def test_supervisor_bootstrap_rejects_unapproved_provider_policy(change):
+    policy = copy.deepcopy(TEST_PROVIDER_POLICY)
+    if change == "marker":
+        policy["markerPrefix"] = "foreign"
+    elif change == "host":
+        policy["allowHosts"] = ["foreign.example.test"]
+    elif change == "profile":
+        policy["profiles"]["nvidia"] = ["foreign.example.test"]
+    elif change == "key":
+        policy["bindings"][0]["key"] = "foreign_key"
+    elif change == "provider":
+        policy["bindings"][0]["providers"] = ["openai"]
+    elif change == "extra-binding":
+        policy["bindings"].append(copy.deepcopy(policy["bindings"][0]))
+    with pytest.raises(a.AttestationError, match="^AttestationBootstrapRejected$"):
+        a.supervisor_bootstrap(policy, "alice", "0123456789abcdef")
 
 def trustee_reference_values(tee):
     values = {}
@@ -163,7 +192,8 @@ def test_confidential_boundary_pins_named_public_objects(approved):
               "governanceNamespace": "saw-governance", "gateway": "alice",
               "confidentialProviderPolicy": "alice-confidential-provider-policy",
               "confidentialAttestation": {"settings": site["attestation"], "owner": "alice",
-                                           "registration": "0123456789abcdef", "installation": UID}}
+                                           "registration": "0123456789abcdef", "installation": UID,
+                                           "bootstrapJSON": bootstrap_json_fixture()}}
     refs = boundary_objects(config)
     assert {key for key in refs if key.startswith("confidential")} == {
         "confidentialPeerPods", "confidentialTrustee", "confidentialTrusteeConfig",
@@ -193,7 +223,8 @@ def test_confidential_compiler_binds_each_slot_and_role(approved):
               "bindings": {"default/toolbox": {"workspace": {
                   "claimName": "workspace-toolbox", "uid": "pvc-uid", "readOnly": False}}},
               "confidentialAttestation": {"settings": site["attestation"], "owner": "alice",
-                                          "registration": "0123456789abcdef", "installation": UID}}
+                                              "registration": "0123456789abcdef", "installation": UID,
+                                              "bootstrapJSON": bootstrap_json_fixture()}}
     plan = compile_profile_files(files, config)
     assert plan["schemaVersion"] == 2
     assert plan["requestedPlacement"] == {"supervisor": "confidential", "workload": "confidential"}
@@ -226,7 +257,7 @@ def test_confidential_compiler_rejects_container_mode(approved):
             "gatewayVersion": "0.1.2", "approvedCredentialFreeProviders": [], "bindings": {},
             "confidentialAttestation": {
             "settings": settings, "owner": "alice", "registration": "0123456789abcdef",
-            "installation": UID}})
+            "installation": UID, "bootstrapJSON": bootstrap_json_fixture()}})
 
 def test_changed_approval_and_denied_reads_are_safe(approved):
     site,objects=approved
@@ -754,19 +785,20 @@ def test_unready_trustee_rejected(approved):
 @pytest.fixture
 def confidential_driver(approved):
     site, _ = approved
+    provider_policy={"markerPrefix":"saw-cred","allowHosts":["integrate.api.nvidia.com"],
+        "profiles":{"nvidia":["integrate.api.nvidia.com"]},
+        "bindings":[{"secret":"inference","key":"api_key","providers":["nvidia"]}]}
+    bootstrap = a.supervisor_bootstrap(provider_policy,"alice","0123456789abcdef")
     context = {"settings":site["attestation"], "owner":"alice",
-               "registration":"0123456789abcdef", "installation":UID}
+               "registration":"0123456789abcdef", "installation":UID, "bootstrapJSON":bootstrap}
     contract = a.placement_contract(site, "alice", context["registration"], UID,
                                     ["default/toolbox"], "kata-remote")
     placement = contract["placements"]["default/toolbox"]
-    provider_policy={"markerPrefix":"saw","allowHosts":["api.example.test"],
-        "profiles":{"nvidia":["api.example.test"]},
-        "bindings":[{"secret":"inference","key":"api_key","providers":["nvidia"]}]}
     driver = {"confidential_mode":True, "default_runtime_class_name":"kata-remote",
               "supervisor_image":IMAGE,
               "confidential_supervisors":{"default/toolbox":{
                   "runtime_class_name":"kata-remote", "init_data":placement["supervisor"]["init_data"],
-                  "bootstrap_json":a.supervisor_bootstrap(provider_policy,"alice","0123456789abcdef")}},
+                  "bootstrap_json":bootstrap}},
               "confidential_workloads":{"default/toolbox":{
                   "runtime_class_name":"kata-remote", "init_data":placement["workload"]["init_data"]}}}
     gateway={"spec":{"template":{"spec":{"containers":[{"name":"gateway","image":IMAGE}]}}}}
@@ -909,7 +941,7 @@ def generated_launch(launch_pod, monkeypatch):
     prefix="package agent_policy\n\ndefault CreateContainerRequest := false"
     monkeypatch.setattr(a,"GENPOLICY_RULES_SHA256",hashlib.sha256(prefix.encode()).hexdigest())
     monkeypatch.setattr(a,"GENPOLICY_ENV_RULES_SHA256",a.digest([]))
-    policy={"markerPrefix":"saw","allowHosts":["api.example.test"],"profiles":{"nvidia":["api.example.test"]},
+    policy={"markerPrefix":"saw-cred","allowHosts":["integrate.api.nvidia.com"],"profiles":{"nvidia":["integrate.api.nvidia.com"]},
             "bindings":[{"secret":"inference","key":"api_key","providers":["nvidia"]}]}
     bootstrap=a.supervisor_bootstrap(policy,"alice","0123456789abcdef")
     launch_pod["spec"]["containers"][0]["env"]=[{"name":a.BOOTSTRAP_ENV,"value":bootstrap}]
@@ -1438,7 +1470,8 @@ def confidential_agent(approved):
               "bindings": {"default/toolbox": {"workspace": {
                   "claimName": "workspace-toolbox", "uid": "pvc-uid", "readOnly": False}, "toolGate": gate}},
               "confidentialAttestation": {"settings": site["attestation"], "owner": "alice",
-                  "registration": "0123456789abcdef", "installation": UID}}
+                  "registration": "0123456789abcdef", "installation": UID,
+                  "bootstrapJSON": bootstrap_json_fixture()}}
     return files, config
 
 
@@ -1728,7 +1761,8 @@ def test_confidential_approval_set_matches_the_enrollment_chart(launch_site, mon
               "governanceNamespace": "governance", "gateway": "alice", "ownerID": UID,
               "mode": "kata", "confidentialProviderPolicy": "alice-confidential-provider-policy",
               "confidentialAttestation": {"settings": launch_site["attestation"], "owner": "alice",
-                  "registration": "0123456789abcdef", "installation": UID}}
+                  "registration": "0123456789abcdef", "installation": UID,
+                  "bootstrapJSON": bootstrap_json_fixture()}}
     result = boundary.objects(config)
     assert len(result) == 31
     assert not {"proxy", "proxyNetwork", "proxyPolicy", "publicCA"}.intersection(result)
@@ -1943,6 +1977,12 @@ def test_enrollment_reads_fresh_membership_and_rollout_after_patch(
     objects[eso_path] = eso
     objects["/api/v1/namespaces/saw-alice"] = {
         "metadata": {"uid": UID, "labels": {"saw.redhat.com/runtime-owner": UID}}}
+    provider_policy = TEST_PROVIDER_POLICY
+    provider_policy_path = (
+        "/api/v1/namespaces/saw-ctl-0123456789abcdef/configmaps/"
+        "alice-confidential-provider-policy")
+    objects[provider_policy_path] = {"data": {
+        "policy.json": json.dumps(provider_policy, sort_keys=True, separators=(",", ":"))}}
     objects["/apis/node.k8s.io/v1/runtimeclasses/kata-remote"] = {}
     objects["/apis/kataconfiguration.openshift.io/v1/kataconfigs"] = {"items": []}
     objects["/api/v1/nodes"] = {"items": []}
@@ -1976,12 +2016,14 @@ def test_enrollment_reads_fresh_membership_and_rollout_after_patch(
     def capture(config, read):
         assert read(config_ref["path"])["metadata"]["resourceVersion"] == "2"
         assert read(trustee_ref["path"])["metadata"]["generation"] == 2
+        assert config["confidentialAttestation"]["bootstrapJSON"] == a.supervisor_bootstrap(
+            provider_policy, "alice", "0123456789abcdef")
         raise Captured()
     monkeypatch.setattr(a, "verify_kbs_reachability", lambda *args: True)
     source = ROOT / "charts/saw-portal-container/files/enroll.py"
     function = next(node for node in ast.parse(source.read_text()).body
                     if isinstance(node, ast.FunctionDef) and node.name == "once")
-    namespace = {"api": api, "attestation": a, "capture": capture,
+    namespace = {"api": api, "attestation": a, "capture": capture, "json": json,
                  "RetryEnrollment": RetryEnrollment, "PreflightError": ValueError,
                  "urllib": urllib, "verify_kata_platform": lambda *args: None,
                  "OSC_SUBSCRIPTIONS_PATH": shared_preflight.OSC_SUBSCRIPTIONS_PATH,
@@ -1995,6 +2037,7 @@ def test_enrollment_reads_fresh_membership_and_rollout_after_patch(
                            "targets": {"default/notebook": {}}, "attestation": cfg,
                            "kataRuntimeClass": {"name": "kata-remote"}})
     assert sum(patch for _, patch in calls) == 1
+    assert (provider_policy_path, False) in calls
     assert all("/secrets/" not in path for path, _ in calls)
 
 

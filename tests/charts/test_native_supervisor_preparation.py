@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('prepare_native_supervisor', ROOT / 'scripts/prepare-native-supervisor.py')
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+build_spec = importlib.util.spec_from_file_location(
+    'build_native_confidential_supervisor', ROOT / 'scripts/build-native-confidential-supervisor.py')
+build = importlib.util.module_from_spec(build_spec)
+build_spec.loader.exec_module(build)
 
 
 @pytest.fixture
@@ -102,3 +106,37 @@ def test_candidate_lock_pins_real_inputs_and_remains_unqualified():
         assert hashlib.sha256((ROOT/entry['path']).read_bytes()).hexdigest() == entry['sha256']
     assert all(value is None for value in lock['qualified'].values())
     assert '[lib]\npath = "../native-credentials.rs"' in (ROOT/'deploy/confidential/native-credentials-test/Cargo.toml').read_text()
+
+
+def test_native_supervisor_build_recipe_is_pinned_and_unqualified():
+    lock = yaml.safe_load((ROOT/'deploy/confidential/source-lock.yaml').read_text())
+    candidate = lock['nativeCredentials']['imageBuild']
+    assert candidate['status'] == 'local-build-recipe-only'
+    assert candidate['platform'] == 'linux/amd64'
+    assert candidate['baseImage'] == 'pinned-source:deploy/docker/Dockerfile.supervisor'
+    assert candidate['publication'] is False and candidate['liveActivation'] is False
+    for entry in candidate['files']:
+        assert hashlib.sha256((ROOT/entry['path']).read_bytes()).hexdigest() == entry['sha256']
+    assert build.load_lock() == lock['base']['openshell']
+
+
+def test_native_supervisor_recipe_requires_pinned_base_and_expected_entrypoint(tmp_path):
+    source = tmp_path/'openshell'
+    dockerfile = source/'deploy/docker/Dockerfile.supervisor'
+    dockerfile.parent.mkdir(parents=True)
+    dockerfile.write_text(
+        'ARG SUPERVISOR_BASE_IMAGE=registry.example.test/base@sha256:' + 'a'*64 + '\n'
+        'COPY --chmod=0555 deploy/docker/.build/prebuilt-binaries/${TARGETARCH}/openshell-supervisor /openshell-supervisor\n'
+        'ENTRYPOINT ["/openshell-supervisor"]\n')
+    assert build.verify_container_recipe(source) == 'registry.example.test/base@sha256:' + 'a'*64
+    dockerfile.write_text(dockerfile.read_text().replace('ENTRYPOINT ["/openshell-supervisor"]',
+                                                         'ENTRYPOINT ["/other-binary"]'))
+    with pytest.raises(build.BuildError, match='^NativeSupervisorContainerRecipeRejected$'):
+        build.verify_container_recipe(source)
+
+
+def test_native_supervisor_builder_rejects_wrong_host_before_source_access(tmp_path, monkeypatch):
+    monkeypatch.setattr(build.platform, 'system', lambda: 'Darwin')
+    monkeypatch.setattr(build.platform, 'machine', lambda: 'arm64')
+    with pytest.raises(build.BuildError, match='^NativeSupervisorBuildRequiresLinuxAmd64$'):
+        build.build(tmp_path/'missing-source', 'candidate:test', 'podman')

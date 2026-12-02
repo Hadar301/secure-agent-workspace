@@ -239,8 +239,17 @@ nativeCredentials:
   supportedPlacement: static-bearer-authorization
   files:
   - path: deploy/confidential/openshell-confidential.patch
-    sha256: 0947bcc5d6b5433c66a01cee749a1fe88b85122fb105906d3b5ea78f8e6e0698
+    sha256: d936e886a1001995030c931b9ee1c41aabe02cbe050573366d4b23c985d828b2
   - path: deploy/confidential/native-supervisor.patch
     sha256: b326da85e323900ab9f6687191f567d1d86e91201e6b95801195fd2795948bf2
   - path: deploy/confidential/native-credentials.rs
-    sha256: 3c1a8ed0ed4b2e4603d90cbb53b6d3b68ac4c0a27f372c5f25aa55311a851e13
+    sha256: 0914db1ccd9ccb66998f87d31ce0d5b186430e4da34cc546c11f7dd363792f31
+  imageBuild:
+    status: local-build-recipe-only
+    platform: linux/amd64
+    baseImage: pinned-source:deploy/docker/Dockerfile.supervisor
+    publication: false
+    liveActivation: false
+    files:
+    - path: scripts/build-native-confidential-supervisor.py
+      sha256: bb18874ac90e372ecbfe28debff637df7d7944f1207accb91526dd83f7ae33fa

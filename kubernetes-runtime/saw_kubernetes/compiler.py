@@ -249,8 +249,8 @@ REFRESH_MATERIAL = ("client_id", "client_secret", "refresh_token")
 def _confidential_configuration(value, mode, runtime_class):
     if value is None:
         return None
-    mapping(value, {"settings", "owner", "registration", "installation", "placements", "storageContracts"},
-            {"settings", "owner", "registration", "installation"}, "confidential attestation")
+    mapping(value, {"settings", "owner", "registration", "installation", "placements", "storageContracts", "bootstrapJSON"},
+            {"settings", "owner", "registration", "installation", "bootstrapJSON"}, "confidential attestation")
     supplied_placements = value.get("placements")
     if supplied_placements is not None and not isinstance(supplied_placements, dict):
         raise ContractError("confidential placements must be an object", safe_reason="PlacementRejected")
@@ -273,6 +273,18 @@ def _confidential_configuration(value, mode, runtime_class):
         raise ContractError("AttestationIdentityRejected", safe_reason="AttestationConfigurationRejected") from None
     result = {"settings": settings, "owner": owner, "registration": registration,
               "installation": installation}
+    if "bootstrapJSON" in value:
+        raw = value["bootstrapJSON"]
+        try:
+            parsed = json.loads(raw)
+            if (not isinstance(raw, str) or canonical(parsed) != raw
+                    or len(raw.encode()) > 64 * 1024
+                    or not isinstance(parsed, dict)
+                    or set(parsed) != {"schemaVersion", "policy", "resources", "publicCAFile", "nativeCredentials"}):
+                raise ValueError()
+        except (ValueError, TypeError, AttributeError):
+            raise ContractError("AttestationBootstrapRejected", safe_reason="AttestationBootstrapRejected") from None
+        result["bootstrapJSON"] = raw
     if supplied_placements is not None:
         result["placements"] = supplied_placements
     if "storageContracts" in value:

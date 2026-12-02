@@ -193,7 +193,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..9c2771e3b403fff794f8e8f4f4bec5a0
      /// Clamp `sa_token_ttl_secs` into the `[MIN_SA_TOKEN_TTL_SECS,
      /// MAX_SA_TOKEN_TTL_SECS]` range used by the projected-volume spec.
      /// Invalid (≤0) values fall back to the default 3600.
-@@ -1042,6 +1156,50 @@ pub fn is_dns_1123_label(s: &str) -> bool {
+@@ -1042,6 +1156,60 @@ pub fn is_dns_1123_label(s: &str) -> bool {
          .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
  }
 
@@ -207,7 +207,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..9c2771e3b403fff794f8e8f4f4bec5a0
 +    let Some(object) = value.as_object() else {
 +        return false;
 +    };
-+    object.len() == 4
++    object.len() == 5
 +        && object
 +            .get("schemaVersion")
 +            .and_then(serde_json::Value::as_u64)
@@ -225,11 +225,21 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..9c2771e3b403fff794f8e8f4f4bec5a0
 +            .is_some_and(|resources| {
 +                !resources.is_empty() && resources.values().all(serde_json::Value::is_string)
 +            })
++        && object
++            .get("nativeCredentials")
++            .and_then(serde_json::Value::as_object)
++            .is_some_and(|config| {
++                config.get("schemaVersion").and_then(serde_json::Value::as_u64) == Some(1)
++                    && config.get("owner").and_then(serde_json::Value::as_str).is_some()
++                    && config.get("registration").and_then(serde_json::Value::as_str).is_some()
++                    && config.get("bindings").and_then(serde_json::Value::as_object)
++                        .is_some_and(|bindings| !bindings.is_empty())
++            })
 +        && serde_json::to_string(&value).ok().as_deref() == Some(raw)
 +}
 +
 +#[cfg(test)]
-+pub(crate) const CONFIDENTIAL_BOOTSTRAP_FIXTURE: &str = r#"{"policy":{"allowHosts":["api.example.test"],"bindings":[{"key":"api_key","providers":["nvidia"],"secret":"inference"}],"markerPrefix":"saw","profiles":{"nvidia":["api.example.test"]}},"publicCAFile":"/run/openshell/saw-proxy-ca.pem","resources":{"inference":"default/saw-alice-0123456789abcdef/inference"},"schemaVersion":1}"#;
++pub(crate) const CONFIDENTIAL_BOOTSTRAP_FIXTURE: &str = r#"{"policy":{"allowHosts":["api.example.test"],"bindings":[{"key":"api_key","providers":["nvidia"],"secret":"inference"}],"markerPrefix":"saw-cred","profiles":{"nvidia":["api.example.test"]}},"publicCAFile":"/run/openshell/saw-proxy-ca.pem","resources":{"inference":"default/saw-alice-0123456789abcdef/inference"},"schemaVersion":1,"nativeCredentials":{"schemaVersion":1,"owner":"alice","registration":"0123456789abcdef","bindings":{"NVIDIA_API_KEY":{"resource":"default/saw-alice-0123456789abcdef/inference","key":"api_key","endpoints":[{"host":"api.example.test","port":443,"path":"/v1"}]}}}}"#;
 +
 +fn valid_init_data(value: &str) -> bool {
 +    if value.is_empty() || value.len() > 200_000 {
@@ -244,7 +254,7 @@ index 82f98cdb547c2cb30946eb8e5321a792fa6b6d71..9c2771e3b403fff794f8e8f4f4bec5a0
  /// Validate that a workspace name produces a valid K8s namespace name in
  /// managed mode (combined length <= 63, DNS-1123 compliant).
  pub fn validate_managed_namespace_name(gateway_id: &str, workspace: &str) -> Result<(), String> {
-@@ -1533,6 +1691,125 @@ mod tests {
+@@ -1533,6 +1701,125 @@ mod tests {
          assert!(cfg.default_runtime_class_name.is_empty());
      }
 

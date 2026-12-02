@@ -1381,9 +1381,14 @@ def compile_launch_policy(pod, generated, runtime_profile=None):
                     raise ValueError()
                 raw = entries[0]["value"]
                 public = json.loads(raw)
-                if (not isinstance(public, dict) or set(public) != {"schemaVersion", "policy", "resources", "publicCAFile"}
+                if (not isinstance(public, dict) or set(public) != {"schemaVersion", "policy", "resources", "publicCAFile", "nativeCredentials"}
                         or type(public["schemaVersion"]) is not int or public["schemaVersion"] != 1 or canonical(public) != raw or len(raw.encode()) > 64*1024
                         or public["publicCAFile"] != "/run/openshell/saw-proxy-ca.pem"):
+                    raise ValueError()
+                native = public["nativeCredentials"]
+                if not isinstance(native, dict):
+                    raise ValueError()
+                if raw != supervisor_bootstrap(public["policy"], native["owner"], native["registration"]):
                     raise ValueError()
                 measured = [entry for entry in process["Env"] if entry.startswith(BOOTSTRAP_ENV + "=")]
                 if measured != [BOOTSTRAP_ENV + "=" + raw]:
@@ -1434,6 +1439,48 @@ def compile_launch_policy(pod, generated, runtime_profile=None):
         raise AttestationError("LaunchPolicyRejected") from None
 
 
+def native_supervisor_credentials(policy, owner, registration):
+    """Build the measured, public CDH contract for the first NVIDIA profile."""
+    try:
+        if (not isinstance(policy, dict)
+                or set(policy) != {"markerPrefix", "allowHosts", "profiles", "bindings"}
+                or not isinstance(policy["bindings"], list) or len(policy["bindings"]) != 1):
+            raise ValueError()
+        try:
+            from . import provider as governed
+        except ImportError:
+            from saw_kubernetes import provider as governed
+        profile = governed.document("nvidia")
+        credential, hosts = governed.requirements("nvidia")
+        hosts = sorted(set(hosts))
+        if (policy["markerPrefix"] != "saw-cred"
+                or policy["allowHosts"] != hosts
+                or policy["profiles"] != {"nvidia": hosts}):
+            raise ValueError()
+        binding, = policy["bindings"]
+        if (not isinstance(binding, dict)
+                or set(binding) != {"secret", "key", "providers"}
+                or binding["providers"] != ["nvidia"]
+                or binding["key"] != credential["name"]):
+            raise ValueError()
+        name = binding["secret"]
+        reference = resource(owner, registration, name)
+        endpoints = sorted(({
+            "host": str(endpoint["host"]).lower(),
+            "port": int(endpoint.get("port", 443)),
+            "path": endpoint.get("path") or "",
+        } for endpoint in profile["endpoints"]), key=canonical)
+        if (not endpoints or {endpoint["host"] for endpoint in endpoints} != set(hosts)
+                or any(endpoint["port"] != 443 for endpoint in endpoints)):
+            raise ValueError()
+        env_name = credential["env_vars"][0]
+        return {"schemaVersion": 1, "owner": owner, "registration": registration,
+                "bindings": {env_name: {"resource": reference, "key": binding["key"],
+                                        "endpoints": endpoints}}}
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        raise AttestationError("AttestationBootstrapRejected") from None
+
+
 def supervisor_bootstrap(policy, owner, registration):
     """Canonical public supervisor configuration; never provider material."""
     try:
@@ -1447,8 +1494,10 @@ def supervisor_bootstrap(policy, owner, registration):
                 raise ValueError()
             name = binding["secret"]
             resources[name] = resource(owner, registration, name)
+        native = native_supervisor_credentials(policy, owner, registration)
         result = canonical({"schemaVersion": 1, "policy": policy, "resources": resources,
-                            "publicCAFile": "/run/openshell/saw-proxy-ca.pem"})
+                            "publicCAFile": "/run/openshell/saw-proxy-ca.pem",
+                            "nativeCredentials": native})
         if len(result.encode()) > 64 * 1024:
             raise ValueError()
         return result

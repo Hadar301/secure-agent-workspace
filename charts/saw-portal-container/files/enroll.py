@@ -126,7 +126,14 @@ def once(x):
                     raise
                 for key in ("trusteeConfig", "trustee"):
                     cache.pop(attestation_settings["references"][key]["path"], None)
-                confidential=dict(settings=attestation_settings,owner=u,registration=r,installation=ident)
+                policy_map = get(f"/api/v1/namespaces/{t}/configmaps/{u}-confidential-provider-policy")
+                try:
+                    provider_policy = json.loads(policy_map["data"]["policy.json"])
+                    bootstrap_json = attestation.supervisor_bootstrap(provider_policy, u, r)
+                except (KeyError, TypeError, ValueError, attestation.AttestationError):
+                    raise PreflightError("ProviderPolicyRejected") from None
+                confidential=dict(settings=attestation_settings,owner=u,registration=r,installation=ident,
+                                  bootstrapJSON=bootstrap_json)
                 if "storageContracts" in x:
                     from saw_kubernetes.storage_contract import validate
                     values=x["storageContracts"]

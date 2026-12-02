@@ -33,13 +33,7 @@
 {{- $confidentialBinding := dig "enrollment" "intent" "bindings" "confidentialAttestation" ($site.preparedConfidential | default dict) $site }}
 {{- $placements := get $confidentialBinding "placements" }}
 {{- if not (kindIs "map" $placements) }}{{ fail "confidential enrollment placements are missing" }}{{ end }}
-{{- $resources := dict }}
-{{- range $binding := $site.providerPolicy.bindings }}
-{{- if or (not $binding.secret) (not (regexMatch "^[a-z0-9][a-z0-9-]{0,62}$" $binding.secret)) }}{{ fail "confidential provider resource name is invalid" }}{{ end }}
-{{- $_ := set $resources $binding.secret (printf "default/saw-%s-%s/%s" $u $reg $binding.secret) }}
-{{- end }}
-{{- if eq (len $resources) 0 }}{{ fail "confidential Trustee credential resources are missing" }}{{ end }}
-{{- $bootstrapJSON := dict "schemaVersion" 1 "policy" $site.providerPolicy "resources" $resources "publicCAFile" "/run/openshell/saw-proxy-ca.pem" | toJson }}
+{{- $bootstrapJSON := required "reviewed confidential supervisor bootstrap JSON is missing" (get $confidentialBinding "bootstrapJSON") }}
 {{- if gt (len $bootstrapJSON) 65536 }}{{ fail "confidential bootstrap JSON exceeds 64 KiB" }}{{ end }}
 {{- range $slot := $targets }}
 {{- $slotKey := printf "%s/%s" $slot.workspace $slot.sandbox }}

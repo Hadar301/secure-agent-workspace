@@ -13,8 +13,8 @@ use tokio::sync::OnceCell;
 use tokio::time::{Instant, sleep, timeout_at};
 use zeroize::Zeroizing;
 
-pub const CONFIG_ENV: &str = "OPENSHELL_CONFIDENTIAL_CREDENTIALS_JSON";
-const MAX_CONFIG: usize = 16 * 1024;
+pub const CONFIG_ENV: &str = "SAW_CONFIDENTIAL_BOOTSTRAP_JSON";
+const MAX_CONFIG: usize = 64 * 1024;
 const MAX_BODY: usize = 64 * 1024;
 const MAX_KEY: usize = 16 * 1024;
 const STARTUP_LIMIT: Duration = Duration::from_secs(300);
@@ -40,6 +40,17 @@ struct Config {
     registration: String,
     #[serde(deserialize_with = "unique_bindings")]
     bindings: BTreeMap<String, Binding>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Bootstrap {
+    schema_version: u8,
+    policy: serde_json::Value,
+    resources: BTreeMap<String, String>,
+    #[serde(rename = "publicCAFile")]
+    public_ca_file: String,
+    native_credentials: Config,
 }
 
 #[derive(Deserialize)]
@@ -89,7 +100,93 @@ impl Config {
         if raw.is_empty() || raw.len() > MAX_CONFIG {
             return Err(CredentialError::Configuration);
         }
-        let config: Self = serde_json::from_str(raw).map_err(|_| CredentialError::Configuration)?;
+        let bootstrap: Bootstrap = match serde_json::from_str(raw) {
+            Ok(value) => value,
+            Err(_) => return Err(CredentialError::Configuration),
+        };
+        if bootstrap.schema_version != 1
+            || bootstrap.public_ca_file != "/run/openshell/saw-proxy-ca.pem"
+            || !bootstrap.policy.is_object()
+            || bootstrap.resources.len() != 1
+        {
+            return Err(CredentialError::Configuration);
+        }
+        let config = bootstrap.native_credentials;
+        let policy = &bootstrap.policy;
+        if policy
+            .get("markerPrefix")
+            .and_then(serde_json::Value::as_str)
+            != Some("saw-cred")
+        {
+            return Err(CredentialError::Configuration);
+        }
+        let policy_bindings = policy
+            .get("bindings")
+            .and_then(serde_json::Value::as_array)
+            .ok_or(CredentialError::Configuration)?;
+        let profiles = policy
+            .get("profiles")
+            .and_then(serde_json::Value::as_object)
+            .ok_or(CredentialError::Configuration)?;
+        let allow_hosts = policy
+            .get("allowHosts")
+            .and_then(serde_json::Value::as_array)
+            .ok_or(CredentialError::Configuration)?;
+        let binding = policy_bindings
+            .first()
+            .ok_or(CredentialError::Configuration)?;
+        let secret = binding
+            .get("secret")
+            .and_then(serde_json::Value::as_str)
+            .ok_or(CredentialError::Configuration)?;
+        let key = binding
+            .get("key")
+            .and_then(serde_json::Value::as_str)
+            .ok_or(CredentialError::Configuration)?;
+        let providers = binding
+            .get("providers")
+            .and_then(serde_json::Value::as_array)
+            .ok_or(CredentialError::Configuration)?;
+        let hosts = profiles
+            .get("nvidia")
+            .and_then(serde_json::Value::as_array)
+            .ok_or(CredentialError::Configuration)?;
+        let string_set =
+            |items: &[serde_json::Value]| -> Result<BTreeSet<String>, CredentialError> {
+                items
+                    .iter()
+                    .map(|item| {
+                        item.as_str()
+                            .map(str::to_string)
+                            .ok_or(CredentialError::Configuration)
+                    })
+                    .collect()
+            };
+        let approved_hosts = string_set(hosts)?;
+        let declared_hosts = string_set(allow_hosts)?;
+        let endpoints = config
+            .bindings
+            .get("NVIDIA_API_KEY")
+            .ok_or(CredentialError::Configuration)?;
+        let endpoint_hosts: BTreeSet<String> =
+            endpoints.endpoints.iter().map(|e| e.host.clone()).collect();
+        if policy_bindings.len() != 1
+            || profiles.len() != 1
+            || binding.as_object().is_none_or(|m| m.len() != 3)
+            || secret.is_empty()
+            || key != "api_key"
+            || providers.len() != 1
+            || providers[0].as_str() != Some("nvidia")
+            || config.bindings.len() != 1
+            || bootstrap.resources.get(secret) != Some(&endpoints.resource)
+            || endpoints.key != key
+            || approved_hosts.is_empty()
+            || approved_hosts != declared_hosts
+            || approved_hosts != endpoint_hosts
+            || endpoints.endpoints.iter().any(|e| e.port != 443)
+        {
+            return Err(CredentialError::Configuration);
+        }
         let owner = config.owner.as_bytes();
         if config.schema_version != 1
             || owner.is_empty()
@@ -385,7 +482,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     fn configuration() -> String {
-        r#"{"schemaVersion":1,"owner":"alice","registration":"0123456789abcdef","bindings":{"NVIDIA_API_KEY":{"resource":"default/saw-alice-0123456789abcdef/inference","key":"api_key","endpoints":[{"host":"api.example.test","port":443,"path":"/v1"}]}}}"#.into()
+        r#"{"schemaVersion":1,"policy":{"markerPrefix":"saw-cred","allowHosts":["api.example.test"],"profiles":{"nvidia":["api.example.test"]},"bindings":[{"secret":"inference","key":"api_key","providers":["nvidia"]}]},"resources":{"inference":"default/saw-alice-0123456789abcdef/inference"},"publicCAFile":"/run/openshell/saw-proxy-ca.pem","nativeCredentials":{"schemaVersion":1,"owner":"alice","registration":"0123456789abcdef","bindings":{"NVIDIA_API_KEY":{"resource":"default/saw-alice-0123456789abcdef/inference","key":"api_key","endpoints":[{"host":"api.example.test","port":443,"path":"/v1"}]}}}}"#.into()
     }
 
     fn environment() -> HashMap<String, String> {
@@ -401,6 +498,7 @@ mod tests {
         assert!(Config::parse(&raw).is_ok());
         for (from, to) in [
             ("schemaVersion\":1", "schemaVersion\":2"),
+            ("markerPrefix\":\"saw-cred\"", "markerPrefix\":\"foreign\""),
             ("saw-alice-", "saw-bob-"),
             ("/inference", "/browser-proof"),
             ("/inference", "/image-policy"),
@@ -623,34 +721,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_denied_resource_prevents_partial_release_and_retries() {
-        let mut raw: serde_json::Value = serde_json::from_str(&configuration()).unwrap();
-        let binding = raw["bindings"]["NVIDIA_API_KEY"].clone();
-        raw["bindings"]["SECOND_API_KEY"] = binding;
-        let mut resolver = Resolver::new(Config::parse(&raw.to_string()).unwrap()).unwrap();
+    async fn denied_resource_preserves_placeholder_and_caches_failure() {
+        let mut resolver = Resolver::new(Config::parse(&configuration()).unwrap()).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         resolver.test_cdh = Some(format!(
             "http://{}/cdh/resource/",
             listener.local_addr().unwrap()
         ));
         let requests = tokio::spawn(async move {
-            for (status, body) in [
-                (200, r#"{"api_key":"synthetic-first-key"}"#),
-                (403, "synthetic-denial-body"),
-            ] {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = [0; 4096];
-                socket.read(&mut request).await.unwrap();
-                let response = format!(
-                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                socket.write_all(response.as_bytes()).await.unwrap();
-            }
+            let body = "synthetic-denial-body";
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 4096];
+            socket.read(&mut request).await.unwrap();
+            let response = format!(
+                "HTTP/1.1 403 Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
         });
         let mut env = environment();
-        env.insert("SECOND_API_KEY".into(), env["NVIDIA_API_KEY"].clone());
         let before = env.clone();
         assert_eq!(
             resolver.resolve(&mut env).await,

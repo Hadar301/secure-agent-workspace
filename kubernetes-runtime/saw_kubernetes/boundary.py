@@ -25,8 +25,8 @@ def _confidential_context(config):
         return None
     try:
         if (not isinstance(context, dict)
-                or set(context) not in ({"settings", "owner", "registration", "installation"},
-                    {"settings", "owner", "registration", "installation", "storageContracts"})
+                or set(context) not in ({"settings", "owner", "registration", "installation", "bootstrapJSON"},
+                    {"settings", "owner", "registration", "installation", "bootstrapJSON", "storageContracts"})
                 or config.get("mode") != "kata"):
             raise ValueError()
         settings = attestation.validate({"attestation": context["settings"]}, "kata")
@@ -36,6 +36,9 @@ def _confidential_context(config):
             raise ValueError()
         attestation.resource(context["owner"], context["registration"], "inference")
         if str(uuid.UUID(context["installation"])) != context["installation"]:
+            raise ValueError()
+        if (not isinstance(context["bootstrapJSON"], str)
+                or len(context["bootstrapJSON"].encode()) > 64 * 1024):
             raise ValueError()
         return context
     except (attestation.AttestationError, ValueError, TypeError, KeyError, AttributeError):
@@ -214,7 +217,8 @@ def verify_confidential_driver(config, plan, context, driver, gateway, provider_
                     raise BoundaryError("ConfidentialDriverMismatch")
         except (KeyError, TypeError, AttributeError):
             raise BoundaryError("ConfidentialDriverMismatch") from None
-        if supervisors[slot] != expected_supervisor or workloads[slot] != expected_workload:
+        if (supervisors[slot] != expected_supervisor or workloads[slot] != expected_workload
+                or context.get("bootstrapJSON") != bootstrap):
             raise BoundaryError("ConfidentialDriverMismatch")
 
 

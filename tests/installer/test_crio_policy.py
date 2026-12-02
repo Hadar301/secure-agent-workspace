@@ -175,8 +175,8 @@ def crio_launch_bundle(profile_name=crio.PROFILE):
             c['command']=['/usr/local/bin/saw-credential-proxy','supervise','/openshell-supervisor',
                 '--upstream-proxy','http://127.0.0.1:3128',
                 '--upstream-proxy-ca-bundle','/run/openshell/saw-proxy-ca.pem']
-            policy={'markerPrefix':'saw','allowHosts':['api.example.test'],
-                'profiles':{'nvidia':['api.example.test']},
+            policy={'markerPrefix':'saw-cred','allowHosts':['integrate.api.nvidia.com'],
+                'profiles':{'nvidia':['integrate.api.nvidia.com']},
                 'bindings':[{'secret':'inference','key':'api_key','providers':['nvidia']}]}
             bootstrap=a.supervisor_bootstrap(policy,'alice','0123456789abcdef')
             c['env']=[{'name':a.BOOTSTRAP_ENV,'value':bootstrap}]
