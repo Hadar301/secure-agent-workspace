@@ -23,8 +23,8 @@ disablement as credential revocation for a previously active registration.
 The working branch has a plan, acceptance record, and component record under
 `local-docs/`.
 
-Argo is Synced and Healthy at `4f606e07`. The latest local source edits are
-not yet in that revision. The credential-free initializer remains Pending,
+Argo is Synced and Healthy at `22e1186e`. The bridge remains absent because
+the site keeps confidential mode disabled. The credential-free initializer remains Pending,
 unassigned, and gated. Its Trustee resource-policy grant and one-time launch
 approval expired on 2026-12-02. Do not reuse them. Azure CLI lists the lab
 subscription and no peer VM. The native CDH resolver has 11 passing isolated
