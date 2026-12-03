@@ -2768,3 +2768,19 @@ Trustee grant have expired.
   review before another guest run. No live resource was changed in this check.
 - GitHub API access remains unavailable from this shell, so CI status is
   unknown.
+
+### Initializer readiness check (2026-12-03)
+
+- The live projector configuration reports zero users. This matches the
+  intentional empty `users` list. It contains no current owner storage
+  contract for a new initializer.
+- The launch-approval ConfigMap contains only its public header fields. It has
+  no per-Pod approval. No initializer Pod or Job exists.
+- Do not assume boundary digest `13291b2d…` is stale only because the CRI-O
+  adapter source hash changed. The adapter hash is in the source lock and the
+  generated guest policy. Validate the complete current owner contract before
+  changing the launch boundary.
+- The next test needs a fresh credential-free owner contract and Pod-bound
+  approval. Do not reuse the rejected December 1–2 candidates. Use the RHDH
+  registration flow or prepare a reviewed owner contract, then run preflight
+  and server dry-runs before another launch review.
