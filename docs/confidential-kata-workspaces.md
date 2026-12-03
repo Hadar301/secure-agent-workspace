@@ -6,13 +6,18 @@ qualified.
 
 ## Integration status (2026-12-03)
 
-PR #178 and PR #180 are merged. The `feat/aro-confidential-kata` branch includes
-upstream main merge `888a9c01`. At the latest live check, `openshell-rhdh` was
-Synced and Healthy at `af4e914d`, and `saw-users` was Synced and Healthy at
-`3af590f2`. The bridge remains disabled.
-No synthetic or provider credential was staged. The focused
-bridge and chart suite passed 70
-tests; the full repository suite is not complete.
+PR #178 and PR #180 are merged. The `feat/aro-confidential-kata` branch contains
+the latest fetched `upstream/main` at `df5f8851`. At the latest read-only check,
+`openshell-rhdh` and `saw-users` were Synced and Healthy at `e18f05ab`. The live
+RHDH template ConfigMap contains only the standard create, delete, state, and
+translation templates. The confidential Kata form is absent. The bridge remains
+disabled. No synthetic or provider credential was staged. A sanitized scan of
+the worker kubelet and CRI-O logs found generic helper policy denials with
+`PermissionDenied` and `Unknown` codes, but no field path or rule ID. The exact
+rejection remains unknown. The focused Trustee bridge, chart, and resource
+policy suite passed 137 tests with OPA 1.23.0. The RHDH chart suite passed 87
+tests. Four portal tests passed for Vault-reference requests and metadata-only
+checks. The full repository suite is not complete.
 
 One approved credential-free initializer ran on `kata-remote`. Azure created a
 confidential VM matching the OSC PeerPod and attached the work, gate, and audit
