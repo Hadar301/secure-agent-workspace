@@ -6,10 +6,10 @@ qualified.
 
 ## Integration status (2026-12-03)
 
-PR #178 and PR #180 are merged. The `feat/aro-confidential-kata` branch is at
-`250e78d1`, based on upstream main merge `2f7d218a`. Argo reports Synced and
-Healthy at `db394b66`; the newer commits contain documentation only. The bridge
-remains disabled. No synthetic or provider credential was staged. The focused
+PR #178 and PR #180 are merged. The `feat/aro-confidential-kata` branch includes
+upstream main merge `2f7d218a`. Argo reports Synced and Healthy at `db394b66`;
+later branch commits contain documentation only. The bridge remains disabled.
+No synthetic or provider credential was staged. The focused
 bridge and chart suite passed 70
 tests; the full repository suite is not complete.
 
