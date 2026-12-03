@@ -2893,10 +2893,15 @@ Trustee grant have expired.
   digest. It contains no provider keys. The `users` list stays empty.
 - The RHDH chart suite passed: 88 passed. The latest `upstream/main` is already
   an ancestor of this feature branch.
-- This exposes the option after Argo sync. It does not make a workspace ready.
-  The portal still has `PROVISIONABLE_MODES=("vm",)`. The site lacks the full
-  current boundary, storage, pinned revision, and Trustee approvals. Do not
-  submit a Kata request until those checks pass and the backend mode gate is
-  changed after review.
+- Argo is Synced and Healthy at `1ef52644bd58b3b7c2f62f2de7273caa73e4e06e`.
+  The live form offers VM and Kata. Kata lists only `kata-data-science`.
+  The confidential form remains absent. The old empty, unreferenced
+  `saw-portal-sites` ConfigMap was removed after the Secret-backed site source
+  deployed.
+- This does not make a workspace ready. The portal still has
+  `PROVISIONABLE_MODES=("vm",)`. The owner site lacks the full current
+  boundary, storage, pinned revision, and Trustee approvals. Do not submit a
+  Kata request until those checks pass and the backend mode gate is changed
+  after review.
 - No workspace was registered. No VM launched. No provider credential was
   read or staged.
