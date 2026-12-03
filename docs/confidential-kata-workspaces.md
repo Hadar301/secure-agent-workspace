@@ -4,6 +4,23 @@ Status: implementation in progress. Deployment requires restrictive launch
 policies and verified platform approvals. The real NVIDIA workspace is not yet
 qualified.
 
+## Integration status (2026-12-03)
+
+PR #178 merged. PR #180, which stages registration-specific Vault credentials
+into Trustee, remains open with changes requested. Its reported CI checks pass,
+but reviewers require stronger SecretStore validation, bridge egress limits,
+safe handling of transient External Secrets refresh failures, and a reliable
+disable path. Do not integrate the bridge until these findings are resolved
+and the PR merges. The working branch has a detailed plan, acceptance record,
+and component pin record under `local-docs/`.
+
+The ARO source fix for the helper mount policy is synced. The current
+credential-free initializer remains gated and has not passed a new guest run.
+The previous launch approval expired. Do not reuse it. The native CDH resolver
+has 11 passing isolated tests, but its supervisor image is not signed,
+published, deployed, or qualified. No confidential SAW workspace has passed
+end to end.
+
 ## ARO integration checkpoint (2026-12-01)
 
 The next credential implementation uses OpenShell's native supervisor provider
