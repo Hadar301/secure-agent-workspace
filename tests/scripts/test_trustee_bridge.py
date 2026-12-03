@@ -99,14 +99,16 @@ def world(rendered):
 
 def test_initial_staging_preserves_unrelated_resources_and_only_reads_metadata(world):
     config, api = world
-    assert bridge.reconcile(config, api) == {"registered": 3, "ready": 3, "reloadRequested": True}
+    assert bridge.reconcile(config, api) == {
+        "registered": 3, "ready": 3, "waiting": 0, "status": "ready", "reloadRequested": True
+    }
     assert set(api.objects[api.kbs]["spec"]["kbsSecretResources"]) == {
         "attestation-status", "unrelated", *(x["name"] for x in config["resources"])}
     assert api.objects[api.kbs]["spec"]["other"] == "preserve"
     assert api.objects[api.cm]["data"] == {"kbs-config.toml": "DO NOT CHANGE"}
     assert api.objects[api.cm]["metadata"]["annotations"]["unrelated"] == "preserve"
     assert all(meta for m, p, _, meta, _ in api.calls if "/secrets/" in p)
-    assert {p for _, p, _ in api.writes()} == {api.kbs, api.cm}
+    assert {p for _, p, _ in api.writes()} == {api.kbs}
 
 
 def test_api_client_uses_only_the_approved_kubernetes_service_endpoint(world):
@@ -135,13 +137,15 @@ def test_repeat_reconciliation_and_eso_refresh_without_data_changes_are_quiet(wo
 def test_rotation_only_updates_metadata_on_the_watched_configmap(world):
     config, api = world
     bridge.reconcile(config, api)
-    previous = api.objects[api.cm]["metadata"]["annotations"][bridge.REVISION]
+    previous = api.objects[api.kbs]["metadata"]["annotations"][bridge.REVISION]
     resource = config["resources"][0]
     api.objects[api.core + "/secrets/" + resource["name"]]["metadata"]["resourceVersion"] = "2"
     api.calls.clear()
     assert bridge.reconcile(config, api)["reloadRequested"] is True
-    assert [(m, p) for m, p, _ in api.writes()] == [("PATCH", api.cm)]
-    assert api.objects[api.cm]["metadata"]["annotations"][bridge.REVISION] != previous
+    assert [(m, p) for m, p, _ in api.writes()] == [("PATCH", api.cm), ("PATCH", api.kbs)]
+    current = api.objects[api.kbs]["metadata"]["annotations"]
+    assert current[bridge.REVISION] != previous
+    assert [resource["name"], "secret-" + resource["name"], "2"] in json.loads(current[bridge.VERIFIED])
     assert all(op["path"].startswith("/metadata/") for op in api.writes()[0][2])
 
 
@@ -164,7 +168,7 @@ def test_failed_source_is_detached_without_deleting_the_retained_secret(world, f
         api.objects[secret_path]["metadata"]["annotations"][bridge.SOURCE] = "previous-source"
     else:
         es["metadata"]["deletionTimestamp"] = "2026-12-02T00:00:00Z"
-    with pytest.raises(bridge.BridgeError, match="1 resource.*pending"):
+    with pytest.raises(bridge.BridgeError, match="1 unsafe resource.*detached"):
         bridge.reconcile(config, api)
     assert name not in api.objects[api.kbs]["spec"]["kbsSecretResources"]
     assert "unrelated" in api.objects[api.kbs]["spec"]["kbsSecretResources"]
@@ -195,36 +199,51 @@ def test_changed_secretstore_source_is_not_staged(world, failure):
         vault["auth"]["kubernetes"]["serviceAccountRef"]["audiences"] = ["other"]
     else:
         vault["caProvider"]["name"] = "untrusted-ca"
-    with pytest.raises(bridge.BridgeError, match="1 resource.*pending"):
+    with pytest.raises(bridge.BridgeError, match="1 unsafe resource.*detached"):
         bridge.reconcile(config, api)
     assert resource["name"] not in api.objects[api.kbs]["spec"]["kbsSecretResources"]
     assert "unrelated" in api.objects[api.kbs]["spec"]["kbsSecretResources"]
 
 
 @pytest.mark.parametrize("failure", ["externalsecret", "secretstore"])
-def test_transient_refresh_failure_keeps_last_good_attachment_without_kbs_reload(world, failure):
+def test_transient_refresh_failure_keeps_only_the_exact_verified_version(world, failure):
     config, api = world
     bridge.reconcile(config, api)
     resource = config["resources"][0]
     name = resource["name"]
-    old_revision = api.objects[api.cm]["metadata"]["annotations"][bridge.REVISION]
     if failure == "externalsecret":
         api.objects[api.es_path(name)]["status"]["conditions"][0]["status"] = "False"
     else:
         api.objects[api.store_path(name)]["status"]["conditions"][0]["status"] = "False"
-    # ESO can update metadata while it reports a transient refresh failure.
-    api.objects[api.core + "/secrets/" + name]["metadata"]["resourceVersion"] = "2"
     api.calls.clear()
-    with pytest.raises(bridge.BridgeError, match="1 resource.*pending"):
+    with pytest.raises(bridge.BridgeError, match="0 unsafe resource.*1 refresh failure.*retained"):
         bridge.reconcile(config, api)
     assert name in api.objects[api.kbs]["spec"]["kbsSecretResources"]
     assert api.writes() == []
-    assert api.objects[api.cm]["metadata"]["annotations"][bridge.REVISION] == old_revision
     if failure == "externalsecret":
         api.objects[api.es_path(name)]["status"]["conditions"][0]["status"] = "True"
     else:
         api.objects[api.store_path(name)]["status"]["conditions"][0]["status"] = "True"
-    assert bridge.reconcile(config, api)["reloadRequested"] is True
+    assert bridge.reconcile(config, api)["reloadRequested"] is False
+
+
+@pytest.mark.parametrize("failure", ["externalsecret", "secretstore"])
+def test_unverified_secret_version_is_detached_during_refresh_failure(world, failure):
+    config, api = world
+    bridge.reconcile(config, api)
+    resource = config["resources"][0]
+    name = resource["name"]
+    api.objects[api.core + "/secrets/" + name]["metadata"]["resourceVersion"] = "2"
+    if failure == "externalsecret":
+        api.objects[api.es_path(name)]["status"]["conditions"][0]["status"] = "False"
+    else:
+        api.objects[api.store_path(name)]["status"]["conditions"][0]["status"] = "False"
+    api.calls.clear()
+    with pytest.raises(bridge.BridgeError, match="1 unsafe resource.*detached"):
+        bridge.reconcile(config, api)
+    assert name not in api.objects[api.kbs]["spec"]["kbsSecretResources"]
+    assert [(m, p) for m, p, _ in api.writes()] == [("PATCH", api.kbs)]
+    assert not any(m == "DELETE" for m, _, _ in api.writes())
 
 def test_removed_registration_is_detached_and_an_empty_inventory_is_safe(world):
     config, api = world
@@ -235,7 +254,8 @@ def test_removed_registration_is_detached_and_an_empty_inventory_is_safe(world):
     assert api.objects[api.kbs]["metadata"]["annotations"][bridge.MANAGED] == "[]"
 
 
-@pytest.mark.parametrize("failure", ["profile", "ingress", "selector", "kbs-owner", "cm-owner", "inventory"])
+@pytest.mark.parametrize("failure", ["profile", "ingress", "selector", "kbs-owner", "cm-owner",
+                                     "inventory", "verified-inventory"])
 def test_unsafe_bootstrap_state_stops_before_any_mutation(world, failure):
     config, api = world
     if failure == "profile":
@@ -248,11 +268,29 @@ def test_unsafe_bootstrap_state_stops_before_any_mutation(world, failure):
         api.objects[api.kbs]["metadata"]["ownerReferences"] = []
     elif failure == "cm-owner":
         api.objects[api.cm]["metadata"]["ownerReferences"] = []
+    elif failure == "verified-inventory":
+        api.objects[api.kbs]["metadata"]["annotations"] = {bridge.VERIFIED: '["not-a-version-row"]'}
     else:
         api.objects[api.kbs]["metadata"]["annotations"] = {bridge.MANAGED: '["unrelated"]'}
     with pytest.raises(bridge.BridgeError):
         bridge.reconcile(config, api)
     assert api.writes() == []
+
+
+def test_disabled_reconcile_does_not_read_or_write_cluster_state(world):
+    config, api = world
+    config["enabled"] = False
+    config["resources"] = []
+    assert bridge.reconcile(config, api) == {"status": "disabled"}
+    assert api.calls == []
+
+
+def test_non_boolean_enabled_flag_fails_before_cluster_access(world):
+    config, api = world
+    config["enabled"] = "false"
+    with pytest.raises(bridge.BridgeError, match="enabled flag must be a boolean"):
+        bridge.reconcile(config, api)
+    assert api.calls == []
 
 
 def test_concurrent_edits_are_rejected_for_the_next_scheduled_retry(world):

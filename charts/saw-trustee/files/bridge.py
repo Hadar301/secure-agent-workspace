@@ -19,6 +19,7 @@ import urllib.request
 
 MANAGED = "saw.redhat.com/trustee-managed-resources"
 REVISION = "saw.redhat.com/trustee-resource-revision"
+VERIFIED = "saw.redhat.com/trustee-verified-versions"
 METADATA = "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1"
 SA_DIR = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 NAME = re.compile(r"saw-cc-[a-f0-9]{56}")
@@ -44,7 +45,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class API:
     def __init__(self, server, token_file, ca_file):
-        if not re.fullmatch(r"https://[A-Za-z0-9.:-]+", server):
+        if not re.fullmatch(r"https://(?:[A-Za-z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]+)?", server):
             raise BridgeError("an HTTPS API server without a path is required")
         self.server = server
         self.token_file = Path(token_file)
@@ -61,7 +62,7 @@ class API:
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.server + path, data=data, headers=headers, method=method)
         try:
-            with self.opener.open(req, timeout=10) as response:
+            with self.opener.open(req, timeout=3) as response:
                 raw = response.read(2 * 1024 * 1024)
             return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
@@ -142,6 +143,13 @@ def condition_ready(obj):
                for condition in obj.get("status", {}).get("conditions", []))
 
 
+def bridge_enabled(config):
+    enabled = config.get("enabled", True)
+    if type(enabled) is not bool:
+        raise BridgeError("bridge enabled flag must be a boolean")
+    return enabled
+
+
 def secret_store_matches(store, config, resource):
     vault = config["vault"]
     expected = {
@@ -193,6 +201,8 @@ def patch_object(api, path, obj, annotations, spec=None):
 
 
 def reconcile(config, api):
+    if not bridge_enabled(config):
+        return {"status": "disabled"}
     validate_config(config)
     ns = config["namespace"]
     core = f"/api/v1/namespaces/{ns}"
@@ -226,17 +236,29 @@ def reconcile(config, api):
         raise BridgeError("invalid managed resource inventory") from None
     if not isinstance(previous, list) or not all(isinstance(x, str) and NAME.fullmatch(x) for x in previous):
         raise BridgeError("invalid managed resource inventory")
+    annotations = kbs["metadata"].get("annotations") or {}
+    try:
+        verified = json.loads(annotations.get(VERIFIED, "[]"))
+        if (not isinstance(verified, list) or any(
+                not isinstance(row, list) or len(row) != 3
+                or not all(isinstance(value, str) and value for value in row)
+                or not NAME.fullmatch(row[0]) for row in verified)
+                or len({row[0] for row in verified}) != len(verified)):
+            raise ValueError()
+    except (TypeError, ValueError):
+        raise BridgeError("invalid verified resource inventory") from None
     current = kbs["spec"].get("kbsSecretResources") or []
     if not isinstance(current, list) or not all(isinstance(name, str) for name in current):
         raise BridgeError("invalid KbsConfig resource list")
     attached = set(current) & set(previous)
-    active, versions, pending, retained_pending = [], [], 0, 0
+    active, versions = [], []
+    waiting = unsafe = degraded = 0
     for resource in config["resources"]:
         name = resource["name"]
         try:
             store = api.request("GET", f"/apis/external-secrets.io/v1/namespaces/{ns}/secretstores/{name}")
             if not secret_store_matches(store, config, resource):
-                pending += 1
+                unsafe += 1
                 continue
             store_ready = condition_ready(store)
             es = api.request("GET", f"/apis/external-secrets.io/v1/namespaces/{ns}/externalsecrets/{name}")
@@ -255,46 +277,63 @@ def reconcile(config, api):
                     or es_spec.get("dataFrom")
                     or es_spec.get("secretStoreRef") != {"name": name, "kind": "SecretStore"}
                     or not source_matches):
-                pending += 1
+                unsafe += 1
                 continue
             secret = api.request("GET", core + "/secrets/" + name, metadata=True)
             if (not owned_by(secret, "ExternalSecret", es["metadata"]["uid"])
                     or (secret.get("metadata", {}).get("annotations") or {}).get(SOURCE) != resource["sourceDigest"]
                     or secret.get("metadata", {}).get("deletionTimestamp")):
-                pending += 1
+                unsafe += 1
                 continue
+            uid = secret.get("metadata", {}).get("uid")
+            resource_version = secret.get("metadata", {}).get("resourceVersion")
+            if not isinstance(uid, str) or not uid or not isinstance(resource_version, str) or not resource_version:
+                unsafe += 1
+                continue
+            version = [name, uid, resource_version]
             if not (store_ready and ready):
-                pending += 1
-                # Keep a last-good KBS attachment during a transient refresh
-                # failure. Do not update its version marker until it is Ready.
-                if name in attached:
+                if name in attached and version in verified:
+                    degraded += 1
                     active.append(name)
-                    retained_pending += 1
-                continue
+                    versions.append(version)
+                    continue
+                elif name in attached:
+                    unsafe += 1
+                    continue
+                else:
+                    waiting += 1
+                    continue
             active.append(name)
-            versions.append([name, secret["metadata"]["uid"], secret["metadata"]["resourceVersion"]])
+            versions.append(version)
         except APIError as exc:
             if exc.status != 404:
                 raise
-            pending += 1
+            if name in attached:
+                unsafe += 1
+            else:
+                waiting += 1
     desired = sorted(r["name"] for r in config["resources"])
     resources = sorted((set(current) - set(previous) - set(desired)) | set(active))
     inventory = json.dumps(desired, separators=(",", ":"))
-    if (not retained_pending
-            and (resources != current or (kbs["metadata"].get("annotations") or {}).get(MANAGED) != inventory)):
-        patch_object(api, path, kbs, {MANAGED: inventory}, {"kbsSecretResources": resources})
-    # The vendor 1.2.1 converter copies Secrets only at startup. Changing only
-    # this ConfigMap's metadata makes its existing operator version tracking
-    # roll KBS; we never patch its Deployment, configuration data, or policies.
+    verified_json = json.dumps(sorted(versions), separators=(",", ":"))
+    revision = hashlib.sha256(verified_json.encode()).hexdigest()
+    membership_changed = resources != current
     refreshed = False
-    if not pending and not retained_pending:
-        revision = hashlib.sha256(json.dumps(sorted(versions), separators=(",", ":")).encode()).hexdigest()
-        refreshed = (cm["metadata"].get("annotations") or {}).get(REVISION) != revision
-        if refreshed:
+    # Membership changes already roll KBS through the operator-managed volume
+    # update. For a value-only change, update the watched ConfigMap first.
+    if not membership_changed and annotations.get(REVISION) != revision:
+        if (cm["metadata"].get("annotations") or {}).get(REVISION) != revision:
             patch_object(api, cm_path, cm, {REVISION: revision})
-    if pending:
-        raise BridgeError(f"{pending} resource(s) pending: check ExternalSecret readiness and ownership")
-    return {"registered": len(desired), "ready": len(active), "reloadRequested": refreshed}
+            refreshed = True
+    checkpoint = {MANAGED: inventory, VERIFIED: verified_json, REVISION: revision}
+    if membership_changed or any(annotations.get(key) != value for key, value in checkpoint.items()):
+        patch_object(api, path, kbs, checkpoint,
+                     {"kbsSecretResources": resources} if membership_changed else None)
+    if unsafe or degraded:
+        raise BridgeError(f"{unsafe} unsafe resource(s) detached; {degraded} refresh failure(s) retained")
+    return {"registered": len(desired), "ready": len(active), "waiting": waiting,
+            "status": "waiting" if waiting else "ready",
+            "reloadRequested": membership_changed or refreshed}
 
 
 def bootstrap(config, api):
@@ -327,6 +366,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         config = json.loads(Path(args.config).read_text())
+        enabled = bridge_enabled(config)
+        if args.command == "reconcile" and not enabled:
+            print(json.dumps({"status": "disabled"}))
+            return 0
+        if args.command == "bootstrap" and not enabled:
+            raise BridgeError("credential bridge is disabled")
         validate_config(config)
         if args.command == "bootstrap":
             if not args.token_file or not args.ca_file:

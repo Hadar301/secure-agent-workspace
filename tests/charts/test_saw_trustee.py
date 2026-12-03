@@ -62,13 +62,24 @@ def test_global_selects_an_existing_scoped_overlay(tmp_path, enabled):
     result, docs = render("-f", str(ROOT / "values-global.yaml"), "-f", str(path),
                           "--set", "global.confidential.enabled=" + enabled)
     assert result.returncode == 0, result.stderr
-    assert len(docs) == (3 if enabled == "true" else 0)
+    if enabled == "true":
+        assert len(docs) == 8
+        bridge_config = next(x for x in docs if x["kind"] == "ConfigMap"
+                             and x["metadata"]["name"] == "saw-trustee-bridge")
+        config = json.loads(bridge_config["data"]["config.json"])
+        assert config["enabled"] is False
+        assert config["resources"] == []
+        cron = next(x for x in docs if x["kind"] == "CronJob")
+        assert cron["spec"]["suspend"] is True
+    else:
+        assert docs == []
 
 
 def test_enabled_config_requires_https_and_denies_every_resource():
     result, docs = render("--set", "global.confidential.enabled=true")
     assert result.returncode == 0, result.stderr
-    policy = next(x for x in docs if x["kind"] == "NetworkPolicy")
+    policy = next(x for x in docs if x["kind"] == "NetworkPolicy"
+                  and x["metadata"]["name"] == "saw-trustee-bootstrap-deny")
     config = next(x for x in docs if x["kind"] == "TrusteeConfig")
     cron = next(x for x in docs if x["kind"] == "CronJob")
     assert cron["spec"]["suspend"] is True
@@ -83,7 +94,19 @@ def test_enabled_config_requires_https_and_denies_every_resource():
     assert config["spec"]["attestationTokenVerificationSpec"]["tlsSecretName"] == "saw-trustee-token"
     assert all("Prune=false" in obj["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
                for obj in (policy, config))
-    assert not any(obj["kind"] in {"Secret", "ConfigMap", "KataConfig", "RuntimeClass", "Route"} for obj in docs)
+    bridge_config = next(x for x in docs if x["kind"] == "ConfigMap"
+                         and x["metadata"]["name"] == "saw-trustee-bridge")
+    bridge_settings = json.loads(bridge_config["data"]["config.json"])
+    assert bridge_settings["enabled"] is False
+    assert bridge_settings["resources"] == []
+    role = next(x for x in docs if x["kind"] == "Role"
+                and x["metadata"]["name"] == "saw-trustee-bridge")
+    assert role["rules"] == []
+    bridge_policy = next(x for x in docs if x["kind"] == "NetworkPolicy"
+                         and x["metadata"]["name"] == "saw-trustee-bridge")
+    assert bridge_policy["spec"]["egress"] == []
+    assert not any(obj["kind"] in {"Secret", "SecretStore", "ExternalSecret", "KataConfig",
+                                   "RuntimeClass", "Route"} for obj in docs)
 
 
 @pytest.mark.parametrize("override", ["trustee.httpsSecretName=", "trustee.attestationTokenSecretName=",
@@ -191,6 +214,16 @@ def test_disabling_bridge_keeps_its_cronjob_suspended():
     cron = next(x for x in docs if x["kind"] == "CronJob"
                 and x["metadata"]["name"] == "saw-trustee-bridge")
     assert cron["spec"]["suspend"] is True
+    configmap = next(x for x in docs if x["kind"] == "ConfigMap"
+                     and x["metadata"]["name"] == "saw-trustee-bridge")
+    config = json.loads(configmap["data"]["config.json"])
+    assert config["enabled"] is False and config["resources"] == []
+    role = next(x for x in docs if x["kind"] == "Role"
+                and x["metadata"]["name"] == "saw-trustee-bridge")
+    assert role["rules"] == []
+    policy = next(x for x in docs if x["kind"] == "NetworkPolicy"
+                  and x["metadata"]["name"] == "saw-trustee-bridge")
+    assert policy["spec"]["egress"] == []
     assert not any(x["kind"] in {"ExternalSecret", "SecretStore"} for x in docs)
 
 
@@ -201,6 +234,10 @@ def test_disabling_confidential_values_still_keeps_a_configured_bridge_suspended
     cron = next(x for x in docs if x["kind"] == "CronJob"
                 and x["metadata"]["name"] == "saw-trustee-bridge")
     assert cron["spec"]["suspend"] is True
+    configmap = next(x for x in docs if x["kind"] == "ConfigMap"
+                     and x["metadata"]["name"] == "saw-trustee-bridge")
+    config = json.loads(configmap["data"]["config.json"])
+    assert config["enabled"] is False and config["resources"] == []
 
 
 def test_provider_egress_only_allows_the_eso_controller_to_the_vault_server():

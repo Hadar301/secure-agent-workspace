@@ -6,20 +6,30 @@ qualified.
 
 ## Integration status (2026-12-03)
 
-PR #178 merged. PR #180, which stages registration-specific Vault credentials
-into Trustee, remains open with changes requested. Its reported CI checks pass,
-but reviewers require stronger SecretStore validation, bridge egress limits,
-safe handling of transient External Secrets refresh failures, and a reliable
-disable path. Do not integrate the bridge until these findings are resolved
-and the PR merges. The working branch has a detailed plan, acceptance record,
-and component pin record under `local-docs/`.
+PR #178 merged. The user chose to use PR #180's current code on the SAW
+feature branch while the upstream PR review continues. The feature branch
+does not modify PR #180. The latest PR head fetched was `a2315928`; its review
+state could not be refreshed. The branch now carries SecretStore validation,
+bounded API requests, verified Secret UID and resource-version tracking,
+degraded last-good handling, and an inert disabled chart mode. Its Vault
+endpoint uses the live ARO HTTPS port, `8201`. The bridge source and chart
+tests pass 70 focused cases. The full repository suite is not complete.
 
-The ARO source fix for the helper mount policy is synced. The current
-credential-free initializer remains gated and has not passed a new guest run.
-The previous launch approval expired. Do not reuse it. The native CDH resolver
-has 11 passing isolated tests, but its supervisor image is not signed,
-published, deployed, or qualified. No confidential SAW workspace has passed
-end to end.
+The live bridge remains disabled. The Trustee namespace has no bridge
+CronJob, SecretStore, or ExternalSecret. No synthetic or provider credential
+has been staged. The bridge's disabled render blocks new reconciler access,
+but its active-bridge retirement path has not been tested. Do not treat
+disablement as credential revocation for a previously active registration.
+The working branch has a plan, acceptance record, and component record under
+`local-docs/`.
+
+Argo is Synced and Healthy at `4f606e07`. The latest local source edits are
+not yet in that revision. The credential-free initializer remains Pending,
+unassigned, and gated. Its Trustee resource-policy grant and one-time launch
+approval expired on 2026-12-02. Do not reuse them. Azure CLI lists the lab
+subscription and no peer VM. The native CDH resolver has 11 passing isolated
+tests, but its supervisor image is not signed, published, deployed, or
+qualified. No confidential SAW workspace has passed end to end.
 
 ## ARO integration checkpoint (2026-12-01)
 
