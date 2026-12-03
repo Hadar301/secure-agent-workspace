@@ -163,9 +163,11 @@ clusterGroup:
       path: charts/openshell-rhdh
       extraValueFiles:
         # containerDefaults (the shared site for portal container requests)
-        # and portal.deploymentModes come from the same files as saw-users.
+        # and portal.deploymentModes come from shared values; owner approvals
+        # stay in the named Kubernetes Secret, not in Git.
         - /overrides/saw-container-defaults.yaml
         - /overrides/saw-users.yaml
+        - /overrides/saw-rhdh-site.yaml
     # Kata runtime for Kata workspaces. Reboots the selected workers when
     # enabled (charts/saw-kata); off by default.
     saw-kata:

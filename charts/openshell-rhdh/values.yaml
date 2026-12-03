@@ -111,6 +111,10 @@ portal:
   # containerSites. When set, the form shows enabled modes and profiles; the
   # provisioner still checks the exact owner and profile against the Secret.
   containerSitesSecretName: ""
+  # Optional display-only profile lists for each Kubernetes deployment mode.
+  # These lists narrow the form. They do not grant owner approval; the portal
+  # still checks the selected profile against the owner site at request time.
+  profileOptionsByMode: {}
   # Exact Trustee KbsConfig API paths that the trusted provisioner may update
   # to add or revoke one owner-registration resource name. Keep old paths here
   # until workspaces enrolled against them have been deleted.

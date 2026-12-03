@@ -815,6 +815,22 @@ def test_secret_backed_site_approvals_feed_runtime_and_kata_form():
 
 
 @pytest.mark.ci_external
+def test_secret_backed_site_can_narrow_kata_profile_choices_without_changing_vm():
+    options = {"kata": ["kata-data-science"]}
+    docs = render("--set-string", "portal.containerSitesSecretName=site-approvals",
+                  "--set-json", "portal.profileOptionsByMode=" + json.dumps(options))
+    templates = one(docs, "ConfigMap", "saw-rhdh-templates")["data"]
+    form = yaml.safe_load(templates["create-workspace.yaml"])
+    _, profiles = _deployment_profiles(form)
+    generated = yaml.safe_load((CHART / "files/create-workspace.yaml").read_text())
+    original_profiles = generated["spec"]["parameters"][-1]["properties"]["profile"]["enum"]
+
+    assert profiles["kata"]["enum"] == ["kata-data-science"]
+    assert profiles["kata"]["default"] == "kata-data-science"
+    assert profiles["vm"]["enum"] == original_profiles
+
+
+@pytest.mark.ci_external
 def test_confidential_kata_form_only_offers_the_trustee_backed_profile():
     docs = render("--set", "portal.confidentialWorkspaceTemplate.enabled=true",
                   "--set-string", "portal.containerSitesSecretName=owner-sites")

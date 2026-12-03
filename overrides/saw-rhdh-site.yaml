@@ -1,0 +1,9 @@
+# RHDH options for the reviewed Kata profile. Owner approval data stays in the
+# saw-portal-container-sites Secret. This display filter does not grant access.
+portal:
+  deploymentModes: [vm, kata]
+  confidentialWorkspaceTemplate:
+    enabled: false
+  containerSitesSecretName: saw-portal-container-sites
+  profileOptionsByMode:
+    kata: [kata-data-science]

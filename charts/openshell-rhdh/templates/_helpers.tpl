@@ -276,11 +276,35 @@ profile, otherwise its approvedProfiles. */ -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- $profileOptions := $root.Values.portal.profileOptionsByMode | default dict -}}
+{{- if not (kindIs "map" $profileOptions) -}}
+{{- fail "portal.profileOptionsByMode must map deployment modes to profile lists" -}}
+{{- end -}}
+{{- $knownProfiles := $step.properties.profile.enum -}}
+{{- range $mode, $ids := $profileOptions -}}
+{{- if not (and (has $mode (list "container" "kata")) (has $mode $modes)) -}}
+{{- fail "portal.profileOptionsByMode keys must be enabled container or kata modes" -}}
+{{- end -}}
+{{- if not (and (kindIs "slice" $ids) (gt (len $ids) 0)) -}}
+{{- fail "portal.profileOptionsByMode values must be non-empty profile lists" -}}
+{{- end -}}
+{{- $seenOptions := dict -}}
+{{- range $id := $ids -}}
+{{- if not (and (kindIs "string" $id) (has $id $knownProfiles)) -}}
+{{- fail "portal.profileOptionsByMode contains an unknown profile" -}}
+{{- end -}}
+{{- if hasKey $seenOptions $id -}}
+{{- fail "portal.profileOptionsByMode must not contain duplicate profiles" -}}
+{{- end -}}
+{{- $_ := set $seenOptions $id true -}}
+{{- end -}}
+{{- end -}}
 {{- $profilesByMode := dict -}}
 {{- range $mode := list "container" "kata" -}}
 {{- $ids := list -}}{{- $names := list -}}
 {{- range $i, $id := $step.properties.profile.enum -}}
-{{- if hasKey (index $approved $mode) $id -}}
+{{- $displayAllowed := or (not (hasKey $profileOptions $mode)) (has $id (index $profileOptions $mode)) -}}
+{{- if and $displayAllowed (hasKey (index $approved $mode) $id) -}}
 {{- $ids = append $ids $id -}}{{- $names = append $names (index $step.properties.profile.enumNames $i) -}}
 {{- end -}}
 {{- end -}}

@@ -2881,3 +2881,22 @@ Trustee grant have expired.
 - No live resource changed. No VM launched. No provider credential was read or
   staged. Keep confidential RHDH enrollment disabled until current guest and
   Trustee gates pass.
+
+### RHDH Kata profile wiring (2026-12-03)
+
+- The branch now includes a display-only profile allowlist for RHDH. The Kata
+  mode lists only `kata-data-science`; the VM profile list stays unchanged.
+  The portal still checks each owner against the site-approval Secret.
+- The site override enables the ordinary Kata form and keeps the separate
+  confidential form disabled. The owner approval Secret contains the live
+  `kata-remote` RuntimeClass identity and placement digest, plus the profile
+  digest. It contains no provider keys. The `users` list stays empty.
+- The RHDH chart suite passed: 88 passed. The latest `upstream/main` is already
+  an ancestor of this feature branch.
+- This exposes the option after Argo sync. It does not make a workspace ready.
+  The portal still has `PROVISIONABLE_MODES=("vm",)`. The site lacks the full
+  current boundary, storage, pinned revision, and Trustee approvals. Do not
+  submit a Kata request until those checks pass and the backend mode gate is
+  changed after review.
+- No workspace was registered. No VM launched. No provider credential was
+  read or staged.
