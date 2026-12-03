@@ -207,6 +207,76 @@ saw_crio_kind_annotations(a) := {"io.kubernetes.cri.container-name": a["io.kuber
 }
 '''.strip()
 
+# The pinned validator prints its full request before checking it. Replace
+# that diagnostic with fixed labels so a rejected request cannot write its
+# fields to the guest log. The checks themselves stay unchanged.
+_CREATE_INPUT_CHECKS = (
+    ("count(input.shared_mounts) == 0", "shared_mounts_empty"),
+    ("is_null(input.string_user)", "string_user_empty"),
+    ("i_oci := input.OCI", "oci_present"),
+    ("is_null(i_oci.Hooks)", "hooks_empty"),
+    ("is_null(i_oci.Solaris)", "solaris_empty"),
+    ("is_null(i_oci.Windows)", "windows_empty"),
+    ("i_linux := i_oci.Linux", "linux_present"),
+    ("count(i_linux.GIDMappings) == 0", "gid_mappings_empty"),
+    ("count(i_linux.MountLabel) == 0", "mount_label_empty"),
+    ("count(i_linux.Resources.Devices) == 0", "devices_empty"),
+    ("count(i_linux.RootfsPropagation) == 0", "rootfs_propagation_empty"),
+    ("count(i_linux.UIDMappings) == 0", "uid_mappings_empty"),
+    ("is_null(i_linux.IntelRdt)", "intel_rdt_empty"),
+    ("is_null(i_linux.Resources.BlockIO)", "block_io_empty"),
+    ("is_null(i_linux.Resources.Network)", "network_empty"),
+    ("is_null(i_linux.Resources.Pids)", "pids_empty"),
+    ("is_null(i_linux.Seccomp)", "seccomp_empty"),
+    ("i_process := i_oci.Process", "process_present"),
+    ("count(i_process.SelinuxLabel) == 0", "selinux_label_empty"),
+    ("count(i_process.User.Username) == 0", "username_empty"),
+)
+_CREATE_INPUT_RULE = "allow_create_container_input if {"
+_RAW_INPUT_PRINT = '    print("allow_create_container_input: input =", input)\n'
+_SAFE_INPUT_PRINT = '    print("SAW_POLICY_CHECK: allow_create_container_input_start")\n'
+
+
+def _create_input_rule(prefix):
+    """Return the one pinned input predicate for exact diagnostics."""
+    if prefix.count(_CREATE_INPUT_RULE) != 1:
+        raise ValueError("LaunchRuntimeProfileRejected")
+    start = prefix.index(_CREATE_INPUT_RULE)
+    closing = prefix.find("\n}\n", start)
+    if closing < 0:
+        raise ValueError("LaunchRuntimeProfileRejected")
+    end = closing + 2
+    return start, end, prefix[start:end]
+
+
+def _instrument_create_input_rule(prefix):
+    start, end, rule = _create_input_rule(prefix)
+    if rule.count(_RAW_INPUT_PRINT) != 1:
+        raise ValueError("LaunchRuntimeProfileRejected")
+    rule = rule.replace(_RAW_INPUT_PRINT, _SAFE_INPUT_PRINT, 1)
+    for expression, label in _CREATE_INPUT_CHECKS:
+        check = "    " + expression + "\n"
+        if rule.count(check) != 1:
+            raise ValueError("LaunchRuntimeProfileRejected")
+        marker = f'    print("SAW_POLICY_CHECK: {label}")\n'
+        rule = rule.replace(check, marker + check, 1)
+    return prefix[:start] + rule + prefix[end:]
+
+
+def _restore_create_input_rule(prefix):
+    start, end, rule = _create_input_rule(prefix)
+    if rule.count(_SAFE_INPUT_PRINT) != 1:
+        raise ValueError("LaunchRuntimeProfileRejected")
+    rule = rule.replace(_SAFE_INPUT_PRINT, _RAW_INPUT_PRINT, 1)
+    for expression, label in _CREATE_INPUT_CHECKS:
+        marker = f'    print("SAW_POLICY_CHECK: {label}")\n'
+        check = "    " + expression + "\n"
+        combined = marker + check
+        if rule.count(combined) != 1:
+            raise ValueError("LaunchRuntimeProfileRejected")
+        rule = rule.replace(combined, check, 1)
+    return prefix[:start] + rule + prefix[end:]
+
 
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -225,7 +295,8 @@ def adapted_prefix(prefix):
     if (hashlib.sha256(prefix.encode()).hexdigest() != VENDOR_RULES_SHA256
             or prefix.count(ENTRY) != 1 or 'saw_crio' in prefix):
         raise ValueError("LaunchRuntimeProfileRejected")
-    return prefix.replace(ENTRY, RENAMED) + "\n\n" + RULES
+    safe_prefix = _instrument_create_input_rule(prefix)
+    return safe_prefix.replace(ENTRY, RENAMED) + "\n\n" + RULES
 
 
 def compile_policy(pod, template, runtime_profile):
@@ -318,7 +389,8 @@ def source_template(template):
     if base.count(RENAMED) != 1:
         raise ValueError('LaunchRuntimeProfileRejected')
     base = base.replace(RENAMED, ENTRY)
-    if adapted_prefix(base) != prefix:
+    vendor_base = _restore_create_input_rule(base)
+    if adapted_prefix(vendor_base) != prefix:
         raise ValueError('LaunchRuntimeProfileRejected')
     data = json.loads(encoded.replace(MARKER, 'null'))
     if data.get('saw_identity', False) is not None:
@@ -327,4 +399,4 @@ def source_template(template):
     if not isinstance(original, dict) or 'saw_identity' in original:
         raise ValueError('LaunchRuntimeProfileRejected')
     original['saw_identity'] = MARKER
-    return base + '\n\npolicy_data := ' + canonical(original).replace(json.dumps(MARKER), MARKER) + '\n'
+    return vendor_base + '\n\npolicy_data := ' + canonical(original).replace(json.dumps(MARKER), MARKER) + '\n'

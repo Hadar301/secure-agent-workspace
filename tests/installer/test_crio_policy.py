@@ -193,6 +193,19 @@ def test_crio_launch_bundle_revalidates_the_exact_profile(profile_name):
     assert a.validate_launch_policies(bundle,a.digest(bundle))==a.digest(bundle)
 
 
+def test_runtime_input_diagnostics_are_static_and_reversible(artifacts):
+    pod, generated, profile, _ = artifacts
+    template = a.compile_launch_policy(pod, generated, profile)
+    assert crio._RAW_INPUT_PRINT.strip() not in template
+    assert 'print("SAW_POLICY_CHECK: allow_create_container_input_start")' in template
+    for _, label in crio._CREATE_INPUT_CHECKS:
+        assert f'print("SAW_POLICY_CHECK: {label}")' in template
+    restored = crio.source_template(template)
+    assert "SAW_POLICY_CHECK:" not in restored
+    assert crio._RAW_INPUT_PRINT.strip() in restored
+    assert restored == a.compile_launch_policy(pod, generated)
+
+
 @pytest.mark.parametrize('profile_name', tuple(crio.OCI_VERSIONS))
 @pytest.mark.parametrize('change',['rules','profile','source','adapted-command','adapted-oci','extra-profile'])
 def test_crio_launch_bundle_rejects_tampering(change, profile_name):

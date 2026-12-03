@@ -2672,8 +2672,19 @@ another launch.
 The retained Kubelet event identifies `spec.initContainers{azure-disk-helper}`
 on worker `5w9zf`. It reports only the generic Kata policy denial and no Rego
 predicate or OCI field. A filtered worker-journal query found no Kata policy
-input trace. The existing helper-policy tests passed 8 cases, but they use
-normalized fixtures and do not reproduce the ARO request. Add safe diagnostic
-codes that expose no request values before another launch. The Kata Agent
+input trace. The existing helper-policy tests use normalized fixtures and do
+not reproduce the ARO request.
+
+The CRI-O adapter now replaces the pinned validator's full-request print in
+`allow_create_container_input` with fixed `SAW_POLICY_CHECK` labels before each
+existing check. It does not change any allow or deny expression. Enrollment
+revalidation restores the exact pinned source before it checks the source hash.
+The generated policy no longer prints the request object from this predicate.
+Source tests confirm the markers and source round-trip for both CRI-O profiles.
+The local run passed 29 tests; 114 tests were skipped because OPA is not
+installed. This source change is not deployed. It has not identified which
+helper field the guest rejected, and it does not justify another launch. The
+next approved run must collect the fixed predicate labels and compare them
+with the actual helper request and measured guest policy. The Kata Agent
 evaluates each guest API request against the policy and rejects denied requests;
 see the [Kata Agent Policy guide](https://github.com/kata-containers/kata-containers/blob/main/docs/how-to/how-to-use-the-kata-agent-policy.md).
