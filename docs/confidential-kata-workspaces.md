@@ -2683,7 +2683,7 @@ deny expression. Enrollment revalidation restores the exact pinned source
 before it checks the source hash. The generated policy no longer prints the
 request object from this predicate. Source tests confirm the markers and source
 round-trip for both CRI-O profiles.
-The local run passed 29 tests; 114 tests were skipped because OPA is not
+The local run passed 120 tests; 116 tests were skipped because OPA is not
 installed. This source change is not deployed. It has not identified which
 helper field the guest rejected, and it does not justify another launch. The
 next approved run must collect the fixed predicate labels and compare them

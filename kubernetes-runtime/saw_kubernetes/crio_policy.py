@@ -30,7 +30,7 @@ RULES = r'''
 default GetMetricsRequest := false
 
 CreateContainerRequest := result if {
-    print("SAW_POLICY_CHECK: crio_identity")
+    print("SAW_POLICY_CHECK: crio_identity_and_storage_bindings")
     saw_crio_identity
     print("SAW_POLICY_CHECK: crio_storage")
     saw_crio_storage
@@ -224,9 +224,9 @@ _CREATE_INPUT_CHECKS = (
     ("is_null(i_oci.Windows)", "windows_empty"),
     ("i_linux := i_oci.Linux", "linux_present"),
     ("count(i_linux.GIDMappings) == 0", "gid_mappings_empty"),
-    ("count(i_linux.MountLabel) == 0", "mount_label_empty"),
+    ("count(i_linux.MountLabel) == 0", "mount_label_check"),
     ("count(i_linux.Resources.Devices) == 0", "devices_empty"),
-    ("count(i_linux.RootfsPropagation) == 0", "rootfs_propagation_empty"),
+    ("count(i_linux.RootfsPropagation) == 0", "rootfs_propagation_check"),
     ("count(i_linux.UIDMappings) == 0", "uid_mappings_empty"),
     ("is_null(i_linux.IntelRdt)", "intel_rdt_empty"),
     ("is_null(i_linux.Resources.BlockIO)", "block_io_empty"),
