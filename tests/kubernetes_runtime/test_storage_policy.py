@@ -121,8 +121,19 @@ def fixture_generated(document,role):
         name=annotations.get('io.kubernetes.cri.container-name')
         if name in specs:
             annotations['io.kubernetes.cri.image-name']=specs[name]['image']
-            container['OCI']['Process']['Args']=(specs[name].get('command',[])
+            process = container['OCI']['Process']
+            process['Args']=(specs[name].get('command',[])
                 +specs[name].get('args',[]))
+            # The static generator fixture has older public bootstrap JSON.
+            # Model genpolicy copying the current Pod environment into OCI.
+            for entry in specs[name].get('env',[]):
+                variable = entry['name'] + '=' + entry['value']
+                indexes = [i for i, value in enumerate(process['Env'])
+                           if value.split('=', 1)[0] == entry['name']]
+                if len(indexes) == 1:
+                    process['Env'][indexes[0]] = variable
+                elif not indexes:
+                    process['Env'].append(variable)
             if name=='azure-disk-helper' and specs[name].get('terminationMessagePath')==storage_contract.HELPER_TERMINATION_PATH:
                 container['OCI']['Mounts'].append({
                     'destination':storage_contract.HELPER_TERMINATION_PATH,

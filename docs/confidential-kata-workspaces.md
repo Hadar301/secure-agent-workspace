@@ -2784,3 +2784,27 @@ Trustee grant have expired.
   approval. Do not reuse the rejected December 1–2 candidates. Use the RHDH
   registration flow or prepare a reviewed owner contract, then run preflight
   and server dry-runs before another launch review.
+
+
+### Branch and RHDH status (2026-12-03T13:11:54Z)
+
+- Merged upstream main at df5f8851 into feat/aro-confidential-kata in
+  fbf5fff2 and pushed the branch. Argo reports openshell-rhdh and saw-users
+  Synced and Healthy at this revision.
+- The live ordinary workspace template includes the kata-data-science
+  profile. The separate confidential template is absent because
+  portal.confidentialWorkspaceTemplate.enabled remains false. The live site
+  approval object has no owner entries. Do not treat the profile option as
+  authorization to provision a confidential owner.
+- kata-remote is present. The three owner PVCs remain Bound. No initializer
+  Pod or Job exists. The previous credential-free guest run denied
+  azure-disk-helper at CreateContainerRequest; the exact predicate remains
+  unknown. The current helper-specific rules and diagnostic labels are deployed
+  but need one fresh credential-free guest run.
+- The merge-focused suite passed 441 tests with 4 skipped. The RHDH catalog and
+  source-lock checks passed 114 tests. Storage-policy checks passed 93 with 2
+  skipped. A fixture correction updated only the synthetic OCI environment
+  sample; it did not change runtime policy. No provider credential was used.
+- The next live action needs a fresh per-Pod approval and a separate
+  time-limited guest-launch approval. Keep the confidential RHDH form disabled
+  until the guest and synthetic Trustee gates pass.
