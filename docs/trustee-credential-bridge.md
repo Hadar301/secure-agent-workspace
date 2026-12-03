@@ -142,6 +142,13 @@ does not use DNS. The rule has one host address, not a subnet. Confirm that the
 network plugin enforces the Service-IP rule as expected before staging any
 credential.
 
+The chart keeps its ESO-to-Vault NetworkPolicy present when the bridge is
+disabled or `vaultEgress.enabled` is false. It sets that policy to deny all
+egress. This prevents an old SAW allow rule from remaining when Argo pruning is
+off. NetworkPolicies are additive, so an external Vault needs a separate,
+reviewed site policy to allow its exact path. Verify that policy before staging
+a credential.
+
 Using the normal Vault secret-management process, put a generated synthetic
 value under the mapping's exact path and configured field. The bridge does
 not copy the existing shared/user credential paths or create source credentials.

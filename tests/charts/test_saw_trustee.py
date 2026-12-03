@@ -245,6 +245,9 @@ def test_disabling_confidential_values_still_keeps_a_configured_bridge_suspended
                      and x["metadata"]["name"] == "saw-trustee-bridge")
     config = json.loads(configmap["data"]["config.json"])
     assert config["enabled"] is False and config["resources"] == []
+    vault_policy = next(x for x in docs if x["kind"] == "NetworkPolicy"
+                        and x["metadata"]["name"] == "saw-trustee-bridge-vault-egress")
+    assert vault_policy["spec"]["egress"] == []
 
 
 def test_provider_egress_only_allows_the_eso_controller_to_the_vault_server():
@@ -260,7 +263,9 @@ def test_provider_egress_only_allows_the_eso_controller_to_the_vault_server():
             "ports": [{"protocol": "TCP", "port": 8201}]}]}
     result, external = bridge_render("--set", "trustee.credentialBridge.vaultEgress.enabled=false")
     assert result.returncode == 0, result.stderr
-    assert not any(x["metadata"]["name"].endswith("-vault-egress") for x in external)
+    disabled_policy = next(x for x in external if x["kind"] == "NetworkPolicy"
+                           and x["metadata"]["name"].endswith("-vault-egress"))
+    assert disabled_policy["spec"]["egress"] == []
 
 
 @pytest.mark.parametrize("credential", ["", "synthetic-value", "unicode-ערך"])
