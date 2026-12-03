@@ -108,7 +108,8 @@ def chart_args(chart: Path, mode="proxy") -> list[str]:
     if name == "saw-kata":
         return ["--namespace", "openshift-sandboxed-containers-operator", "--set", "enabled=true"]
     if name == "saw-trustee":
-        return ["--namespace", "trustee-operator-system", "--set", "global.confidential.enabled=true"]
+        return ["--namespace", "trustee-operator-system", "-f",
+                str(ROOT / "tests/fixtures/trustee-bridge-values.yaml")]
     if name == "saw-kubernetes-controller":
         return ["--namespace", "saw-ci-trusted", "-f",
                 str(ROOT / "tests/fixtures/saw-kubernetes-controller-values.yaml")]
@@ -142,6 +143,7 @@ def render_charts(result: Validation, output_dir: Path) -> None:
     portal_input.write_text(json.dumps(portal_values), encoding="utf-8")
     variants = [(path, mode) for path in charts()
                 if path.parent.name not in CONTAINER_CHILD_CHARTS
+                and path.parent.name != "saw-peerpod-csi-lab"
                 for mode in (["proxy", "direct"] if path.parent.name == "openshell-saw" else ["proxy"])]
     pending = []
     for chart_file, mode in variants:

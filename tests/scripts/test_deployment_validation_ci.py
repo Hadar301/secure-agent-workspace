@@ -19,6 +19,9 @@ def test_enabled_chart_graph_renders_every_component(tmp_path):
     dv.render_charts(result, tmp_path)
     assert result.errors == []
     for chart in dv.charts():
+        if chart.parent.name == "saw-peerpod-csi-lab":
+            # This lab-only driver is not part of the installed SAW pattern.
+            continue
         name = chart.parent.relative_to(dv.ROOT).as_posix().replace("/", "_")
         documents = list(dv.yaml.safe_load_all((tmp_path / (name + ".yaml")).read_text()))
         assert any(isinstance(item, dict) and item.get("kind") for item in documents)
