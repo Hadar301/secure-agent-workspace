@@ -195,7 +195,11 @@ def site_config():
                 "kubernetes": {"storage": {"className": "workspace-rwx"}, "image": image},
             }},
             "audit": {"revision": pin, "values": {"storageClass": "workspace-rwx", "image": image}},
-            "identity": {"revision": pin, "values": {"secretStore": "vault-backend", "image": image}},
+            "identity": {"revision": pin, "values": {
+                "secretStore": "vault-backend", "image": image,
+                "network": {"bootstrapEgress": [{"to": [{"ipBlock": {"cidr": "192.0.2.1/32"}}],
+                                                    "ports": [{"protocol": "TCP", "port": 443}]}]},
+            }},
         },
     }
 
@@ -232,6 +236,17 @@ def test_site_configuration_requires_pinned_sources_and_scoped_egress():
     invalid_network = site_config()
     del invalid_network["stack"]["policy"]
     assert preflight.configuration_facts(invalid_network)["network"] is False
+    assert preflight.network_configuration_error(invalid_network) == "NetworkPolicyConfigurationMissing"
+
+    disabled_network = site_config()
+    disabled_network["stack"]["policy"]["values"] = {"enabled": False}
+    assert preflight.configuration_facts(disabled_network)["network"] is False
+    assert preflight.network_configuration_error(disabled_network) == "NetworkPolicyDisabled"
+
+    missing_egress = site_config()
+    del missing_egress["stack"]["identity"]["values"]["network"]
+    assert preflight.configuration_facts(missing_egress)["network"] is False
+    assert preflight.network_configuration_error(missing_egress) == "BootstrapEgressMissing"
 
 
 def test_credential_bindings_name_a_secret_key_and_provider_type():
@@ -398,8 +413,10 @@ def test_confidential_configuration_uses_control_plane_egress_without_proxy():
     site["bootstrapEgress"] = site["stack"]["identity"]["values"]["network"]["bootstrapEgress"]
     assert preflight.configuration_facts(site)["network"]
     assert preflight.configuration_facts(site)["revisions"]
+    assert preflight.network_configuration_error(site) is None
     site["bootstrapEgress"] = []
     assert not preflight.configuration_facts(site)["network"]
+    assert preflight.network_configuration_error(site) == "BootstrapEgressMissing"
 
 
 def test_remote_runtime_still_requires_exact_reviewed_placement():

@@ -143,6 +143,29 @@ def test_make_preflight_rejects_nontraversable_image_before_cluster_reads(monkey
     assert calls == []
 
 
+@pytest.mark.parametrize(("missing", "reason"), [
+    ("policy", "NetworkPolicyConfigurationMissing"),
+    ("disabled-policy", "NetworkPolicyDisabled"),
+    ("egress", "BootstrapEgressMissing"),
+])
+def test_make_preflight_names_missing_site_network_input_before_cluster_reads(
+        monkeypatch, missing, reason):
+    values, user = install.select(inputs(), "alice")
+    site = values["containerSites"]["alice"]
+    if missing == "policy":
+        del site["stack"]["policy"]
+    elif missing == "disabled-policy":
+        site["stack"]["policy"]["values"]["enabled"] = False
+    else:
+        del site["stack"]["identity"]["values"]["network"]
+    calls = []
+    monkeypatch.setattr(install, "get", lambda *args, **kwargs: calls.append(args))
+
+    with pytest.raises(install.InstallError, match=reason):
+        install.preflight(values, "workspaces", user)
+    assert calls == []
+
+
 def test_make_preflight_rejects_a_stale_live_boundary_before_apply(monkeypatch):
     values, user = install.select(inputs(), "alice")
     site = values["containerSites"]["alice"]
@@ -178,7 +201,12 @@ def test_make_preflight_rejects_a_stale_live_boundary_before_apply(monkeypatch):
         install.check_live_boundary_approval(site, "container", user)
 
 
-def test_preflight_fails_without_required_api_and_never_installs_dependency(monkeypatch):
+@pytest.mark.parametrize(("missing_crd", "reason"), [
+    ("sandboxes.agents.x-k8s.io", "AgentSandboxUnavailable"),
+    ("adminnetworkpolicies.policy.networking.k8s.io", "NetworkPolicyApiUnavailable"),
+])
+def test_preflight_fails_without_required_api_and_never_installs_dependency(
+        monkeypatch, missing_crd, reason):
     config = inputs()
     user = install.select(config, "alice")[1]
     calls = []
@@ -190,7 +218,7 @@ def test_preflight_fails_without_required_api_and_never_installs_dependency(monk
             return {"status": {"conditions": [{"type": "Available", "status": "True"}],
                                "desired": {"version": "4.22.18"}}}
         if kind == "crd":
-            if name == "sandboxes.agents.x-k8s.io":
+            if name == missing_crd:
                 return None
             return {"status": {"conditions": [{"type": "Established", "status": "True"}]}}
         if kind == "clustersecretstore":
@@ -219,9 +247,9 @@ def test_preflight_fails_without_required_api_and_never_installs_dependency(monk
 
     monkeypatch.setattr(install, "get", get)
     monkeypatch.setattr(install, "run", run)
-    with pytest.raises(install.InstallError, match="AgentSandboxUnavailable"):
+    with pytest.raises(install.InstallError, match=reason):
         install.preflight(config, "workspaces", user)
-    assert ("crd", "sandboxes.agents.x-k8s.io") in calls
+    assert ("crd", missing_crd) in calls
     assert all(args[:2] not in (("oc", "apply"), ("oc", "create"), ("oc", "delete"))
                for args in run_calls)
 

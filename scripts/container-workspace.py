@@ -242,6 +242,9 @@ def preflight(config, namespace, user):
     argo = config.get("global", {}).get("vpArgoNamespace") or config.get("argo", {}).get("namespace", "vp-gitops")
     if namespace == argo:
         raise InstallError("workspace installation namespace must be separate from Argo CD")
+    network_error = preflight_checks.network_configuration_error(site)
+    if network_error:
+        raise InstallError("SAW preflight failed: " + network_error)
     existing = get("namespace", namespace)
     if existing:
         labels = existing.get("metadata", {}).get("labels", {})
@@ -272,8 +275,9 @@ def preflight(config, namespace, user):
                 ("validatingadmissionpolicies", "validatingadmissionpolicybindings")))
         observations["agentSandbox"] = api_readiness["sandboxes.agents.x-k8s.io"]
         observations["admission"] = api_readiness["admissionregistration.k8s.io/v1"]
-        observations["network"] = (observations.get("network") is True
-                                    and api_readiness["adminnetworkpolicies.policy.networking.k8s.io"])
+        if not api_readiness["adminnetworkpolicies.policy.networking.k8s.io"]:
+            raise preflight_checks.PreflightError("NetworkPolicyApiUnavailable")
+        observations["network"] = True
         storage = json.loads(run("oc", "get", "storageclasses", "-o", "json"))["items"]
         preflight_checks.verify_storage_classes(site, storage)
         observations["storage"] = True

@@ -209,6 +209,34 @@ PINNED_REVISION = r"[a-f0-9]{40}"
 BRANCH_REVISION = r"[a-f0-9]{40}|[A-Za-z0-9][A-Za-z0-9._/-]*"
 
 
+def network_configuration_error(site):
+    """Return a fixed reason when required site network inputs are missing."""
+    if not isinstance(site, dict):
+        return "SiteConfigurationMissing"
+    stack = site.get("stack") if isinstance(site.get("stack"), dict) else {}
+    policy = stack.get("policy")
+    if not isinstance(policy, dict) or not policy:
+        return "NetworkPolicyConfigurationMissing"
+    policy_values = policy.get("values")
+    if isinstance(policy_values, dict) and policy_values.get("enabled") is False:
+        return "NetworkPolicyDisabled"
+
+    attestation = site.get("attestation")
+    if isinstance(attestation, dict) and attestation.get("enabled") is True:
+        egress = site.get("bootstrapEgress")
+    else:
+        identity = stack.get("identity")
+        identity = identity if isinstance(identity, dict) else {}
+        values = identity.get("values")
+        values = values if isinstance(values, dict) else {}
+        network = values.get("network")
+        network = network if isinstance(network, dict) else {}
+        egress = network.get("bootstrapEgress")
+    if not isinstance(egress, list) or not egress:
+        return "BootstrapEgressMissing"
+    return None
+
+
 def configuration_facts(site):
     """Check site-owned inputs that do not require cluster access."""
     if not isinstance(site, dict):
@@ -251,13 +279,13 @@ def configuration_facts(site):
     # OpenShell decides where each credential may go (provider profiles); the
     # site only lists which Secret backs which provider type.
     bindings = site.get("credentialBindings")
+    network_error = network_configuration_error(site)
     clean_bindings = (isinstance(bindings, list) and all(
         isinstance(b, dict) and {"secret", "key", "type"} <= set(b) <= {"secret", "key", "type", "refresh"}
         and all(isinstance(v, str) and v for v in b.values()) for b in bindings))
     storage_ok = bool(storage_values) and all(value.strip() for value in storage_values)
     return {
-        "network": bool(stack.get("policy")) and (not (site.get("attestation") or {}).get("enabled")
-                    or bool(site.get("bootstrapEgress"))),
+        "network": network_error is None,
         "storage": storage_ok,
         "secrets": isinstance(site.get("secretStore", "vault-backend"), str)
                    and bool(site.get("secretStore", "vault-backend")),

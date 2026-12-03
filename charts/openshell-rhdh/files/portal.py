@@ -1077,6 +1077,9 @@ def check_workspace_preflight(k8s, user, site, mode, profile, catalog):
     """Run read-only platform gates before reserving or writing keys."""
     if "credentialBindings" not in site:
         site = {**site, "credentialBindings": credential_bindings(catalog[profile])}
+    network_error = _preflight.network_configuration_error(site)
+    if network_error:
+        raise PortalError("Workspace preflight failed: " + network_error) from None
     try:
         _preflight.verify_attestation(site, mode, lambda path: k8s.call("GET", path))
     except _preflight.PreflightError as exc:
@@ -1110,8 +1113,9 @@ def check_workspace_preflight(k8s, user, site, mode, profile, catalog):
         raise PortalError("Workspace preflight failed: PlatformApiUnavailable") from None
     observations["agentSandbox"] = api_readiness["sandboxes.agents.x-k8s.io"]
     observations["admission"] = api_readiness["admissionregistration.k8s.io/v1"]
-    observations["network"] = (observations.get("network") is True
-                                and api_readiness["adminnetworkpolicies.policy.networking.k8s.io"])
+    if not api_readiness["adminnetworkpolicies.policy.networking.k8s.io"]:
+        raise PortalError("Workspace preflight failed: NetworkPolicyApiUnavailable") from None
+    observations["network"] = True
     try:
         storage = k8s.call("GET", "/apis/storage.k8s.io/v1/storageclasses").get("items", [])
         _preflight.verify_storage_classes(site, storage)

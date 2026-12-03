@@ -674,7 +674,11 @@ def synthetic_preflight_site(portal, site, mode="container"):
     site.setdefault("providerAllowHosts", ["api.example.invalid"])
     site.setdefault("providerPolicy", {"allowHosts": ["api.example.invalid"]})
     site.setdefault("stack", {
-        "identity": {"revision": pin, "values": {"secretStore": "vault-backend"}},
+        "identity": {"revision": pin, "values": {
+            "secretStore": "vault-backend",
+            "network": {"bootstrapEgress": [{"to": ["api.example.invalid"],
+                                                "ports": [{"protocol": "TCP", "port": 443}]}]},
+        }},
         "policy": {"revision": pin, "values": {"enabled": True}},
         "proxy": {"revision": pin, "values": {
             "image": image, "network": {"bootstrapEgress": [{"to": ["api.example.invalid"]}]},
@@ -2234,6 +2238,62 @@ def test_kata_portal_preflight_rejects_changed_runtime_before_vault(portal, worl
     assert portal.main(["create", "saw-req-katabad"]) == 1
     assert "Kata preflight failed: RuntimeClassHandlerMismatch" in capsys.readouterr().out
     assert not fake.vault and REGISTRY not in fake.objects
+
+
+@pytest.mark.parametrize(("missing", "reason"), [
+    ("policy", "NetworkPolicyConfigurationMissing"),
+    ("disabled-policy", "NetworkPolicyDisabled"),
+    ("identity-egress", "BootstrapEgressMissing"),
+    ("confidential-egress", "BootstrapEgressMissing"),
+])
+def test_portal_preflight_names_missing_site_network_input_before_cluster_reads(
+        portal, missing, reason):
+    site = synthetic_preflight_site(portal, {"credentialBindings": []})
+    if missing == "policy":
+        del site["stack"]["policy"]
+    elif missing == "disabled-policy":
+        site["stack"]["policy"]["values"]["enabled"] = False
+    elif missing == "identity-egress":
+        del site["stack"]["identity"]["values"]["network"]
+    else:
+        site["attestation"] = {"enabled": True}
+
+    class NoClusterReads:
+        def call(self, *args, **kwargs):
+            pytest.fail("Invalid site network inputs must fail before cluster reads")
+
+    with pytest.raises(portal.PortalError, match=reason):
+        portal.check_workspace_preflight(
+            NoClusterReads(), "alice", site, "container", "audited-openclaw", {})
+
+
+def test_portal_preflight_distinguishes_missing_network_api(portal, monkeypatch):
+    site = synthetic_preflight_site(portal, {"credentialBindings": []})
+    monkeypatch.setattr(portal._preflight, "verify_attestation", lambda *args: None)
+    api_path = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/"
+    established = {"status": {"conditions": [{"type": "Established", "status": "True"}]}}
+    discovery = {"groupVersion": "admissionregistration.k8s.io/v1", "resources": [
+        {"name": "validatingadmissionpolicies"},
+        {"name": "validatingadmissionpolicybindings"},
+    ]}
+
+    class MissingNetworkApi:
+        def call(self, method, path, **kwargs):
+            assert method == "GET"
+            if path == "/apis/config.openshift.io/v1/clusterversions/version":
+                return {"status": {"conditions": [{"type": "Available", "status": "True"}],
+                                   "desired": {"version": "4.22.0"}}}
+            if path == api_path + "adminnetworkpolicies.policy.networking.k8s.io":
+                return None
+            if path.startswith(api_path):
+                return established
+            if path == "/apis/admissionregistration.k8s.io/v1":
+                return discovery
+            pytest.fail("Preflight must stop when the AdminNetworkPolicy API is missing")
+
+    with pytest.raises(portal.PortalError, match="NetworkPolicyApiUnavailable"):
+        portal.check_workspace_preflight(
+            MissingNetworkApi(), "alice", site, "container", "audited-openclaw", {})
 
 
 @pytest.mark.parametrize("missing", ["subscription", "csv", "failed-csv"])
