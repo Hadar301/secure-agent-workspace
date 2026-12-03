@@ -2695,8 +2695,8 @@ policy and rejects denied requests; see the
 
 ### Live checkpoint (2026-12-03)
 
-- Fetched upstream `main` at `888a9c01`. It is already an ancestor of the clean
-  feature branch at `3af590f2`; no merge or reset was needed.
+- Fetched upstream `main` at `888a9c01`. It is already included in the clean,
+  pushed feature branch; no merge or reset was needed.
 - Argo reports `openshell-rhdh` Synced and Healthy at `af4e914d`, and
   `saw-users` Synced and Healthy at `3af590f2`.
 - The namespace has no initializer Pod or Job. All three retained PVCs are
