@@ -2677,10 +2677,12 @@ not reproduce the ARO request.
 
 The CRI-O adapter now replaces the pinned validator's full-request print in
 `allow_create_container_input` with fixed `SAW_POLICY_CHECK` labels before each
-existing check. It does not change any allow or deny expression. Enrollment
-revalidation restores the exact pinned source before it checks the source hash.
-The generated policy no longer prints the request object from this predicate.
-Source tests confirm the markers and source round-trip for both CRI-O profiles.
+existing check. It also marks the SAW identity, storage, environment, request
+normalization, and vendor-validation stages. It does not change any allow or
+deny expression. Enrollment revalidation restores the exact pinned source
+before it checks the source hash. The generated policy no longer prints the
+request object from this predicate. Source tests confirm the markers and source
+round-trip for both CRI-O profiles.
 The local run passed 29 tests; 114 tests were skipped because OPA is not
 installed. This source change is not deployed. It has not identified which
 helper field the guest rejected, and it does not justify another launch. The

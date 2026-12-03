@@ -30,10 +30,15 @@ RULES = r'''
 default GetMetricsRequest := false
 
 CreateContainerRequest := result if {
+    print("SAW_POLICY_CHECK: crio_identity")
     saw_crio_identity
+    print("SAW_POLICY_CHECK: crio_storage")
     saw_crio_storage
+    print("SAW_POLICY_CHECK: crio_environment")
     saw_crio_environment
+    print("SAW_POLICY_CHECK: crio_normalized_request")
     normalized := saw_crio_normalized
+    print("SAW_POLICY_CHECK: vendor_create_container_request")
     result := saw_containerd_CreateContainerRequest with input as normalized
     result.allowed
 }

@@ -198,6 +198,9 @@ def test_runtime_input_diagnostics_are_static_and_reversible(artifacts):
     template = a.compile_launch_policy(pod, generated, profile)
     assert crio._RAW_INPUT_PRINT.strip() not in template
     assert 'print("SAW_POLICY_CHECK: allow_create_container_input_start")' in template
+    for label in ('crio_identity', 'crio_storage', 'crio_environment',
+                  'crio_normalized_request', 'vendor_create_container_request'):
+        assert f'print("SAW_POLICY_CHECK: {label}")' in template
     for _, label in crio._CREATE_INPUT_CHECKS:
         assert f'print("SAW_POLICY_CHECK: {label}")' in template
     restored = crio.source_template(template)

@@ -26,7 +26,7 @@ guestPolicy:
   contractSource: scripts/peerpod_storage_contract.py
   contractSHA256: a34da8f44dd9a20b7932b6a7b51ee6ac839a5bcaead761c080fa72a90e895da2
   canonicalRuntimeAdapter: kubernetes-runtime/saw_kubernetes/crio_policy.py
-  canonicalRuntimeAdapterSHA256: 624c83a8d6630c4166ad7b870400507b466ab2b06249042feff5afd7601da25b
+  canonicalRuntimeAdapterSHA256: cae54d668e06a00c29ddc8fa6f56cde8440b3ec087d369019e4d4c48e904a870
   requiresPrivilegedWithoutHostDevices: true
   productionEnrollmentEnabled: false
   liveGuestAccepted: false
