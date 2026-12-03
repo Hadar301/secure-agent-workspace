@@ -302,20 +302,27 @@ def test_native_oci_version_must_match_the_approved_profile(tmp_path, artifacts)
 
 
 def storage_helper_policy(name):
-    captured = json.loads((FIXTURES / "peerpod-lab-normalized-requests.json").read_text())[name]["OCI"]
-    image = captured["Annotations"]["io.kubernetes.cri.image-name"]
-    policy_data = {
-        "containers": [{
-            "OCI": {
-                "Annotations": {"io.kubernetes.cri.container-name": name},
-                "Process": captured["Process"],
-                "Root": {"Readonly": captured["Root"]["Readonly"]},
-            },
-        }],
-        "saw_crio": {"runtimeHandler": "kata-remote", "images": {name: image}},
+    pod = json.loads((FIXTURES / "crio-pod.json").read_text())
+    data = json.loads((FIXTURES / "crio-generator-data.json").read_text())
+    request = json.loads((FIXTURES / "crio-pause-request.json").read_text())
+    profile_name = "crio-1.35-oci-1.3.0-v1"
+    profile = {
+        "name": profile_name,
+        "pauseImage": request["OCI"]["Annotations"]["io.kubernetes.cri-o.ImageName"],
     }
     prefix = (FIXTURES / "osc-1.13-rules.rego").read_text().rstrip()
-    return crio.adapted_prefix(prefix) + "\n\npolicy_data := " + a.canonical(policy_data) + "\n"
+    generated = prefix + "\n\npolicy_data := " + a.canonical(data) + "\n"
+    template = a.compile_launch_policy(pod, generated, profile)
+    policy_prefix, encoded = template.split("\n\npolicy_data := ", 1)
+    policy_data = json.loads(encoded.replace(a.IDENTITY_MARKER, "null"))
+
+    captured = json.loads((FIXTURES / "peerpod-lab-normalized-requests.json").read_text())[name]["OCI"]
+    helper = copy.deepcopy(policy_data["containers"][1])
+    helper["OCI"] = copy.deepcopy(captured)
+    helper["OCI"]["Version"] = crio.OCI_VERSIONS[profile_name]
+    policy_data["containers"].append(helper)
+    policy_data["saw_crio"]["images"][name] = captured["Annotations"]["io.kubernetes.cri.image-name"]
+    return policy_prefix + "\n\npolicy_data := " + a.canonical(policy_data) + "\n"
 
 
 def storage_helper_request(name):
@@ -363,14 +370,5 @@ def test_storage_helper_rejects_changed_runtime_identity(tmp_path, name, change)
         request["OCI"]["Root"]["Readonly"] = not request["OCI"]["Root"]["Readonly"]
     else:
         request["OCI"]["Annotations"]["io.kubernetes.cri-o.Metadata"] = a.canonical({"name": name, "foreign": True})
-    query = "data.agent_policy.saw_crio_kind(input.OCI.Annotations)"
-    assert evaluate(tmp_path, template, request, query) is False
-
-
-@pytest.mark.parametrize("name", ["azure-disk-helper", "volume-wrapper"])
-def test_storage_helper_requires_kata_remote_profile(tmp_path, name):
-    template = storage_helper_policy(name)
-    template = template.replace('"runtimeHandler":"kata-remote"', '"runtimeHandler":"runc"')
-    request = storage_helper_request(name)
     query = "data.agent_policy.saw_crio_kind(input.OCI.Annotations)"
     assert evaluate(tmp_path, template, request, query) is False

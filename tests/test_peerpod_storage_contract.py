@@ -162,8 +162,18 @@ def opa_query(tmp_path, site, generated, request, query):
 ])
 def test_runtime_authority_is_bound_to_role(tmp_path, site, generated, name, uid, nnp, allowed):
     import json
+    template = compiled(site, generated)
+    encoded = template.split("\n\npolicy_data := ", 1)[1]
+    marker = M._attestation_module().IDENTITY_MARKER
+    data = json.loads(encoded.replace(marker, "null"))
+    expected_name = name if name != "foreign-role" else "mount-check"
+    expected = next(c for c in data["containers"]
+                    if c["OCI"]["Annotations"].get("io.kubernetes.cri.container-name") == expected_name)
+    process = copy.deepcopy(expected["OCI"]["Process"])
+    process["User"]["UID"] = uid
+    process["NoNewPrivileges"] = nnp
     annotations = {"io.kubernetes.cri-o.ContainerType": "container", "io.katacontainers.pkg.oci.container_type": "pod_container", "io.kubernetes.container.name": name, "io.kubernetes.cri-o.ImageName": site["image"], "io.kubernetes.cri-o.Metadata": json.dumps({"name": name})}
-    request = {"OCI": {"Annotations": annotations, "Process": {"User": {"UID": uid}, "NoNewPrivileges": nnp}}}
+    request = {"OCI": {"Annotations": annotations, "Process": process, "Root": copy.deepcopy(expected["OCI"]["Root"])} }
     assert opa_query(tmp_path, site, generated, request, "data.agent_policy.saw_crio_kind(input.OCI.Annotations)") is allowed
 
 

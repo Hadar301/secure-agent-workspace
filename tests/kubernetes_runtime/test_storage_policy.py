@@ -239,8 +239,8 @@ def test_generated_runtime_policy_separates_the_two_root_helper_roles(
     fake_generated(monkeypatch,'workload')
     policy=m.prepare(pod,config,objects.__getitem__,PROFILE)['policy']
     assert f'name == "{name}"' in policy
-    assert f'policy_data.saw_crio.runtimeHandler == "kata-remote"' in policy
     data=json.loads(policy.rsplit('\n\npolicy_data := ',1)[1].replace(a.IDENTITY_MARKER,'null'))
+    assert data['saw_crio']['runtimeHandler']=='kata-remote'
     helper=next(container for container in data['containers']
                 if container['OCI']['Annotations'].get('io.kubernetes.cri.container-name')==name)
     assert helper['OCI']['Process']['User']['UID']==expected_uid

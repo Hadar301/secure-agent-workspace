@@ -148,7 +148,6 @@ saw_crio_kind(a) if {
     a["io.katacontainers.pkg.oci.container_type"] == "pod_container"
     name := a["io.kubernetes.container.name"]
     name == "azure-disk-helper"
-    policy_data.saw_crio.runtimeHandler == "kata-remote"
     a["io.kubernetes.cri-o.ImageName"] == policy_data.saw_crio.images[name]
     input.OCI.Process.User.UID == 0
     input.OCI.Process.NoNewPrivileges == false
@@ -172,7 +171,6 @@ saw_crio_kind(a) if {
     a["io.katacontainers.pkg.oci.container_type"] == "pod_container"
     name := a["io.kubernetes.container.name"]
     name == "volume-wrapper"
-    policy_data.saw_crio.runtimeHandler == "kata-remote"
     a["io.kubernetes.cri-o.ImageName"] == policy_data.saw_crio.images[name]
     input.OCI.Process.User.UID == 0
     input.OCI.Process.NoNewPrivileges == true

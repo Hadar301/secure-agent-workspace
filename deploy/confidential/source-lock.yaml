@@ -38,13 +38,13 @@ policyGenerator:
     crio:
       name: crio-1.34-oci-1.2.1-v1
       module: kubernetes-runtime/saw_kubernetes/crio_policy.py
-      moduleSHA256: 8ae6bdebbd0cbedbef717c4dddb5fc8b8de6663bada5563a86dbeff75d46bda7
+      moduleSHA256: 751b1bce8bf5c8a25b3820c3fd47af4433d3b7be238b14fda11931b330d0d3f5
       ociVersion: 1.2.1
       guestPauseSource: embedded-measured-guest-pause-bundle
     crio135:
       name: crio-1.35-oci-1.3.0-v1
       module: kubernetes-runtime/saw_kubernetes/crio_policy.py
-      moduleSHA256: 8ae6bdebbd0cbedbef717c4dddb5fc8b8de6663bada5563a86dbeff75d46bda7
+      moduleSHA256: 751b1bce8bf5c8a25b3820c3fd47af4433d3b7be238b14fda11931b330d0d3f5
       ociVersion: 1.3.0
       guestPauseSource: embedded-measured-guest-pause-bundle
 launchCompatibility:
