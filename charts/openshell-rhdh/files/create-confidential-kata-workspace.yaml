@@ -47,6 +47,10 @@ spec:
             inference__url: {title: 'inference: Endpoint base URL (OpenAI-compatible, ending in /v1)',
               type: string, pattern: '^https?://'}
             inference__model: {title: 'inference: Model', type: string}
+            inference__thinking: {title: 'inference: Default thinking level', type: string}
+            inference__reasoning: {title: 'inference: Reasoning model (true or false)', type: string}
+            inference__max_tokens: {title: 'inference: Maximum output tokens', type: string}
+            inference__context_window: {title: 'inference: Context window (tokens)', type: string}
           required: [inference__url, inference__model]
         - properties:
             profile: {const: data-science}
@@ -84,7 +88,10 @@ spec:
         stringData: {action: create, token: '${{ secrets.backstageToken }}', profile: '${{ parameters.profile
             }}', deploymentMode: '${{ parameters.deploymentMode }}', credentialMode: trustee-reference,
           inference.url: '${{ parameters.inference__url }}', inference.model: '${{ parameters.inference__model
-            }}', inference.cuda_model: '${{ parameters.inference__cuda_model }}'}
+            }}', inference.thinking: '${{ parameters.inference__thinking }}', inference.reasoning: '${{
+            parameters.inference__reasoning }}', inference.max_tokens: '${{ parameters.inference__max_tokens
+            }}', inference.context_window: '${{ parameters.inference__context_window }}', inference.cuda_model: '${{
+            parameters.inference__cuda_model }}'}
   - id: run
     name: Start the pipeline
     action: http:backstage:request

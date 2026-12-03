@@ -7,10 +7,12 @@ No API calls, secret reads or mutations happen during compilation.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 import uuid
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 from .core import shared
 from . import harness
@@ -267,6 +269,20 @@ def _openclaw_startup(kind, info, host_automations=False, published_settings=Fal
             .replace("@SAW_PROVIDER_ID@", provider_id))
 
 
+KEYED_CUSTOM_URL = re.compile(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::443)?(?:/[A-Za-z0-9_-]+)*/v1")
+
+
+def keyed_custom_url(endpoint):
+    """Require a DNS-based HTTPS endpoint before a keyed request can run."""
+    if not isinstance(endpoint, str) or not KEYED_CUSTOM_URL.fullmatch(endpoint):
+        raise ContractError("custom inference endpoint is not approved: keyed endpoints require HTTPS on port 443 and a /v1 path")
+    try:
+        ipaddress.ip_address(urlsplit(endpoint).hostname)
+    except ValueError:
+        return endpoint
+    raise ContractError("custom inference endpoint is not approved: keyed endpoints require a DNS name")
+
+
 def _compatible_inference(workspace, sandbox, config):
     """Resolve the shared BOM against explicit credential and public-input bindings."""
     provider = shared.select_inference_provider(
@@ -279,10 +295,7 @@ def _compatible_inference(workspace, sandbox, config):
     endpoint = (config.get("customInferenceURL") if custom else
                 shared.NATIVE_BASE_URLS.get(provider.type) or shared.PROTOCOL_NATIVE_BASE_URLS[protocol])
     if custom:
-        try:
-            governed.custom_host(endpoint)
-        except (ValueError, TypeError) as exc:
-            raise ContractError("custom inference endpoint is not approved") from exc
+        keyed_custom_url(endpoint)
     inputs = config.get("modelInputs", {})
     credentials = {(b["secret"], b["key"]) for b in config.get("credentialBindings", [])}
     settings = set()
@@ -390,7 +403,7 @@ def _profile_inputs(files):
     return profiles, bundles
 
 
-def _workspace_providers(workspace, config, approved, owner, confidential):
+def _workspace_providers(workspace, config, owner, confidential):
     """Validate provider references without fetching credential values."""
     providers = []
     for provider in workspace.providers:
@@ -408,8 +421,6 @@ def _workspace_providers(workspace, config, approved, owner, confidential):
         if provider.credential_free:
             if provider.type == "custom-inference":
                 raise ContractError("custom inference requires a bound credential")
-            if provider.type not in approved:
-                raise ContractError("credential-free provider requires administrator approval")
         else:
             ref = {"secret": provider.credential_secret, "key": provider.credential_secret_key,
                    "type": provider.type}
@@ -609,10 +620,9 @@ exec openclaw gateway""")
             raise ContractError(str(error), safe_reason=str(error)) from None
     spec = {"template": {"image": sandbox.image, "driver_config": {"kubernetes": driver}},
             "providers": sorted(references), "command": command, "tty": False}
-    if sandbox.type in ("openclaw", "nemoclaw"):
-        # The boundary binary runs before the main command and inherits
-        # image TMPDIR. OpenShift assigns a distinct UID per namespace.
-        spec["template"]["environment"] = {"TMPDIR": "/tmp"}
+    # OpenShift assigns a distinct UID per namespace. Set a writable temporary
+    # directory for every sandbox type before the boundary binary starts.
+    spec["template"]["environment"] = {"TMPDIR": "/tmp"}
     return key, spec, refs
 
 
@@ -692,7 +702,7 @@ def prepare_confidential_process(files, inputs):
                   "bindings": inputs["bindings"], "credentialBindings": credentials, "modelInputs": model_inputs}
         if "customInferenceURL" in inputs:
             config["customInferenceURL"] = inputs["customInferenceURL"]
-        providers = _workspace_providers(workspace, config, [], identity["installation"], confidential)
+        providers = _workspace_providers(workspace, config, identity["installation"], confidential)
         _, spec, _ = _sandbox_spec(workspace, sandbox, config, inputs["bindings"], bundles, providers, confidential)
         process = {"version": 1, "command": spec["command"], "tty": spec["tty"],
                    "await_main_process_attachment": False}
@@ -715,7 +725,7 @@ def compile_profile_files(files, config, gateway_profiles=None):
                      "workloadRuntimeClass", "workloadRuntimeClassUID", "workloadRuntimeClassDigest", "bindings",
                      "approvedCredentialFreeProviders", "gatewayVersion", "retiredSandboxes", "modelInputs", "credentialBindings", "customInferenceURL", "confidentialAttestation"},
             {"ownerID", "namespace", "namespaceUID", "ownerSubject", "mode", "bindings",
-             "approvedCredentialFreeProviders", "gatewayVersion"}, "administrator configuration")
+             "gatewayVersion"}, "administrator configuration")
     try:
         owner = str(uuid.UUID(config["ownerID"]))
         if uuid.UUID(owner).int == 0:
@@ -748,16 +758,13 @@ def compile_profile_files(files, config, gateway_profiles=None):
         raise ContractError("this adapter only accepts container or kata")
     confidential = _confidential_configuration(
         config.get("confidentialAttestation"), mode, runtime_ref["name"])
-    approved = config["approvedCredentialFreeProviders"]
-    if not isinstance(approved, list) or any(not isinstance(p, str) for p in approved):
-        raise ContractError("approvedCredentialFreeProviders must be a list")
     bindings = config["bindings"]
     if not isinstance(bindings, dict):
         raise ContractError("bindings must be an object")
     workspaces, all_refs, used_bindings = [], [], set()
     for _, workspace in shared.enabled_workspaces(profiles):
         ws_name = name(workspace.name, "workspace")
-        providers = _workspace_providers(workspace, config, approved, owner, confidential)
+        providers = _workspace_providers(workspace, config, owner, confidential)
         sandboxes = []
         for sandbox in workspace.sandboxes:
             if not sandbox.enabled:
