@@ -33,9 +33,11 @@ The live RHDH standard form currently offers only VM deployment. It includes
 `kata-data-science` as a profile under VM mode; that profile does not select
 Kata. The separate confidential Kata form is disabled and absent from the live
 template ConfigMap. The portal site map has no owner entries. The chart tests
-passed 225 profile, SAW users, RHDH, and catalog cases. Keep the confidential
-form disabled until the guest-policy denial is diagnosed and the owner has a
-current `kata-remote` site approval.
+passed 225 profile, SAW users, RHDH, and catalog cases. A source change now
+limits the confidential form to `kata-data-science`, uses `trustee-reference`,
+and omits provider key fields. The RHDH chart suite passes 87 tests. This does
+not enable the live form. Keep it disabled until the guest-policy denial is
+diagnosed and the owner has a current `kata-remote` site approval.
 
 Vault, External Secrets, Trustee, and OSC are running. The Vault
 ClusterSecretStore is Ready. Trustee has its KbsConfig, TrusteeConfig, resource

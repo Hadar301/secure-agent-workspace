@@ -213,6 +213,27 @@ allowlist into both forms without enabling privileged form parameters. */}}
 {{- if .confidential -}}
 {{- if not (has "kata" $modes) -}}{{- fail "confidential Kata template requires kata in portal.deploymentModes" -}}{{- end -}}
 {{- $modes = list "kata" -}}
+{{- /* The confidential canary has one reviewed, credential-reference-only
+      profile. Do not let this form expose other Kata profiles or their
+      provider fields. The portal still checks the owner approval at submit. */ -}}
+{{- $kataProfile := "kata-data-science" -}}
+{{- $profileNames := list -}}
+{{- range $i, $id := $step.properties.profile.enum -}}
+{{- if eq $id $kataProfile -}}
+{{- $profileNames = append $profileNames (index $step.properties.profile.enumNames $i) -}}
+{{- end -}}
+{{- end -}}
+{{- if not $profileNames -}}{{- fail "confidential Kata template requires kata-data-science profile" -}}{{- end -}}
+{{- $_ := set $step.properties.profile "enum" (list $kataProfile) -}}
+{{- $_ := set $step.properties.profile "enumNames" $profileNames -}}
+{{- $profileCases := list -}}
+{{- range $case := $step.dependencies.profile.oneOf -}}
+{{- if eq (get $case.properties.profile "const") $kataProfile -}}
+{{- $profileCases = append $profileCases $case -}}
+{{- end -}}
+{{- end -}}
+{{- if not $profileCases -}}{{- fail "confidential Kata template requires kata-data-science fields" -}}{{- end -}}
+{{- $_ := set $step.dependencies.profile "oneOf" $profileCases -}}
 {{- end -}}
 {{- /* The form can advertise a site-wide union, never an owner authorization.
 The server still verifies the authenticated owner's exact profile approval. */ -}}

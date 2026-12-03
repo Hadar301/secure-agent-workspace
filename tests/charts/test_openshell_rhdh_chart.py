@@ -815,6 +815,26 @@ def test_secret_backed_site_approvals_feed_runtime_and_kata_form():
 
 
 @pytest.mark.ci_external
+def test_confidential_kata_form_only_offers_the_trustee_backed_profile():
+    docs = render("--set", "portal.confidentialWorkspaceTemplate.enabled=true",
+                  "--set-string", "portal.containerSitesSecretName=owner-sites")
+    templates = one(docs, "ConfigMap", "saw-rhdh-templates")["data"]
+    form = yaml.safe_load(templates["create-confidential-kata-workspace.yaml"])
+    step, profiles = _deployment_profiles(form)
+
+    assert step["properties"]["deploymentMode"]["enum"] == ["kata"]
+    assert profiles["kata"]["enum"] == ["kata-data-science"]
+    assert profiles["kata"]["default"] == "kata-data-science"
+    assert [case["properties"]["profile"]["const"]
+            for case in step["dependencies"]["profile"]["oneOf"]] == ["kata-data-science"]
+
+    request = form["spec"]["steps"][0]["input"]["body"]["stringData"]
+    assert request["credentialMode"] == "trustee-reference"
+    assert not any("api_key" in key or "web_search" in key for key in request)
+    assert "web_search" not in str(form)
+
+
+@pytest.mark.ci_external
 def test_kata_preflight_read_access_includes_the_rhdh_generator():
     docs = render("--set-json", 'portal.deploymentModes=["vm","kata"]')
     role = one(docs, "ClusterRole", "saw-portal-kata-preflight")
