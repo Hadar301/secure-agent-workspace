@@ -182,17 +182,22 @@ Unrelated resources, including the operator's demonstration resource, remain
 unchanged. A missing, deleting, mismatched, or wrongly owned source is detached
 and reported as a failed Job. If an already attached source remains correctly
 owned but reports a temporary Ready=False, the reconciler keeps the last-good
-KBS attachment, reports a failed Job, and makes no KbsConfig or reload-marker
-write while that attachment is pending. It waits for all configured sources
-to become Ready before requesting a reload.
+KBS attachment only when the Secret's exact UID and resourceVersion match the
+verified-version checkpoint in KbsConfig metadata. It reports a failed Job
+and makes no write for that verified version. If ESO changed the Secret while
+it is not Ready, the new version is detached until ESO reports Ready. It waits
+for all configured sources to become Ready before requesting a reload.
 It never replaces a value with an empty credential.
 
 The installed Trustee 1.2.1 converter copies resource Secrets into KBS storage
 only at Pod startup. Updating a Secret alone did not roll KBS in the live
-probe. The bridge therefore records a digest of the active Secret UIDs and
-resourceVersions in the **metadata annotation**
-`saw.redhat.com/trustee-resource-revision` on the generated KBS configuration
-ConfigMap. This digest is a change marker, not a credential hash.
+probe. The bridge records the active Secret UIDs and resourceVersions in the
+`saw.redhat.com/trustee-verified-versions` and
+`saw.redhat.com/trustee-resource-revision` metadata annotations on KbsConfig.
+The digest is a change marker, not a credential hash. A KbsConfig membership
+change triggers the operator's normal resource update. For a value-only
+change, the bridge also changes the revision annotation on the generated KBS
+configuration ConfigMap to trigger a rollout.
 
 The operator's existing ConfigMap resourceVersion tracking then changes its
 Pod template and rolls KBS. The bridge does not patch the Deployment, edit
@@ -222,9 +227,12 @@ enabled, sync its configuration, and wait for a successful reconciliation and
 completed KBS rollout. An empty registration map is supported and does not
 grant access to all Secrets. To disable the bridge, first retire its mappings.
 Then set enabled: false while retaining the installation ID and sync the
-Trustee Application. The chart keeps the CronJob rendered with suspend: true.
-Keep the installation ID until Argo confirms that suspension. Prefer a
-separate change for the global confidential flag. The KbsConfig annotation
+Trustee Application. The chart keeps the CronJob rendered with suspend: true,
+sets its own bridge egress policy to deny all, and removes the bridge Role
+rules. Keep the installation ID until Argo confirms that suspension. This
+only changes the bridge's own policy. Kubernetes NetworkPolicies are additive,
+so other allow policies may still permit egress. Prefer a separate change for
+the global confidential flag. The KbsConfig annotation
 `saw.redhat.com/trustee-managed-resources` tracks only this bridge's names.
 Retire all tracked mappings before disabling or removing the bridge.
 

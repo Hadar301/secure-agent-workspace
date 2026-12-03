@@ -63,7 +63,7 @@ def test_global_selects_an_existing_scoped_overlay(tmp_path, enabled):
                           "--set", "global.confidential.enabled=" + enabled)
     assert result.returncode == 0, result.stderr
     if enabled == "true":
-        assert len(docs) == 8
+        assert len(docs) == 9
         bridge_config = next(x for x in docs if x["kind"] == "ConfigMap"
                              and x["metadata"]["name"] == "saw-trustee-bridge")
         config = json.loads(bridge_config["data"]["config.json"])
@@ -105,6 +105,10 @@ def test_enabled_config_requires_https_and_denies_every_resource():
     bridge_policy = next(x for x in docs if x["kind"] == "NetworkPolicy"
                          and x["metadata"]["name"] == "saw-trustee-bridge")
     assert bridge_policy["spec"]["egress"] == []
+    vault_policy = next(x for x in docs if x["kind"] == "NetworkPolicy"
+                        and x["metadata"]["name"] == "saw-trustee-bridge-vault-egress")
+    assert vault_policy["spec"]["policyTypes"] == ["Egress"]
+    assert vault_policy["spec"]["egress"] == []
     assert not any(obj["kind"] in {"Secret", "SecretStore", "ExternalSecret", "KataConfig",
                                    "RuntimeClass", "Route"} for obj in docs)
 
@@ -224,6 +228,9 @@ def test_disabling_bridge_keeps_its_cronjob_suspended():
     policy = next(x for x in docs if x["kind"] == "NetworkPolicy"
                   and x["metadata"]["name"] == "saw-trustee-bridge")
     assert policy["spec"]["egress"] == []
+    vault_policy = next(x for x in docs if x["kind"] == "NetworkPolicy"
+                        and x["metadata"]["name"] == "saw-trustee-bridge-vault-egress")
+    assert vault_policy["spec"]["egress"] == []
     assert not any(x["kind"] in {"ExternalSecret", "SecretStore"} for x in docs)
 
 
