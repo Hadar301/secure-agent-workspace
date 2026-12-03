@@ -118,6 +118,7 @@ def test_bridge_scopes_each_registration_and_role_to_one_vault_field():
         store = next(x for x in docs if x["kind"] == "SecretStore" and x["metadata"]["name"] == name)
         vault = store["spec"]["provider"]["vault"]
         assert vault["server"].startswith("https://")
+        assert vault["server"] == "https://vault.vault.svc:8201"
         assert vault["version"] == "v2"
         assert vault["auth"]["kubernetes"]["role"] == name
         assert vault["auth"]["kubernetes"]["serviceAccountRef"] == {"name": name, "audiences": ["vault"]}
@@ -212,7 +213,7 @@ def test_provider_egress_only_allows_the_eso_controller_to_the_vault_server():
         "policyTypes": ["Egress"], "egress": [{"to": [{
             "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "vault"}},
             "podSelector": {"matchLabels": {"app.kubernetes.io/name": "vault", "component": "server"}}}],
-            "ports": [{"protocol": "TCP", "port": 8200}]}]}
+            "ports": [{"protocol": "TCP", "port": 8201}]}]}
     result, external = bridge_render("--set", "trustee.credentialBridge.vaultEgress.enabled=false")
     assert result.returncode == 0, result.stderr
     assert not any(x["metadata"]["name"].endswith("-vault-egress") for x in external)

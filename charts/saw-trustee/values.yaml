@@ -24,14 +24,15 @@ trustee:
       controllerLabels: {app.kubernetes.io/name: external-secrets}
       vaultNamespace: vault
       vaultLabels: {app.kubernetes.io/name: vault, component: server}
-      port: 8200
+      # The Validated Pattern Vault service exposes internal HTTPS on 8201.
+      port: 8201
     # Set this to the exact Kubernetes Service IP as a /32 or /128.
     # Bridge Pods use KUBERNETES_SERVICE_HOST and need no DNS egress.
     kubernetesAPI:
       serviceCIDR: ""
       port: 443
     vault:
-      server: https://vault.vault.svc:8200
+      server: https://vault.vault.svc:8201
       mount: secret
       authMount: hub
       audience: vault

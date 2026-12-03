@@ -129,7 +129,8 @@ workload receives that token.
 
 Red Hat ESO 1.3 installs default-deny egress policies. The bridge adds a policy
 in `external-secrets` allowing only the ESO controller to reach Pods labeled
-`app.kubernetes.io/name=vault,component=server` in namespace `vault`, TCP 8200.
+`app.kubernetes.io/name=vault,component=server` in namespace `vault`, TCP 8201
+(the pattern Vault's internal HTTPS listener).
 Existing operator DNS and API rules remain in place. Configure
 `trustee.credentialBridge.vaultEgress` for a different in-cluster deployment.
 For an external Vault, set its `enabled` field to false and supply the site's
