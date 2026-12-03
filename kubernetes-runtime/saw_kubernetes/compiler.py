@@ -184,14 +184,71 @@ def compile_profile(profile_dir, config):
     return compile_profile_files(files, config)
 
 
+def _model_settings(info):
+    """Build the OpenClaw model fields and reasoning defaults."""
+    entry = {key: info[key] for key in ("contextWindow", "maxTokens") if key in info}
+    thinking = info.get("thinking", "")
+    reasoning = info.get("reasoning")
+    if reasoning is None and thinking:
+        reasoning = thinking != "off"
+    if reasoning is not None:
+        entry["reasoning"] = reasoning
+        if reasoning:
+            entry["compat"] = {"supportedReasoningEfforts": list(shared.REASONING_EFFORTS)}
+    return entry, thinking
+
+
+PUBLISHED_SETTINGS_JS = """
+if (selection.settings !== undefined &&
+    (typeof selection.settings !== 'object' || selection.settings === null || Array.isArray(selection.settings)))
+  throw new Error('invalid published model settings');
+const published = (() => {
+  const settings = Object.assign(@SAW_LITERAL_SETTINGS@, selection.settings ?? {});
+  for (const [key, value] of Object.entries(settings)) {
+    const ok = key === 'thinking' ? @SAW_THINKING_LEVELS@.includes(value)
+      : key === 'reasoning' ? typeof value === 'boolean'
+      : (key === 'maxTokens' || key === 'contextWindow') && Number.isSafeInteger(value) && value > 0;
+    if (!ok) throw new Error('invalid published model settings');
+  }
+  const entry = {};
+  for (const key of ['contextWindow', 'maxTokens']) if (key in settings) entry[key] = settings[key];
+  const thinking = settings.thinking ?? '';
+  const reasoning = settings.reasoning ?? (thinking ? thinking !== 'off' : undefined);
+  if (reasoning !== undefined) {
+    entry.reasoning = reasoning;
+    if (reasoning) entry.compat = {supportedReasoningEfforts: @SAW_REASONING_EFFORTS@};
+  }
+  return {entry, thinking};
+})();
+"""
+
+
+def _published_settings_js(literal):
+    return (PUBLISHED_SETTINGS_JS
+            .replace("@SAW_LITERAL_SETTINGS@", json.dumps(literal, sort_keys=True))
+            .replace("@SAW_THINKING_LEVELS@", json.dumps(list(shared.THINKING_LEVELS)))
+            .replace("@SAW_REASONING_EFFORTS@", json.dumps(list(shared.REASONING_EFFORTS))))
+
+
 HOST_AUTOMATIONS_OFF_LINE = "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\n"
 
 
-def _openclaw_startup(kind, info, host_automations=False):
+def _openclaw_startup(kind, info, host_automations=False, published_settings=False):
     key_env = governed.inference_key_env(kind)
     endpoint = info.get("baseUrl") or shared.NATIVE_BASE_URLS[kind]
     provider_id = shared.openclaw_managed_provider_id(kind)
     timeout = info.get("timeoutSeconds", 0)
+    if published_settings:
+        model_entry = "Object.assign({id: model, name: model}, published.entry)"
+        defaults = ("if (published.thinking) config.agents.defaults.models = "
+                    "{['@SAW_PROVIDER_ID@/' + model]: {params: {thinking: published.thinking}}};\n")
+    else:
+        entry, thinking = _model_settings(info)
+        model_entry = ("{id: model, name: model}" if not entry else
+                       "Object.assign({id: model, name: model}, " + json.dumps(entry, sort_keys=True) + ")")
+        defaults = ("" if not thinking else
+                    "config.agents.defaults.models = {['@SAW_PROVIDER_ID@/' + model]: "
+                    "{params: {thinking: " + json.dumps(thinking) + "}}};\n")
     script = Path(__file__).with_name("openclaw.sh").read_text()
     if script.count(HOST_AUTOMATIONS_OFF_LINE) != 1:
         raise ContractError("openclaw.sh must set the host-automation kill switch exactly once")
@@ -200,6 +257,8 @@ def _openclaw_startup(kind, info, host_automations=False):
         script = script.replace(HOST_AUTOMATIONS_OFF_LINE,
                                 "# Host-executed automations are enabled by this sandbox's profile.\n")
     return (script
+            .replace("@SAW_MODEL_ENTRY@", model_entry)
+            .replace("@SAW_MODEL_DEFAULTS@\n", defaults)
             .replace("@SAW_PROVIDER_KEY@", json.dumps(provider_id))
             .replace("@SAW_BASE_URL@", json.dumps(endpoint))
             .replace("@SAW_TIMEOUT@", f"timeoutSeconds: {timeout}, " if timeout else "")
@@ -226,9 +285,17 @@ def _compatible_inference(workspace, sandbox, config):
             raise ContractError("custom inference endpoint is not approved") from exc
     inputs = config.get("modelInputs", {})
     credentials = {(b["secret"], b["key"]) for b in config.get("credentialBindings", [])}
+    settings = set()
+    for name in shared.MODEL_SETTING_KEYS:
+        source = (sandbox.inference or {}).get(name)
+        reference = source.get("secretKeyRef") if isinstance(source, dict) else None
+        if isinstance(reference, dict) and reference.get("name") == provider.credential_secret:
+            settings.add(reference.get("key"))
     def read_model(secret, key):
         if secret != provider.credential_secret or (secret, key) in credentials:
             raise ContractError("model input is outside the public inference binding")
+        if key in settings:
+            return inputs.get(secret + "." + key, "")
         if custom and key == "url":
             return endpoint
         if custom and key != "model":
@@ -389,7 +456,13 @@ def _sandbox_spec(workspace, sandbox, config, bindings, bundles, providers,
                    for p in providers):
             raise ContractError("agent requires an explicitly bound inference credential")
         kind = inference_provider.type
-        script = _openclaw_startup(kind, info, sandbox.host_automations)
+        gate_binding = bindings.get(f"{ws_name}/{sandbox.name}", {}).get("toolGate", {})
+        input_settings = ([key for key in shared.MODEL_SETTING_KEYS
+                           if isinstance((sandbox.inference or {}).get(key), dict)]
+                          if gate_binding.get("modelSelector") is True else [])
+        literal_settings = {key: info[key] for key in shared.MODEL_SETTING_KEYS
+                            if key in info and key not in input_settings}
+        script = _openclaw_startup(kind, info, sandbox.host_automations, bool(input_settings))
         browser = bindings.get(f"{ws_name}/{sandbox.name}", {}).get("browser")
         extra = ""
         if browser is not None:
@@ -463,7 +536,7 @@ if (!Number.isSafeInteger(selection.generation) || selection.generation < 1 ||
     typeof selection.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(selection.model))
   throw new Error('invalid published model');
 const model = selection.model;
-""")
+""" + (_published_settings_js(literal_settings) if input_settings else ""))
             if kind in {"custom-inference", "nvidia"}:
                 command[2] = command[2].replace("[A-Za-z0-9._-]{0,99}", r"[A-Za-z0-9._\/-]{0,99}")
             script = script.replace("for (const path of treeFiles(root).sort()) {",
