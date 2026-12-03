@@ -7,8 +7,9 @@ qualified.
 ## Integration status (2026-12-03)
 
 PR #178 and PR #180 are merged. The `feat/aro-confidential-kata` branch includes
-upstream main merge `888a9c01`. At the latest live check, both `openshell-rhdh`
-and `saw-users` were Synced and Healthy at `af4e914d`. The bridge remains disabled.
+upstream main merge `888a9c01`. At the latest live check, `openshell-rhdh` was
+Synced and Healthy at `af4e914d`, and `saw-users` was Synced and Healthy at
+`3af590f2`. The bridge remains disabled.
 No synthetic or provider credential was staged. The focused
 bridge and chart suite passed 70
 tests; the full repository suite is not complete.
@@ -2695,9 +2696,9 @@ policy and rejects denied requests; see the
 ### Live checkpoint (2026-12-03)
 
 - Fetched upstream `main` at `888a9c01`. It is already an ancestor of the clean
-  feature branch at `af4e914d`; no merge or reset was needed.
-- Argo reports both `openshell-rhdh` and `saw-users` as Synced and Healthy at
-  `af4e914d`.
+  feature branch at `3af590f2`; no merge or reset was needed.
+- Argo reports `openshell-rhdh` Synced and Healthy at `af4e914d`, and
+  `saw-users` Synced and Healthy at `3af590f2`.
 - The namespace has no initializer Pod or Job. All three retained PVCs are
   Bound. The `kata-remote` RuntimeClass exists and uses the expected handler.
 - The storage and bootstrap admission policies report observed generations
