@@ -2708,6 +2708,10 @@ policy and rejects denied requests; see the
   current pinned CRI-O adapter digest is `d9ae7909…`. Rebuild and review the
   measured boundary before any new reservation. Do not reuse the old
   per-Pod approval or expired Trustee grant.
+- The saved December 1–2 boundary candidates fail current validation. Their
+  Trustee bootstrap source hash is stale. Updating that field in memory still
+  leaves launch-policy or storage-boundary validation failures. Rebuild from
+  current canonical inputs; do not patch or reuse those candidates.
 - The diagnostic source change has not been exercised by a new initializer.
   The exact `azure-disk-helper` rejection field remains unknown. No new Pod,
   VM, provider credential, or Trustee release was created in this checkpoint.
