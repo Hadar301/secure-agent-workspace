@@ -62,13 +62,16 @@ def test_global_selects_an_existing_scoped_overlay(tmp_path, enabled):
     result, docs = render("-f", str(ROOT / "values-global.yaml"), "-f", str(path),
                           "--set", "global.confidential.enabled=" + enabled)
     assert result.returncode == 0, result.stderr
-    assert len(docs) == (2 if enabled == "true" else 0)
+    assert len(docs) == (3 if enabled == "true" else 0)
 
 
 def test_enabled_config_requires_https_and_denies_every_resource():
     result, docs = render("--set", "global.confidential.enabled=true")
     assert result.returncode == 0, result.stderr
-    policy, config = docs
+    policy = next(x for x in docs if x["kind"] == "NetworkPolicy")
+    config = next(x for x in docs if x["kind"] == "TrusteeConfig")
+    cron = next(x for x in docs if x["kind"] == "CronJob")
+    assert cron["spec"]["suspend"] is True
     assert policy["kind"] == "NetworkPolicy"
     assert policy["spec"] == {"podSelector": {"matchLabels": {"app": "kbs"}},
                               "policyTypes": ["Ingress"], "ingress": []}
@@ -79,7 +82,7 @@ def test_enabled_config_requires_https_and_denies_every_resource():
     assert config["spec"]["httpsSpec"]["tlsSecretName"] == "saw-trustee-https"
     assert config["spec"]["attestationTokenVerificationSpec"]["tlsSecretName"] == "saw-trustee-token"
     assert all("Prune=false" in obj["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
-               for obj in docs)
+               for obj in (policy, config))
     assert not any(obj["kind"] in {"Secret", "ConfigMap", "KataConfig", "RuntimeClass", "Route"} for obj in docs)
 
 
