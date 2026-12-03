@@ -2721,20 +2721,29 @@ policy and rejects denied requests; see the
 
 ### Storage-helper policy source update (2026-12-03)
 
-Commit `454a3a8e` adds separate schema-3 CRI-O policy rules for the exact
+Commit `c0bc1bef` adds separate schema-3 CRI-O policy rules for the exact
 `azure-disk-helper` and `volume-wrapper` roles. The normal workload rule
-excludes both names. The helper rules bind the `kata-remote` profile, approved
-image, UID, command, user, capabilities, `NoNewPrivileges`, root mode, and
-metadata to the generated OCI record. Schema-2 attestation remains unchanged.
+excludes both names. Each helper rule binds the approved image, UID, command,
+user, capabilities, `NoNewPrivileges`, root mode, and metadata to its
+generated OCI record. Schema-2 attestation remains unchanged. The storage
+contract still requires a RuntimeClass with the `kata-remote` handler, and the
+CRI-O identity rule binds each request to the approved runtime profile.
 
 The candidate adapter digest is
-`8ae6bdebbd0cbedbef717c4dddb5fc8b8de6663bada5563a86dbeff75d46bda7`. The
-source locks match it. Focused local tests passed: 592 passed and 134 skipped.
-The skipped tests need OPA, which is not installed on the Mac. New executable
-OPA cases cover both helper roles and reject changed fields. They have not run.
+`751b1bce8bf5c8a25b3820c3fd47af4433d3b7be238b14fda11931b330d0d3f5`. Both
+source locks match it. The focused OPA-enabled suite passed 872 tests with no
+skips. This includes tests for both helper roles, changed OCI fields, the
+existing lab policy, and the schema-2 boundary.
 
-This change is pushed to `feat/aro-confidential-kata`, but it is not deployed.
-The live guest-policy denial remains unexplained until the exact rules pass OPA
-and a fresh credential-free initializer test. GitHub API access failed after
-the push, so the workflow result is unknown. No live Pod, VM, Trustee value, or
-provider credential was created or changed.
+Read-only cluster checks at `2026-12-03T11:25Z` show `openshell-rhdh` and
+`saw-users` Synced and Healthy at `e4478887`. The storage admission policy has
+generation and observed generation `28`. The approval ConfigMap still has
+boundary digest `13291b2d…`. No initializer Pod or Job exists. All three PVCs
+are Bound.
+
+This source update is pushed to `feat/aro-confidential-kata`, but it is not
+deployed. The live guest-policy denial remains unexplained until a fresh
+credential-free initializer runs against this policy. GitHub API access failed
+after the push, so CI status is unknown. No live Pod, VM, Trustee value, or
+provider credential was created or changed. The old per-Pod approval and
+Trustee grant have expired.
