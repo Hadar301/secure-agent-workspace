@@ -2652,3 +2652,23 @@ skipped. The entire transition rejection matrix runs with qualified, explicit
 empty and API-omitted empty qualification data. The live source/runtime and
 approval boundaries have not been updated. A source push, host runtime build,
 inert deployment and fresh measured artifacts remain separate reviewed steps.
+
+### Credential-free initializer result (2026-12-03)
+
+One reviewed initializer ran on the confidential `kata-remote` runtime. Azure
+created one `ConfidentialVM` that matched the OSC PeerPod. The work, gate, and
+audit disks attached. Trustee returned HTTP 200 for the registration's public
+`image-policy` resource. No provider credential was used.
+
+The guest then rejected the `azure-disk-helper` `CreateContainerRequest` by
+policy. The initializer timed out before completion. The exact guest-policy
+field mismatch is unknown. This run does not qualify guest storage mounts, a
+synthetic Vault-to-Trustee credential, NVIDIA inference, or a full SAW
+workspace.
+
+Normal foreground cleanup removed the exact Job and Pod. Azure then showed no
+peer VM and all three disks detached. The three PVCs remain Bound. The exact
+per-Pod approval fields were removed, and the short-lived Trustee grant
+expired at `2026-12-03T10:11:05Z`. Do not reuse it. Compare the actual generated
+helper request with its measured guest policy and add a regression case before
+another launch.
