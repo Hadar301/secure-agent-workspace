@@ -38,6 +38,9 @@ limits the confidential form to `kata-data-science`, uses `trustee-reference`,
 and omits provider key fields. The RHDH chart suite passes 87 tests. This does
 not enable the live form. Keep it disabled until the guest-policy denial is
 diagnosed and the owner has a current `kata-remote` site approval.
+The merged Trustee bridge, chart, and resource-policy tests pass 108 cases;
+29 executable Rego cases remain skipped because OPA is not installed in the
+local environment. No live bridge credential has been staged.
 
 Vault, External Secrets, Trustee, and OSC are running. The Vault
 ClusterSecretStore is Ready. Trustee has its KbsConfig, TrusteeConfig, resource
