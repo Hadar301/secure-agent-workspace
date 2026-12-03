@@ -2684,9 +2684,12 @@ before it checks the source hash. The generated policy no longer prints the
 request object from this predicate. Source tests confirm the markers and source
 round-trip for both CRI-O profiles.
 The local run passed 120 tests; 116 tests were skipped because OPA is not
-installed. This source change is not deployed. It has not identified which
-helper field the guest rejected, and it does not justify another launch. The
-next approved run must collect the fixed predicate labels and compare them
-with the actual helper request and measured guest policy. The Kata Agent
+installed. Argo auto-synced `saw-users` to `81dc52ce`, which contains the
+earlier diagnostic labels. The final label correction at `db80934b` has not
+synced. `openshell-rhdh` is Healthy but OutOfSync and uses manual sync. No
+initializer used the new diagnostics. They have not identified which helper
+field the guest rejected, and they do not justify another launch. The next
+approved run must collect the fixed predicate labels and compare them with the
+actual helper request and measured guest policy. The Kata Agent
 evaluates each guest API request against the policy and rejects denied requests;
 see the [Kata Agent Policy guide](https://github.com/kata-containers/kata-containers/blob/main/docs/how-to/how-to-use-the-kata-agent-policy.md).
