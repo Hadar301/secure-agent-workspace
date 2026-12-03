@@ -130,9 +130,59 @@ saw_crio_kind(a) if {
     a["io.kubernetes.cri-o.ContainerType"] == "container"
     a["io.katacontainers.pkg.oci.container_type"] == "pod_container"
     name := a["io.kubernetes.container.name"]
+    name != "azure-disk-helper"
+    name != "volume-wrapper"
     a["io.kubernetes.cri-o.ImageName"] == policy_data.saw_crio.images[name]
     input.OCI.Process.User.UID > 0
     input.OCI.Process.NoNewPrivileges == true
+    metadata := json.unmarshal(a["io.kubernetes.cri-o.Metadata"])
+    metadata.name == name
+    object.keys(metadata) - {"name", "attempt"} == set()
+    object.get(metadata, "attempt", 0) == 0
+}
+
+# This exact root helper runs inside the confidential workload VM. Its process
+# identity and capabilities stay pinned to the generated OCI policy.
+saw_crio_kind(a) if {
+    a["io.kubernetes.cri-o.ContainerType"] == "container"
+    a["io.katacontainers.pkg.oci.container_type"] == "pod_container"
+    name := a["io.kubernetes.container.name"]
+    name == "azure-disk-helper"
+    policy_data.saw_crio.runtimeHandler == "kata-remote"
+    a["io.kubernetes.cri-o.ImageName"] == policy_data.saw_crio.images[name]
+    input.OCI.Process.User.UID == 0
+    input.OCI.Process.NoNewPrivileges == false
+    expected := [c | c := policy_data.containers[_]; c.OCI.Annotations["io.kubernetes.cri.container-name"] == name]
+    count(expected) == 1
+    expected[0].OCI.Process.Args == input.OCI.Process.Args
+    expected[0].OCI.Process.User == input.OCI.Process.User
+    expected[0].OCI.Process.Capabilities == input.OCI.Process.Capabilities
+    expected[0].OCI.Process.NoNewPrivileges == input.OCI.Process.NoNewPrivileges
+    expected[0].OCI.Root.Readonly == input.OCI.Root.Readonly
+    metadata := json.unmarshal(a["io.kubernetes.cri-o.Metadata"])
+    metadata.name == name
+    object.keys(metadata) - {"name", "attempt"} == set()
+    object.get(metadata, "attempt", 0) == 0
+}
+
+# The volume wrapper runs as root with all Linux capabilities dropped. Keep it
+# separate from the privileged disk helper and bind it to the generated OCI.
+saw_crio_kind(a) if {
+    a["io.kubernetes.cri-o.ContainerType"] == "container"
+    a["io.katacontainers.pkg.oci.container_type"] == "pod_container"
+    name := a["io.kubernetes.container.name"]
+    name == "volume-wrapper"
+    policy_data.saw_crio.runtimeHandler == "kata-remote"
+    a["io.kubernetes.cri-o.ImageName"] == policy_data.saw_crio.images[name]
+    input.OCI.Process.User.UID == 0
+    input.OCI.Process.NoNewPrivileges == true
+    expected := [c | c := policy_data.containers[_]; c.OCI.Annotations["io.kubernetes.cri.container-name"] == name]
+    count(expected) == 1
+    expected[0].OCI.Process.Args == input.OCI.Process.Args
+    expected[0].OCI.Process.User == input.OCI.Process.User
+    expected[0].OCI.Process.Capabilities == input.OCI.Process.Capabilities
+    expected[0].OCI.Process.NoNewPrivileges == input.OCI.Process.NoNewPrivileges
+    expected[0].OCI.Root.Readonly == input.OCI.Root.Readonly
     metadata := json.unmarshal(a["io.kubernetes.cri-o.Metadata"])
     metadata.name == name
     object.keys(metadata) - {"name", "attempt"} == set()

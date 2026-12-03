@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from saw_kubernetes import attestation as a, storage_policy as m
+from saw_kubernetes import attestation as a, crio_policy, storage_policy as m
 
 
 def annotation(policy):
@@ -228,6 +228,23 @@ def test_compiler_rejects_generated_authority_changes(monkeypatch,enrolled,chang
     fake_generated(monkeypatch,'workload',mutate)
     with pytest.raises(m.PolicyError,match='^ConfidentialStoragePolicyOutputRejected$'):
         m.prepare(pod,config,objects.__getitem__,PROFILE)
+
+
+@pytest.mark.parametrize('name,expected_uid,expected_nnp',[
+    ('azure-disk-helper',0,False),('volume-wrapper',0,True),
+])
+def test_generated_runtime_policy_separates_the_two_root_helper_roles(
+        monkeypatch,enrolled,name,expected_uid,expected_nnp):
+    pod,config,objects=reserved(enrolled,'workload')
+    fake_generated(monkeypatch,'workload')
+    policy=m.prepare(pod,config,objects.__getitem__,PROFILE)['policy']
+    assert f'name == "{name}"' in policy
+    assert f'policy_data.saw_crio.runtimeHandler == "kata-remote"' in policy
+    data=json.loads(policy.rsplit('\n\npolicy_data := ',1)[1].replace(a.IDENTITY_MARKER,'null'))
+    helper=next(container for container in data['containers']
+                if container['OCI']['Annotations'].get('io.kubernetes.cri.container-name')==name)
+    assert helper['OCI']['Process']['User']['UID']==expected_uid
+    assert helper['OCI']['Process']['NoNewPrivileges'] is expected_nnp
 
 
 def test_prepare_rechecks_dependencies_after_generator(monkeypatch,enrolled):

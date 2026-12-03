@@ -299,3 +299,78 @@ def test_native_oci_version_must_match_the_approved_profile(tmp_path, artifacts)
     request["OCI"]["Version"] = other_version
     template = a.compile_launch_policy(pod, generated, profile)
     assert evaluate(tmp_path, template, request) is False
+
+
+def storage_helper_policy(name):
+    captured = json.loads((FIXTURES / "peerpod-lab-normalized-requests.json").read_text())[name]["OCI"]
+    image = captured["Annotations"]["io.kubernetes.cri.image-name"]
+    policy_data = {
+        "containers": [{
+            "OCI": {
+                "Annotations": {"io.kubernetes.cri.container-name": name},
+                "Process": captured["Process"],
+                "Root": {"Readonly": captured["Root"]["Readonly"]},
+            },
+        }],
+        "saw_crio": {"runtimeHandler": "kata-remote", "images": {name: image}},
+    }
+    prefix = (FIXTURES / "osc-1.13-rules.rego").read_text().rstrip()
+    return crio.adapted_prefix(prefix) + "\n\npolicy_data := " + a.canonical(policy_data) + "\n"
+
+
+def storage_helper_request(name):
+    captured = json.loads((FIXTURES / "peerpod-lab-normalized-requests.json").read_text())[name]["OCI"]
+    annotations = captured["Annotations"]
+    return {
+        "OCI": {
+            "Annotations": {
+                "io.kubernetes.cri-o.ContainerType": "container",
+                "io.katacontainers.pkg.oci.container_type": "pod_container",
+                "io.kubernetes.container.name": name,
+                "io.kubernetes.cri-o.ImageName": annotations["io.kubernetes.cri.image-name"],
+                "io.kubernetes.cri-o.Metadata": a.canonical({"name": name}),
+            },
+            "Process": copy.deepcopy(captured["Process"]),
+            "Root": copy.deepcopy(captured["Root"]),
+        },
+    }
+
+
+@pytest.mark.parametrize("name", ["azure-disk-helper", "volume-wrapper"])
+def test_storage_helper_has_one_measured_root_role(tmp_path, name):
+    template = storage_helper_policy(name)
+    request = storage_helper_request(name)
+    query = "data.agent_policy.saw_crio_kind(input.OCI.Annotations)"
+    assert evaluate(tmp_path, template, request, query) is True
+
+
+@pytest.mark.parametrize("name", ["azure-disk-helper", "volume-wrapper"])
+@pytest.mark.parametrize("change", ["image", "command", "uid", "capabilities", "nnp", "root", "metadata"])
+def test_storage_helper_rejects_changed_runtime_identity(tmp_path, name, change):
+    template = storage_helper_policy(name)
+    request = storage_helper_request(name)
+    if change == "image":
+        request["OCI"]["Annotations"]["io.kubernetes.cri-o.ImageName"] = "registry.example.test/foreign@sha256:" + "c" * 64
+    elif change == "command":
+        request["OCI"]["Process"]["Args"] = ["/bin/sh"]
+    elif change == "uid":
+        request["OCI"]["Process"]["User"]["UID"] = 1000
+    elif change == "capabilities":
+        request["OCI"]["Process"]["Capabilities"]["Ambient"].append("CAP_SYS_ADMIN")
+    elif change == "nnp":
+        request["OCI"]["Process"]["NoNewPrivileges"] = not request["OCI"]["Process"]["NoNewPrivileges"]
+    elif change == "root":
+        request["OCI"]["Root"]["Readonly"] = not request["OCI"]["Root"]["Readonly"]
+    else:
+        request["OCI"]["Annotations"]["io.kubernetes.cri-o.Metadata"] = a.canonical({"name": name, "foreign": True})
+    query = "data.agent_policy.saw_crio_kind(input.OCI.Annotations)"
+    assert evaluate(tmp_path, template, request, query) is False
+
+
+@pytest.mark.parametrize("name", ["azure-disk-helper", "volume-wrapper"])
+def test_storage_helper_requires_kata_remote_profile(tmp_path, name):
+    template = storage_helper_policy(name)
+    template = template.replace('"runtimeHandler":"kata-remote"', '"runtimeHandler":"runc"')
+    request = storage_helper_request(name)
+    query = "data.agent_policy.saw_crio_kind(input.OCI.Annotations)"
+    assert evaluate(tmp_path, template, request, query) is False
