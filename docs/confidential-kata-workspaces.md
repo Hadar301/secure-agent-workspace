@@ -2777,14 +2777,14 @@ Trustee grant have expired.
 
 ### CoCo profile and latest cluster check (2026-12-03)
 
-- Upstream `main` remains at `df5f8851`. Feature commit `ffbd6e76` is pushed.
-  It updates a synthetic storage-policy fixture and this runbook. It does not
-  change a chart or require an application rollout.
-- From the bastion, Argo reported `openshell-rhdh` and `saw-users` Synced and
-  Healthy at `fbf5fff2`. Both Applications target
-  `feat/aro-confidential-kata`. The RHDH Application has no automated sync.
-  The API hostname did not resolve from this Mac, so I used the bastion for
-  these read-only checks.
+- Upstream `main` remains at `df5f8851`. Feature HEAD is `bbbb4f2a`.
+  `ffbd6e76` fixes the synthetic OCI environment fixture. `bbbb4f2a` clarifies
+  the CoCo profile mapping. Neither commit changes a chart.
+- A direct API request to `104.42.40.177:6443`, with TLS verification against
+  `api.r7qdkbk9.westus.aroapp.io`, succeeded. Argo reports `openshell-rhdh`
+  Synced and Healthy at `bbbb4f2a`, and `saw-users` Synced and Healthy at
+  `ffbd6e76`. Both target `feat/aro-confidential-kata` and have automated sync.
+  The API hostname still fails DNS lookup from this Mac.
 - The live `saw-portal-sites` map has zero owner entries. The RHDH template
   ConfigMap has the ordinary create form and no confidential create form. The
   launch-approval ConfigMap has only header fields and no per-Pod approval.
