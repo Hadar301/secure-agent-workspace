@@ -2747,3 +2747,24 @@ credential-free initializer runs against this policy. GitHub API access failed
 after the push, so CI status is unknown. No live Pod, VM, Trustee value, or
 provider credential was created or changed. The old per-Pod approval and
 Trustee grant have expired.
+
+### Argo deployment checkpoint (2026-12-03)
+
+- Argo reports `openshell-rhdh` and `saw-users` Synced and Healthy at
+  `248d2ce8`. Their target revision is `feat/aro-confidential-kata`.
+- The live `saw-portal/saw-portal-scripts` ConfigMap contains CRI-O policy
+  source hash `751b1bce8bf5c8a25b3820c3fd47af4433d3b7be238b14fda11931b330d0d3f5`.
+  This matches the current adapter and both source locks.
+- The `saw-workspaces-generator` Deployment has observed generation 23 and is
+  ready at 1/1. Its script checksum matches the current chart sources.
+- The storage, bootstrap, and runtime-launch-writer admission policies report
+  observed generations equal to their current generations.
+- The launch-approval ConfigMap still has boundary digest
+  `13291b2db29f862181a86faa311ae7650905caad59e313bee44dfa0c92c16c9a`.
+  No initializer Pod or Job exists. All three retained PVCs are Bound.
+- This confirms source deployment. It does not confirm the guest accepted the
+  helper rules. The old launch approval and Trustee grant expired. Rebuild the
+  Pod-bound approval from current inputs and get a new time-limited launch
+  review before another guest run. No live resource was changed in this check.
+- GitHub API access remains unavailable from this shell, so CI status is
+  unknown.
