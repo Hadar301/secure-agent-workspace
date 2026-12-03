@@ -2861,3 +2861,23 @@ Trustee grant have expired.
 - The next live action needs a fresh per-Pod approval and a separate
   time-limited guest-launch approval. Keep the confidential RHDH form disabled
   until the guest and synthetic Trustee gates pass.
+
+### Live status refresh (2026-12-03T14:32:22Z)
+
+- Argo reports `openshell-rhdh` and `saw-users` Synced and Healthy at
+  `c743210d8439ba6a96334e77f6a67ba5887ed4ab`.
+- The live RHDH template ConfigMap has only the ordinary workspace forms. The
+  confidential Kata form is absent. The site map has zero owners. The
+  `kata-data-science` profile name does not select Kata mode.
+- `kata-remote` is present with the `kata-remote` handler, the approved
+  `kata-oc` selector, and 250m CPU / 120Mi memory overhead. The owner namespace
+  has three Bound 1Gi claims and no Pod or Job.
+- The launch-approval ConfigMap has no per-Pod approval. Trustee has no provider
+  SecretStore or ExternalSecret. The previous one-time launch grant has expired.
+- The saved 2026-12-02 boundary fails current validation. It first reports
+  `ConfidentialBootstrapSourceChanged`. Updating only the source digest still
+  reports `ConfidentialStorageBoundaryRejected`. Rebuild the full boundary and
+  measurements from current source and live inputs.
+- No live resource changed. No VM launched. No provider credential was read or
+  staged. Keep confidential RHDH enrollment disabled until current guest and
+  Trustee gates pass.
