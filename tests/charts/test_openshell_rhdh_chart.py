@@ -832,6 +832,9 @@ def test_confidential_kata_form_only_offers_the_trustee_backed_profile():
     assert request["credentialMode"] == "trustee-reference"
     assert not any("api_key" in key or "web_search" in key for key in request)
     assert "web_search" not in str(form)
+    catalog = json.loads((CHART / "files" / "profile-catalog.json").read_text())["profiles"]
+    assert set(catalog["kata-data-science"]["secrets"]) == {"inference"}
+    assert catalog["kata-data-science"]["secrets"]["inference"]["provider"] == "nvidia"
 
 
 @pytest.mark.ci_external
