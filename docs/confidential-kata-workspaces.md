@@ -11,8 +11,8 @@ feature branch while the upstream PR review continues. The feature branch
 does not modify PR #180. The latest PR head fetched was `a2315928`; its review
 state could not be refreshed. The branch now carries SecretStore validation,
 bounded API requests, verified Secret UID and resource-version tracking,
-degraded last-good handling, and an inert disabled chart mode. Its Vault
-endpoint uses the live ARO HTTPS port, `8201`. The bridge source and chart
+degraded last-good handling, and a disabled chart mode that denies the bridge's
+own Vault egress. Its Vault endpoint uses the live ARO HTTPS port, `8201`. The bridge source and chart
 tests pass 70 focused cases. The full repository suite is not complete.
 
 The live bridge remains disabled. The Trustee namespace has no bridge
@@ -23,7 +23,7 @@ disablement as credential revocation for a previously active registration.
 The working branch has a plan, acceptance record, and component record under
 `local-docs/`.
 
-Argo is Synced and Healthy at `22e1186e`. The bridge remains absent because
+Argo is Synced and Healthy at `dac30cb2`. The bridge remains absent because
 the site keeps confidential mode disabled. The credential-free initializer remains Pending,
 unassigned, and gated. Its Trustee resource-policy grant and one-time launch
 approval expired on 2026-12-02. Do not reuse them. Azure CLI lists the lab
