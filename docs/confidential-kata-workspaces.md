@@ -29,6 +29,14 @@ rejection reason is captured safely and a regression test passes. The native
 CDH resolver has 11 isolated tests, but its image is not signed, published,
 deployed, or qualified. No confidential SAW workspace has passed end to end.
 
+The live RHDH standard form currently offers only VM deployment. It includes
+`kata-data-science` as a profile under VM mode; that profile does not select
+Kata. The separate confidential Kata form is disabled and absent from the live
+template ConfigMap. The portal site map has no owner entries. The chart tests
+passed 225 profile, SAW users, RHDH, and catalog cases. Keep the confidential
+form disabled until the guest-policy denial is diagnosed and the owner has a
+current `kata-remote` site approval.
+
 ## ARO integration checkpoint (2026-12-01)
 
 The next credential implementation uses OpenShell's native supervisor provider
