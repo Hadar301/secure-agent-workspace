@@ -7,8 +7,8 @@ qualified.
 ## Integration status (2026-12-03)
 
 PR #178 and PR #180 are merged. The `feat/aro-confidential-kata` branch includes
-upstream main merge `2f7d218a`. Argo reports Synced and Healthy at `db394b66`;
-later branch commits contain documentation only. The bridge remains disabled.
+upstream main merge `888a9c01`. At the latest live check, both `openshell-rhdh`
+and `saw-users` were Synced and Healthy at `af4e914d`. The bridge remains disabled.
 No synthetic or provider credential was staged. The focused
 bridge and chart suite passed 70
 tests; the full repository suite is not complete.
@@ -2684,12 +2684,32 @@ before it checks the source hash. The generated policy no longer prints the
 request object from this predicate. Source tests confirm the markers and source
 round-trip for both CRI-O profiles.
 The local run passed 120 tests; 116 tests were skipped because OPA is not
-installed. Argo auto-synced `saw-users` to `81dc52ce`, which contains the
-earlier diagnostic labels. The final label correction at `db80934b` has not
-synced. `openshell-rhdh` is Healthy but OutOfSync and uses manual sync. No
-initializer used the new diagnostics. They have not identified which helper
-field the guest rejected, and they do not justify another launch. The next
-approved run must collect the fixed predicate labels and compare them with the
-actual helper request and measured guest policy. The Kata Agent
-evaluates each guest API request against the policy and rejects denied requests;
-see the [Kata Agent Policy guide](https://github.com/kata-containers/kata-containers/blob/main/docs/how-to/how-to-use-the-kata-agent-policy.md).
+installed. The diagnostic labels are now deployed. No initializer has used
+them. They have not identified which helper field the guest rejected, and they
+do not justify another launch. The next approved run must collect the fixed
+predicate labels and compare them with the actual helper request and measured
+guest policy. The Kata Agent evaluates each guest API request against the
+policy and rejects denied requests; see the
+[Kata Agent Policy guide](https://github.com/kata-containers/kata-containers/blob/main/docs/how-to/how-to-use-the-kata-agent-policy.md).
+
+### Live checkpoint (2026-12-03)
+
+- Fetched upstream `main` at `888a9c01`. It is already an ancestor of the clean
+  feature branch at `af4e914d`; no merge or reset was needed.
+- Argo reports both `openshell-rhdh` and `saw-users` as Synced and Healthy at
+  `af4e914d`.
+- The namespace has no initializer Pod or Job. All three retained PVCs are
+  Bound. The `kata-remote` RuntimeClass exists and uses the expected handler.
+- The storage and bootstrap admission policies report observed generations
+  equal to their current generations. The runtime and runtime-writer policies
+  also report observed generations equal to their current generations.
+- The live approval ConfigMap still has boundary digest `13291b2d…`. The
+  current pinned CRI-O adapter digest is `d9ae7909…`. Rebuild and review the
+  measured boundary before any new reservation. Do not reuse the old
+  per-Pod approval or expired Trustee grant.
+- The diagnostic source change has not been exercised by a new initializer.
+  The exact `azure-disk-helper` rejection field remains unknown. No new Pod,
+  VM, provider credential, or Trustee release was created in this checkpoint.
+- A local DNS lookup failed during this check. Read-only access later worked
+  through the API IP with the API hostname as the TLS server name. Keep
+  certificate verification enabled.
