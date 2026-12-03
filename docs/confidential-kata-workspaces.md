@@ -6,30 +6,25 @@ qualified.
 
 ## Integration status (2026-12-03)
 
-PR #178 merged. The user chose to use selected PR #180 code on the SAW feature
-branch while its upstream review continues. The feature branch does not modify
-PR #180. GitHub reports PR #180 open with changes requested at head
-`a2315928`. The branch carries SecretStore validation, bounded API requests,
-verified Secret UID and resource-version tracking, degraded last-good handling,
-and a disabled chart mode that denies bridge egress. It also retains a deny-all
-ESO-to-Vault policy when that policy's allow option is disabled. Its Vault
-endpoint uses the live ARO HTTPS port, `8201`. The focused bridge and chart
-tests pass 70 cases. The full repository suite is not complete.
+PR #178 and PR #180 are merged. The `feat/aro-confidential-kata` branch is at
+`db394b66`, based on upstream main merge `2f7d218a`. Argo reports Synced and
+Healthy at `db394b66`. The bridge remains disabled. No synthetic or
+provider credential was staged. The focused bridge and chart suite passed 70
+tests; the full repository suite is not complete.
 
-The live bridge remains disabled. The Trustee namespace has no bridge
-CronJob, SecretStore, or ExternalSecret. No synthetic or provider credential
-has been staged. The bridge's disabled render blocks new reconciler access,
-but its active-bridge retirement path has not been tested. Do not treat
-disablement as credential revocation for a previously active registration.
-The working branch has a plan, acceptance record, and component record under
-`local-docs/`.
+One approved credential-free initializer ran on `kata-remote`. Azure created a
+confidential VM matching the OSC PeerPod and attached the work, gate, and audit
+disks. Trustee returned HTTP 200 for the public image-policy resource. The
+guest then rejected the `azure-disk-helper` `CreateContainerRequest` by
+policy, and the initializer timed out. No provider credential was used.
 
-Argo is Synced and Healthy at `e110ea84`. The bridge and its ESO egress policy
-are absent because the site has confidential mode disabled and no bridge
-registration configured. The credential-free initializer remains Pending,
-unassigned, and gated. Its Trustee resource-policy grant and one-time launch
-approval expired on 2026-12-02. Do not reuse them. The native CDH resolver has
-11 passing isolated tests, but its supervisor image is not signed, published,
+Normal foreground cleanup removed the Job and Pod. The verified cloud check
+found no peer VM and all disks detached. The three PVCs remain Bound. Per-Pod
+approval data was removed, and the temporary Trustee grant expired at
+`2026-12-03T10:11:05Z`. Existing normalized fixtures do not identify the exact
+ARO OCI field mismatch. Keep the bridge disabled and do not retry until the
+rejection reason is captured safely and a regression test passes. The native
+CDH resolver has 11 isolated tests, but its image is not signed, published,
 deployed, or qualified. No confidential SAW workspace has passed end to end.
 
 ## ARO integration checkpoint (2026-12-01)
@@ -2672,3 +2667,12 @@ per-Pod approval fields were removed, and the short-lived Trustee grant
 expired at `2026-12-03T10:11:05Z`. Do not reuse it. Compare the actual generated
 helper request with its measured guest policy and add a regression case before
 another launch.
+
+The retained Kubelet event identifies `spec.initContainers{azure-disk-helper}`
+on worker `5w9zf`. It reports only the generic Kata policy denial and no Rego
+predicate or OCI field. A filtered worker-journal query found no Kata policy
+input trace. The existing helper-policy tests passed 8 cases, but they use
+normalized fixtures and do not reproduce the ARO request. Add safe diagnostic
+codes that expose no request values before another launch. The Kata Agent
+evaluates each guest API request against the policy and rejects denied requests;
+see the [Kata Agent Policy guide](https://github.com/kata-containers/kata-containers/blob/main/docs/how-to/how-to-use-the-kata-agent-policy.md).
