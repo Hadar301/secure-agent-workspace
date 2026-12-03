@@ -37,6 +37,12 @@ passed 225 profile, SAW users, RHDH, and catalog cases. Keep the confidential
 form disabled until the guest-policy denial is diagnosed and the owner has a
 current `kata-remote` site approval.
 
+Vault, External Secrets, Trustee, and OSC are running. The Vault
+ClusterSecretStore is Ready. Trustee has its KbsConfig, TrusteeConfig, resource
+policy, and RVPS configuration. The PR #180 provider bridge is not configured:
+the Trustee namespace has no SecretStore or provider ExternalSecret. No
+provider key was read or staged.
+
 ## ARO integration checkpoint (2026-12-01)
 
 The next credential implementation uses OpenShell's native supervisor provider
