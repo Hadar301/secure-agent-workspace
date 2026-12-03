@@ -1462,6 +1462,12 @@ The `kata-data-science` catalog profile provides one default OpenClaw notebook
 with NVIDIA inference. It does not request a web-search credential. It defines
 workspace content only; the confidential RHDH template selects Kata separately.
 The confidential form selects this profile by default.
+For CoCo Peer Pods, select deployment mode `kata` and this profile. The
+owner's reviewed site must pin the live `kata-remote` RuntimeClass by name, UID,
+and placement digest. The default `saw-kata` class is not the CoCo runtime.
+Choosing `kata-data-science` alone does not select a confidential runtime or
+approve an owner. The ordinary RHDH form lists the profile, but the confidential
+form stays disabled until the guest and Trustee release gates pass.
 The profile does not qualify its image or prove confidential execution. Keep
 workspace creation blocked until the approved site values, measured init-data,
 Trustee resource policy, and live boot checks pass.
@@ -2768,6 +2774,29 @@ Trustee grant have expired.
   review before another guest run. No live resource was changed in this check.
 - GitHub API access remains unavailable from this shell, so CI status is
   unknown.
+
+### CoCo profile and latest cluster check (2026-12-03)
+
+- Upstream `main` remains at `df5f8851`. Feature commit `ffbd6e76` is pushed.
+  It updates a synthetic storage-policy fixture and this runbook. It does not
+  change a chart or require an application rollout.
+- From the bastion, Argo reported `openshell-rhdh` and `saw-users` Synced and
+  Healthy at `fbf5fff2`. Both Applications target
+  `feat/aro-confidential-kata`. The RHDH Application has no automated sync.
+  The API hostname did not resolve from this Mac, so I used the bastion for
+  these read-only checks.
+- The live `saw-portal-sites` map has zero owner entries. The RHDH template
+  ConfigMap has the ordinary create form and no confidential create form. The
+  launch-approval ConfigMap has only header fields and no per-Pod approval.
+  The `saw-hacohen` namespace has no Pod or Job. Its three 1 GiB claims remain
+  Bound. `kata-remote` is present with its approved handler and Kata node
+  selector.
+- The `kata-data-science` profile is workspace content. CoCo also needs Kata
+  deployment mode and an owner-approved `kata-remote` name, UID, and placement
+  digest. Do not use the default `saw-kata` class for the CoCo path.
+- No live resource changed. No provider credential was staged. The helper
+  `CreateContainerRequest` denial still needs a fresh, credential-free guest
+  run after a new Pod-bound review and a separate time-limited launch approval.
 
 ### Initializer readiness check (2026-12-03)
 
