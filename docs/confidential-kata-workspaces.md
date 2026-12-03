@@ -6,14 +6,15 @@ qualified.
 
 ## Integration status (2026-12-03)
 
-PR #178 merged. The user chose to use PR #180's current code on the SAW
-feature branch while the upstream PR review continues. The feature branch
-does not modify PR #180. The latest PR head fetched was `a2315928`; its review
-state could not be refreshed. The branch now carries SecretStore validation,
-bounded API requests, verified Secret UID and resource-version tracking,
-degraded last-good handling, and a disabled chart mode that denies the bridge's
-own Vault egress. Its Vault endpoint uses the live ARO HTTPS port, `8201`. The bridge source and chart
-tests pass 70 focused cases. The full repository suite is not complete.
+PR #178 merged. The user chose to use selected PR #180 code on the SAW feature
+branch while its upstream review continues. The feature branch does not modify
+PR #180. GitHub reports PR #180 open with changes requested at head
+`a2315928`. The branch carries SecretStore validation, bounded API requests,
+verified Secret UID and resource-version tracking, degraded last-good handling,
+and a disabled chart mode that denies bridge egress. It also retains a deny-all
+ESO-to-Vault policy when that policy's allow option is disabled. Its Vault
+endpoint uses the live ARO HTTPS port, `8201`. The focused bridge and chart
+tests pass 70 cases. The full repository suite is not complete.
 
 The live bridge remains disabled. The Trustee namespace has no bridge
 CronJob, SecretStore, or ExternalSecret. No synthetic or provider credential
@@ -23,13 +24,13 @@ disablement as credential revocation for a previously active registration.
 The working branch has a plan, acceptance record, and component record under
 `local-docs/`.
 
-Argo is Synced and Healthy at `dac30cb2`. The bridge remains absent because
-the site keeps confidential mode disabled. The credential-free initializer remains Pending,
+Argo is Synced and Healthy at `e110ea84`. The bridge and its ESO egress policy
+are absent because the site has confidential mode disabled and no bridge
+registration configured. The credential-free initializer remains Pending,
 unassigned, and gated. Its Trustee resource-policy grant and one-time launch
-approval expired on 2026-12-02. Do not reuse them. Azure CLI lists the lab
-subscription and no peer VM. The native CDH resolver has 11 passing isolated
-tests, but its supervisor image is not signed, published, deployed, or
-qualified. No confidential SAW workspace has passed end to end.
+approval expired on 2026-12-02. Do not reuse them. The native CDH resolver has
+11 passing isolated tests, but its supervisor image is not signed, published,
+deployed, or qualified. No confidential SAW workspace has passed end to end.
 
 ## ARO integration checkpoint (2026-12-01)
 
