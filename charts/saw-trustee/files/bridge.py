@@ -6,7 +6,6 @@ administrator command whose token stays outside the cluster workload and argv.
 """
 import argparse
 import hashlib
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -20,6 +19,7 @@ import urllib.request
 MANAGED = "saw.redhat.com/trustee-managed-resources"
 REVISION = "saw.redhat.com/trustee-resource-revision"
 VERIFIED = "saw.redhat.com/trustee-verified-versions"
+MAX_RESOURCES = 3
 METADATA = "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1"
 SA_DIR = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 NAME = re.compile(r"saw-cc-[a-f0-9]{56}")
@@ -84,15 +84,8 @@ def validate_config(config):
         raise BridgeError("invalid Vault prefix")
     if not re.fullmatch(r"[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}", config["installationID"]):
         raise BridgeError("invalid installation ID")
-    api = config.get("kubernetesAPI")
-    try:
-        api_network = ipaddress.ip_network(api["serviceCIDR"], strict=True)
-        api_port = api["port"]
-    except (KeyError, TypeError, ValueError):
-        raise BridgeError("invalid Kubernetes API egress configuration") from None
-    if (api_network.prefixlen != api_network.max_prefixlen or type(api_port) is not int
-            or not 1 <= api_port <= 65535):
-        raise BridgeError("Kubernetes API egress must name one service IP and port")
+    if len(config["resources"]) > MAX_RESOURCES:
+        raise BridgeError("bridge supports at most 3 staged resources per installation")
     seen = set()
     for resource in config["resources"]:
         name = resource["name"]
@@ -138,56 +131,6 @@ def owned_by(obj, kind, uid):
                for ref in obj.get("metadata", {}).get("ownerReferences", []))
 
 
-def condition_ready(obj):
-    return any(condition.get("type") == "Ready" and condition.get("status") == "True"
-               for condition in obj.get("status", {}).get("conditions", []))
-
-
-def bridge_enabled(config):
-    enabled = config.get("enabled", True)
-    if type(enabled) is not bool:
-        raise BridgeError("bridge enabled flag must be a boolean")
-    return enabled
-
-
-def secret_store_matches(store, config, resource):
-    vault = config["vault"]
-    expected = {
-        "provider": {
-            "vault": {
-                "server": vault["server"],
-                "path": vault["mount"],
-                "version": "v2",
-                "caProvider": vault["caProvider"],
-                "auth": {
-                    "kubernetes": {
-                        "mountPath": vault["authMount"],
-                        "role": resource["name"],
-                        "serviceAccountRef": {
-                            "name": resource["name"],
-                            "audiences": [vault["audience"]],
-                        },
-                    }
-                },
-            }
-        }
-    }
-    return store.get("spec") == expected
-
-
-def kubernetes_api_server(config, environment):
-    try:
-        host = ipaddress.ip_address(environment["KUBERNETES_SERVICE_HOST"])
-        network = ipaddress.ip_network(config["kubernetesAPI"]["serviceCIDR"], strict=True)
-        port = int(environment.get("KUBERNETES_SERVICE_PORT_HTTPS", "443"))
-    except (KeyError, TypeError, ValueError):
-        raise BridgeError("invalid Kubernetes API service address") from None
-    if host not in network or port != config["kubernetesAPI"]["port"]:
-        raise BridgeError("Kubernetes API service does not match approved egress")
-    server_host = f"[{host}]" if host.version == 6 else str(host)
-    return f"https://{server_host}:{port}"
-
-
 def patch_object(api, path, obj, annotations, spec=None):
     """One optimistic patch preserves unrelated fields and rejects concurrent edits."""
     metadata = obj["metadata"]
@@ -201,7 +144,7 @@ def patch_object(api, path, obj, annotations, spec=None):
 
 
 def reconcile(config, api):
-    if not bridge_enabled(config):
+    if config.get("enabled") is False:
         return {"status": "disabled"}
     validate_config(config)
     ns = config["namespace"]
@@ -248,21 +191,27 @@ def reconcile(config, api):
     except (TypeError, ValueError):
         raise BridgeError("invalid verified resource inventory") from None
     current = kbs["spec"].get("kbsSecretResources") or []
-    if not isinstance(current, list) or not all(isinstance(name, str) for name in current):
-        raise BridgeError("invalid KbsConfig resource list")
-    attached = set(current) & set(previous)
     active, versions = [], []
     waiting = unsafe = degraded = 0
+    vault = config["vault"]
     for resource in config["resources"]:
         name = resource["name"]
+        attached = name in current and name in previous
+        external = f"/apis/external-secrets.io/v1/namespaces/{ns}"
         try:
-            store = api.request("GET", f"/apis/external-secrets.io/v1/namespaces/{ns}/secretstores/{name}")
-            if not secret_store_matches(store, config, resource):
+            store = api.request("GET", external + "/secretstores/" + name)
+            expected_provider = {"vault": {
+                "server": vault["server"], "path": vault["mount"], "version": "v2",
+                "caProvider": vault["caProvider"],
+                "auth": {"kubernetes": {"mountPath": vault["authMount"], "role": name,
+                         "serviceAccountRef": {"name": name, "audiences": [vault["audience"]]}}}}}
+            if (store.get("metadata", {}).get("deletionTimestamp")
+                    or store.get("spec", {}).get("provider") != expected_provider):
                 unsafe += 1
                 continue
-            store_ready = condition_ready(store)
-            es = api.request("GET", f"/apis/external-secrets.io/v1/namespaces/{ns}/externalsecrets/{name}")
-            ready = condition_ready(es)
+            es = api.request("GET", external + "/externalsecrets/" + name)
+            ready = any(c.get("type") == "Ready" and c.get("status") == "True"
+                        for c in es.get("status", {}).get("conditions", []))
             es_spec = es.get("spec", {})
             fields = es_spec.get("data") or []
             target = es_spec.get("target") or {}
@@ -285,19 +234,11 @@ def reconcile(config, api):
                     or secret.get("metadata", {}).get("deletionTimestamp")):
                 unsafe += 1
                 continue
-            uid = secret.get("metadata", {}).get("uid")
-            resource_version = secret.get("metadata", {}).get("resourceVersion")
-            if not isinstance(uid, str) or not uid or not isinstance(resource_version, str) or not resource_version:
-                unsafe += 1
-                continue
-            version = [name, uid, resource_version]
-            if not (store_ready and ready):
-                if name in attached and version in verified:
-                    degraded += 1
-                    active.append(name)
-                    versions.append(version)
-                    continue
-                elif name in attached:
+            version = [name, secret["metadata"]["uid"], secret["metadata"]["resourceVersion"]]
+            if not ready:
+                if attached and version in verified:
+                    degraded += 1  # Keep only the exact previously verified version.
+                elif attached:
                     unsafe += 1
                     continue
                 else:
@@ -308,7 +249,7 @@ def reconcile(config, api):
         except APIError as exc:
             if exc.status != 404:
                 raise
-            if name in attached:
+            if attached:
                 unsafe += 1
             else:
                 waiting += 1
@@ -319,8 +260,10 @@ def reconcile(config, api):
     revision = hashlib.sha256(verified_json.encode()).hexdigest()
     membership_changed = resources != current
     refreshed = False
-    # Membership changes already roll KBS through the operator-managed volume
-    # update. For a value-only change, update the watched ConfigMap first.
+    # Membership changes alter the operator's Secret volumes and already roll
+    # KBS. Persist the revision atomically with that change; no second CM bump.
+    # For value-only changes, mark the CM first. A failed checkpoint patch can
+    # then retry without issuing another reload (the CM already has this hash).
     if not membership_changed and annotations.get(REVISION) != revision:
         if (cm["metadata"].get("annotations") or {}).get(REVISION) != revision:
             patch_object(api, cm_path, cm, {REVISION: revision})
@@ -366,12 +309,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         config = json.loads(Path(args.config).read_text())
-        enabled = bridge_enabled(config)
-        if args.command == "reconcile" and not enabled:
+        if args.command == "reconcile" and config.get("enabled") is False:
             print(json.dumps({"status": "disabled"}))
             return 0
-        if args.command == "bootstrap" and not enabled:
-            raise BridgeError("credential bridge is disabled")
         validate_config(config)
         if args.command == "bootstrap":
             if not args.token_file or not args.ca_file:
@@ -379,7 +319,10 @@ def main(argv=None):
             result = bootstrap(config, API(args.vault_server or config["vault"]["server"],
                                            args.token_file, args.ca_file))
         else:
-            server = kubernetes_api_server(config, os.environ)
+            host = os.environ["KUBERNETES_SERVICE_HOST"]
+            if ":" in host and not host.startswith("["):
+                host = "[" + host + "]"
+            server = "https://" + host + ":" + os.environ.get("KUBERNETES_SERVICE_PORT_HTTPS", "443")
             result = reconcile(config, API(server, SA_DIR / "token", SA_DIR / "ca.crt"))
         print(json.dumps(result, sort_keys=True))
         return 0
