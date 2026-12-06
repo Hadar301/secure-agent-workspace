@@ -16,6 +16,10 @@ qualified.
   at `c5530942`. No workspace launch was
   triggered. The preparation checker remains a local tool and is not part of
   the running chart.
+- Later runbook and source-lock documentation commits are also pushed. The
+  latest read-only Argo check found the app Synced and Healthy at `db81f509`;
+  it had not yet observed `bfa9d9be`. These changes do not alter deployment
+  values.
 - The owner namespace `saw-hacohen` is present with registration
   `db18e82a3701f9d5`. No Pod or Job is present. The `kata-remote` RuntimeClass
   has the expected handler and the live placement digest
@@ -72,6 +76,23 @@ The image also ran as UID 65532 with no network, mounts, writable root, or
 added capabilities. Malformed binding data returned the safe
 `BrowserProofBindingRejected` error. This checks only the fail-closed command
 path; it does not test a valid browser proof, Trustee exchange, or guest boot.
+
+### Local AMD64 candidate image digests (2026-12-06)
+
+These Podman manifest digests identify local candidates only. They are not
+signed, published, deployed, or approved for a site contract. The gateway,
+supervisor, and initializer also need their source inputs checked against the
+current source lock before reuse.
+
+| Component | Local tag | Manifest digest |
+|---|---|---|
+| OpenClaw workload | `localhost/saw-confidential-workload:local-20261206-browser-proof` | `sha256:33887a6d7cb100d22a5044357a7c199c65b69023faa3bde286ce6708e7720bb9` |
+| Gateway | `localhost/saw-confidential-gateway:local-20261206-c2775b8-311e1c79` | `sha256:2205f326259935a209334a7a42e448bd32be54f874fe723ca9d7872d9680470f` |
+| Supervisor | `localhost/saw-confidential-supervisor:local-20261206-311e1c79-r1` | `sha256:1e89c18f382c1bc01d1f11b4313e263f928f9a43542183947a25fb81cfa0c01d` |
+| Initializer | `localhost/saw-confidential-initializer:local-20261206-ac55901f-clean` | `sha256:81ab41c2e6d44f7eed0d0ba81ce5da90b4655310f3a02b7c40fdefe433c44b63` |
+
+`deploy/confidential/source-lock.yaml` remains `blocked`, and all qualified
+image and reference fields remain unset.
 
 ## Integration status (2026-12-03)
 
