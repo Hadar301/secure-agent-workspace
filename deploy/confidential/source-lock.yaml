@@ -172,7 +172,7 @@ experimentalStorageLaunch:
     liveQualification: false
     generatorImage: quay.io/openshift_sandboxed_containers/coco-tools@sha256:ad6e652427ca263faf7e1ab089871c35bf62f8822b817db6ffc5a19d2acfbefb
 confidentialBrowserProof:
-  status: source-and-local-image-build-only
+  status: source-and-local-smoke-test-only
   workloadBaseImage: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
   providerResourcesPermitted: false
   files:

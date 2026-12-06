@@ -50,7 +50,7 @@ def test_browser_source_inventory_stays_unqualified_and_pinned():
     root=Path(__file__).resolve().parents[2]
     lock=yaml.safe_load((root/'deploy/confidential/source-lock.yaml').read_text())
     browser=lock['confidentialBrowserProof']
-    assert browser['status']=='source-and-local-image-build-only'
+    assert browser['status']=='source-and-local-smoke-test-only'
     assert browser['providerResourcesPermitted'] is False
     assert all(value is None for value in lock['qualified'].values())
     assert '@sha256:' in browser['workloadBaseImage']

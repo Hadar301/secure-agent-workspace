@@ -68,6 +68,10 @@ allowlisted source context and digest-pinned public bases. The image ID is
 image is local only. It is not signed, published, deployed, or qualified in a
 guest. No provider credential or cluster resource was used. The source change
 is committed in `c5530942`; the image remains local and unqualified.
+The image also ran as UID 65532 with no network, mounts, writable root, or
+added capabilities. Malformed binding data returned the safe
+`BrowserProofBindingRejected` error. This checks only the fail-closed command
+path; it does not test a valid browser proof, Trustee exchange, or guest boot.
 
 ## Integration status (2026-12-03)
 
