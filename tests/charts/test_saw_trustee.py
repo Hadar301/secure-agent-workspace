@@ -36,7 +36,8 @@ def selected_overlay(tmp_path, enabled):
 
 def test_default_chart_has_no_resources():
     result, documents = render("-f", str(ROOT / "values-global.yaml"),
-                               "-f", str(ROOT / "overrides/values-confidential-disabled.yaml"))
+                               "-f", str(ROOT / "overrides/values-confidential-disabled.yaml"),
+                               "--set", "global.confidential.enabled=false")
     assert result.returncode == 0, result.stderr
     assert documents == []
 

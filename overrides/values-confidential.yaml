@@ -1,6 +1,11 @@
 # Selected by clusterGroup.sharedValueFiles when global.confidential.enabled
 # is true. Public configuration only; provision TLS keys outside Git.
 # Never set a top-level enabled here: shared files also reach saw-kata.
+trustee:
+  # Reuse the existing Restricted Trustee installation in this cluster.
+  httpsSecretName: saw-trustee-tls
+  attestationTokenSecretName: saw-trustee-token-cert
+
 clusterGroup:
   namespaces:
     trustee-operator-system:

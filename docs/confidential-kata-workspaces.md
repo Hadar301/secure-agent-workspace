@@ -2980,3 +2980,30 @@ Then deploy the bridge and prove Vault-to-ESO-to-KBS staging with a synthetic
 value. Rebuild the initializer approval from current live inputs and request a
 new time-limited launch approval. Do not submit another RHDH workspace request
 until the read-only confidential readiness check passes.
+
+### Trustee foundation implementation checkpoint (2026-12-06)
+
+- Fetched upstream `main`. It remains at `df5f8851`, and it is an ancestor of
+  `feat/aro-confidential-kata`. The GitHub feature branch still matches local
+  commit `6033b26d`; no rebase or conflict resolution was needed.
+- The local change enables the optional Trustee foundation in the Pattern
+  values and reuses the existing Restricted Trustee TLS Secret names. It does
+  not enable the credential bridge, create workspace users, or change the Kata
+  runtime. The credential bridge remains disabled until its Vault and owner
+  mapping are reviewed.
+- The existing `trustee-operator` Subscription is Automatic. The enabled
+  overlay changes future InstallPlan approval to Manual, so updates need review.
+- Focused validation passed: 92 tests, the complete clustergroup render check
+  for both switch states and both source modes, and a live server-side dry-run
+  of the nine Trustee chart resources. The API accepted the objects. It gave a
+  non-fatal warning when it tried to migrate an existing last-applied
+  annotation on `TrusteeConfig`.
+- These edits are local only. The dry-run did not persist resources. No
+  workspace, VM, or provider credential was used. The RHDH owner contract and
+  Trustee bridge are still incomplete, so do not create a workspace yet.
+
+**Next gate:** push this foundation change and wait for Argo to sync it. Then
+verify the existing TrusteeConfig, the closed KBS ingress policy, and Trustee
+health. Keep the bridge off. Build and review the exact `hacohen` registration
+contract and synthetic Vault mapping before staging a credential or launching
+the credential-free initializer.
