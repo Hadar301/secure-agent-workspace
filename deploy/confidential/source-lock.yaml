@@ -243,7 +243,7 @@ nativeCredentials:
   - path: deploy/confidential/native-supervisor.patch
     sha256: b326da85e323900ab9f6687191f567d1d86e91201e6b95801195fd2795948bf2
   - path: deploy/confidential/native-credentials.rs
-    sha256: 0914db1ccd9ccb66998f87d31ce0d5b186430e4da34cc546c11f7dd363792f31
+    sha256: fe0d3626371b241db8d75136f20b9c014c916b6fd4e84c9bb4c03f3c524c8f98
   imageBuild:
     status: local-candidate-built-unqualified
     platform: linux/amd64

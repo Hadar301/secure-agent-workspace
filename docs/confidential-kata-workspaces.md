@@ -1512,8 +1512,10 @@ separate OpenShell revision in `source-lock.yaml`. Their integration is untested
 
 This candidate exists only in the local Podman store. It has not been pushed,
 signed, or qualified. Do not put its digest in the qualified source-lock fields.
-The patched gateway image also needs a Linux build. Its documented Konflux
-build needs Hermeto and Linux RPM tools; Hermeto is absent from the Mac shell.
+At this checkpoint, the patched gateway image still needed a Linux build.
+Its documented Konflux build needs Hermeto and Linux RPM tools; Hermeto was
+absent from the Mac shell. A separate local gateway build completed later;
+see the 2026-12-06 build record below.
 
 A read-only cluster check found the Azure gallery image version ending in
 `1104433989.0.1`, VM size `Standard_DC2as_v5`, and `DISABLECVM=false` in
@@ -3284,3 +3286,93 @@ Only after those checks pass should the owner contract and a fresh,
 time-limited initializer approval be prepared. No image was built or
 published, no Trustee policy changed, and no VM or workspace was created in
 this checkpoint.
+
+### Local native supervisor build (2026-12-06)
+
+The current native supervisor source passed the source-lock check after the
+`native-credentials.rs` hash was updated to match the pinned integration.
+The AMD64 build completed from OpenShell revision
+`c2775b8df05619cdd57cb354ea8cd829ec79ee40` using the pinned Rust builder and
+runtime base. The local image is
+`localhost/saw-confidential-supervisor:local-20261206-311e1c79-r1`, with local
+image ID `c026ef3901aef534ee0aa0445930cab883111ee1603ea34958463bbcd68cc875`.
+
+The image passed an isolated `--help` startup check in a read-only container
+with networking disabled and all capabilities dropped. No registry login or
+provider credential was mounted. This confirms the binary starts and parses
+its command options. It does not qualify the CDH exchange, guest image,
+attestation, or confidential workspace. The image remains local, unpublished,
+undeployed, and unqualified. The source lock remains `blocked`; do not add this
+local image ID to a qualified image field.
+
+The image-build script did not build the gateway, initializer, or OpenClaw
+guest. The existing binary-source cluster builds still lack a source-context
+digest and cannot qualify those images. No qualification record, Trustee
+release policy, owner contract, initializer launch approval, VM, or workspace
+was created by this build.
+
+### Native credential tests and initializer build (2026-12-06)
+
+The documented SAW native credential tests passed: 13 passed, 0 failed. The
+first run could not bind localhost mock servers in the restricted shell. The
+same command passed after loopback access was allowed. OpenShell's
+`confidential_provider_contract_tests` also passed in the disposable checkout
+at the pinned source revision, with the SAW patches applied: 1 passed, 320
+filtered out.
+
+The initializer image was built locally for `linux/amd64` from an allowlisted
+context. Its context manifest digest is
+`1b7a15a3de449c0c7930064ff43fb0d67f981da7c29a5fd4bb35828d37595ecb`. The
+local image tag is
+`localhost/saw-confidential-initializer:local-20261206-ac55901f-clean`, with
+image ID `52b843a4e6efbe5ae19a1fc6cca035ae686e81a64c792e03dad21b799f7dd477`.
+The build-time configuration validation and a separate read-only, network-
+disabled import check passed. The final context contained no Python bytecode
+files. It excluded `.env`, kubeconfig files, Git data, and credentials.
+
+This confirms local build and import behavior only. The initializer image is
+unpublished, undeployed, and unqualified. The gateway candidate was built
+later, but it also remains unqualified. The OpenClaw guest still needs a clean,
+source-bound build. No launch approval or guest evidence was created.
+
+### Local patched gateway build (2026-12-06)
+
+The gateway binary compiled from OpenShell revision
+`c2775b8df05619cdd57cb354ea8cd829ec79ee40`, with the source-locked SAW
+patches and native credential resolver. The patch hashes are recorded in
+`deploy/confidential/source-lock.yaml`:
+
+- `openshell-confidential.patch`:
+  `d936e886a1001995030c931b9ee1c41aabe02cbe050573366d4b23c985d828b2`
+- `native-supervisor.patch`:
+  `b326da85e323900ab9f6687191f567d1d86e91201e6b95801195fd2795948bf2`
+- `native-credentials.rs`:
+  `fe0d3626371b241db8d75136f20b9c014c916b6fd4e84c9bb4c03f3c524c8f98`
+
+The build used the pinned AMD64 Rust 1.95 Trixie image
+`docker.io/library/rust@sha256:f49565f188ee00bc2a18dd418183f2c5f23ef7d6e691890517ed341a598f67c3`,
+CMake `3.31.6-2`, and OpenShell's documented
+`defaults-without-telemetry,vendored-z3` features. The runtime uses pinned
+Distroless base
+`gcr.io/distroless/cc-debian13@sha256:cb87acc574abe719b6e5c547384defa2f7b1f24af9605d3f618cf852495d8be2`.
+The gateway binary SHA-256 is
+`709dac70cd4c083fbdf2e0d26c0bcb7564a2a4d5299539dbe2a124c9cd1ce647`.
+
+The local AMD64 image is
+`localhost/saw-confidential-gateway:local-20261206-c2775b8-311e1c79`.
+Its Podman image ID is
+`2d36c38e1fb05564c13d8e700398c315c4d7f32fcb835f584fcd743e741b9229`,
+and its local image digest is
+`sha256:2205f326259935a209334a7a42e448bd32be54f874fe723ca9d7872d9680470f`.
+It passed `--help` in a read-only container with no network, no capabilities,
+and `no-new-privileges`. The initial link failed because the default build
+expected system Z3. The corrected build used the vendored-Z3 feature from the
+upstream gateway Containerfile.
+
+This is a local build and argument-parsing check only. The image is
+unpublished, undeployed, and unqualified. It has not passed service startup,
+cluster admission, confidential placement, attestation, Trustee release, or
+workspace tests. `source-lock.yaml` remains `blocked`, and
+`qualified.gatewayImage` remains unset. Do not use this image for an owner
+contract or a live launch. The OpenClaw guest image and current complete owner
+contract remain open work.
