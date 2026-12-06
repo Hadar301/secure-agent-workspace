@@ -3376,3 +3376,33 @@ workspace tests. `source-lock.yaml` remains `blocked`, and
 `qualified.gatewayImage` remains unset. Do not use this image for an owner
 contract or a live launch. The OpenClaw guest image and current complete owner
 contract remain open work.
+
+### Live ARO checkpoint (2026-12-06)
+
+The current read-only check used the ARO API IP with the API hostname set as
+the TLS server name because DNS lookup of the API hostname failed in this
+shell. No Secret data or application logs were read.
+
+- Argo reports `openshell-rhdh` Synced and Healthy at
+  `ac55901f3d3d7fef984aa88b8e6bf7883b79945e`. This predates the local
+  documentation-only commit `d4b6cfc3`; the commit changes no deployed image
+  or Helm value.
+- Namespace `saw-hacohen` has no running Pods or Jobs. Its workspace, gate,
+  and audit PVCs remain Bound. No guest mounted them in this check.
+- The owner qualification ConfigMap
+  `saw-hacohen-db18e82a3701f9d5-qualification` has no data keys. The launch
+  approval ConfigMap exists, but it does not establish completed guest
+  qualification.
+- Trustee's `saw-trustee-kbs-config` reports `isReady: true`. The
+  `saw-trustee-bridge-29942471` Job completed successfully. No relevant
+  ExternalSecret exists in `trustee-operator-system` or `openshell-agents`.
+  These facts do not prove a registration-scoped Vault-to-KBS mapping,
+  credential refresh, guest attestation, or credential release.
+
+The local gateway image build does not remove these live blockers. The
+qualification record and complete owner contract remain missing. Keep
+`source-lock.yaml` at `status: blocked`; all qualified image and reference
+fields remain unset. Before another guest launch, assemble and review the
+owner contract, prove the registration-specific Trustee resource mapping, and
+prepare a fresh bounded initializer approval. No workspace or VM was created
+by this read-only check.
