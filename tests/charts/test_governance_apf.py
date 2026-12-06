@@ -120,7 +120,8 @@ def test_apf_replaces_the_interceptor(apf_chart):
     # Pruned when the engine switches back: APF's objects must go with it.
     assert app["metadata"]["finalizers"] == ["resources-finalizer.argocd.argoproj.io"]
     source = app["spec"]["source"]
-    assert source["repoURL"] == "oci://ghcr.io/validatedpatterns-sandbox/charts/apf"
+    configured = yaml.safe_load((apf_chart / "values.yaml").read_text())["apf"]
+    assert source["repoURL"] == configured["chart"]["repoURL"]
     assert source["path"] == "."
     assert source["targetRevision"] == CHART_DIGEST
     assert "chart" not in source
@@ -136,15 +137,9 @@ def test_apf_replaces_the_interceptor(apf_chart):
         "admission": {"port": 18081, "allowInsecureTransport": True},
     }
     assert gateway["extraArgs"] == ["--openshell-compute-driver=podman"]
-    assert gateway["image"] == {
-        "registry": "ghcr.io", "repository": "validatedpatterns-sandbox/apf-policy-gateway",
-        "digest": GATEWAY_DIGEST,
-    }
+    assert gateway["image"] == configured["values"]["policyGateway"]["image"]
     service = values["policyService"]
-    assert service["image"] == {
-        "registry": "ghcr.io", "repository": "validatedpatterns-sandbox/apf-policy-service",
-        "digest": SERVICE_DIGEST,
-    }
+    assert service["image"] == configured["values"]["policyService"]["image"]
     assert service["bundle"] == {
         "source": "local",
         "local": {"existingConfigMap": "governance-apf-bundle", "manifest": "bundle.yaml"},

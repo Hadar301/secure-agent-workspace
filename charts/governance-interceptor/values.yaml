@@ -10,9 +10,9 @@ enabled: true
 # Which interceptor serves the governance-interceptor Service (port 18081):
 #   interceptor  the OpenShell governance interceptor below, reading the
 #                governance-policy ConfigMaps (default)
-#   apf          NVIDIA Agent Policy Fabric (private chart and images on
-#                ghcr.io), serving a signed bundle built from the same
-#                governance-policy files. See docs/apf.md.
+#   apf          NVIDIA Agent Policy Fabric (public chart and images),
+#                serving a signed bundle built from the same governance-policy
+#                files. See docs/apf.md.
 # The pattern sets global.governance.engine (values-global.yaml), which wins.
 engine: interceptor
 
@@ -57,9 +57,9 @@ kubernetesGateways: []
 apf:
   # Community APF build. Argo CD and Helm both pull the chart by digest.
   chart:
-    repoURL: oci://ghcr.io/validatedpatterns-sandbox/charts/apf
+    repoURL: oci://quay.io/hacohen/apf
     name: apf
-    digest: ""
+    digest: sha256:bc5be064d12dea63318e92e3c61586acd85c239539cba7cdac017e88baa13f3f
   # Pattern: an Argo CD Application installs the APF chart. Quickstart (no
   # Argo CD) turns this off and `make governance-apf` runs helm instead.
   application:
@@ -89,9 +89,9 @@ apf:
         enabled: false
     policyGateway:
       image:
-        registry: ghcr.io
-        repository: validatedpatterns-sandbox/apf-policy-gateway
-        digest: ""
+        registry: quay.io
+        repository: hacohen/saw-apf186-gateway
+        digest: sha256:ca16051ffa70bde41fe826d13269568d39575e94464c3da0d61472a221544154
       openshell:
         # Each SAW VM reads the catalog through SnapshotProviderProfiles.
         gatewayEndpoint: ""
@@ -102,9 +102,9 @@ apf:
         - --openshell-compute-driver=podman
     policyService:
       image:
-        registry: ghcr.io
-        repository: validatedpatterns-sandbox/apf-policy-service
-        digest: ""
+        registry: quay.io
+        repository: hacohen/saw-apf186-service
+        digest: sha256:a7e2c85ecfa13423df2498227ec13910136485106b5a88435f7fb77b2386a1e8
       bundle:
         source: local
         local:

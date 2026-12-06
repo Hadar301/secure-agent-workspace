@@ -434,5 +434,5 @@ esac
         )
         assert result.returncode == 0, result.stderr
 
-    chart_ref = f"oci://ghcr.io/validatedpatterns-sandbox/charts/apf@{digest}"
+    chart_ref = f"{apf['chart']['repoURL']}@{digest}"
     assert log.read_text().splitlines() == ["created-http-token", chart_ref, chart_ref]
