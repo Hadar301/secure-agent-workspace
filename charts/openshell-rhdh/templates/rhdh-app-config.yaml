@@ -67,6 +67,12 @@ data:
           target: /opt/app-root/src/saw/create-workspace.yaml
           rules:
             - allow: [Template]
+        {{- if has "kata" (include "openshell-rhdh.deploymentModes" . | fromJsonArray) }}
+        - type: file
+          target: /opt/app-root/src/saw/check-confidential-kata-readiness.yaml
+          rules:
+            - allow: [Template]
+        {{- end }}
         - type: file
           target: /opt/app-root/src/saw/delete-workspace.yaml
           rules:

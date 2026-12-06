@@ -116,6 +116,21 @@ def test_proxy_endpoints_only_post_to_the_portal_namespace(docs):
     assert "http://saw-workspaces-generator.saw-portal.svc:4355/catalog.yaml" in urls
 
 
+def test_kata_readiness_template_is_catalogued_only_when_kata_is_enabled(docs):
+    cm = one(docs, "ConfigMap", "saw-rhdh-templates")
+    assert "check-confidential-kata-readiness.yaml" in cm["data"]
+    config = yaml.safe_load(one(docs, "ConfigMap", "saw-rhdh-app-config")["data"]["app-config-saw.yaml"])
+    locations = [loc["target"] for loc in config["catalog"]["locations"]]
+    assert "/opt/app-root/src/saw/check-confidential-kata-readiness.yaml" in locations
+
+    vm_only = render("--set", "portal.deploymentModes={vm}")
+    vm_templates = one(vm_only, "ConfigMap", "saw-rhdh-templates")["data"]
+    assert "check-confidential-kata-readiness.yaml" not in vm_templates
+    vm_config = yaml.safe_load(one(vm_only, "ConfigMap", "saw-rhdh-app-config")["data"]["app-config-saw.yaml"])
+    vm_locations = [loc["target"] for loc in vm_config["catalog"]["locations"]]
+    assert "/opt/app-root/src/saw/check-confidential-kata-readiness.yaml" not in vm_locations
+
+
 @pytest.mark.ci_external
 def test_rhdh_can_only_create_requests_and_runs(docs):
     role = one(docs, "Role", "rhdh-portal")
