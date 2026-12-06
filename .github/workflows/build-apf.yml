@@ -3,8 +3,6 @@ name: Build APF images for the branch test
 on:
   push:
     branches: [codex/186-apf-live-publish]
-    paths:
-      - .github/workflows/build-apf.yml
 
 permissions:
   contents: read
