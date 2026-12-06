@@ -2946,9 +2946,9 @@ time-limited launch approval before starting that credential-free guest test.
 ### Live status refresh (2026-12-06)
 
 - Upstream `main` remains at `df5f8851`, and it is an ancestor of the feature
-  branch. GitHub reports `feat/aro-confidential-kata` at `02a5a41b`. Argo is
-  Synced and Healthy at `02c5e376`; this is the deployed source before the
-  latest documentation-only commit.
+  branch. Commit `a469ff46` is pushed to `feat/aro-confidential-kata`. Argo
+  Applications `saw-users` and `saw-trustee` are Synced and Healthy at that
+  revision.
 - The RHDH backend allows `vm` and `kata`. The owner site approves
   `kata-data-science` and `kata-remote`, but auto-enrollment remains disabled.
   Its site record contains only profile/runtime approval fields. It has no
@@ -2964,10 +2964,17 @@ time-limited launch approval before starting that credential-free guest test.
   cluster serves AdminNetworkPolicy at
   `policy.networking.k8s.io/v1alpha1`. This current inventory does not prove
   which check caused the earlier failure.
-- Vault and External Secrets are Ready. Trustee is Ready in
-  `trustee-operator-system`, but there is no `saw-trustee` Argo Application,
-  bridge SecretStore, or bridge ExternalSecret. KBS has no registration-specific
+- The Trustee Application now adopts the existing Trustee installation.
+  `TrusteeConfig` remains Restricted and ClusterIP. Its TLS Secret references
+  match the existing Secrets. The bootstrap NetworkPolicy denies all KBS
+  ingress. The existing Trustee Subscription now uses Manual InstallPlan
+  approval and remains at CSV 1.2.1. The bridge CronJob is suspended; there is
+  no bridge SecretStore or ExternalSecret. KBS has no new registration-specific
   resource for this canary.
+- The nine Trustee chart resources passed a live server-side dry-run before
+  push. The parent clustergroup render check passed for enabled and disabled
+  modes, including single-source and multi-source applications. The focused
+  suite passed 92 tests. Argo then synced the foundation without a manual sync.
 - Reservation `saw-hacohen` still has the three Bound 1 GiB claims. It has no
   initializer Pod or Job. The launch approval ConfigMap contains only its
   shared header and has no per-Pod approval. No provider credential was read,
@@ -2976,34 +2983,9 @@ time-limited launch approval before starting that credential-free guest test.
 **Next gate:** prepare and review the complete owner contract, including the
 current stack revisions, network policy inputs, confidential measurements,
 storage binding, immutable issuer/subject, and exact Trustee resource mapping.
-Then deploy the bridge and prove Vault-to-ESO-to-KBS staging with a synthetic
-value. Rebuild the initializer approval from current live inputs and request a
+Then configure the bridge for the reserved registration. First validate Vault
+auth, service CA, and exact API/Vault egress with synthetic data. Keep KBS
+ingress closed until the staged resource, KBS membership, and Trustee reload
+pass. Rebuild the initializer approval from current live inputs and request a
 new time-limited launch approval. Do not submit another RHDH workspace request
 until the read-only confidential readiness check passes.
-
-### Trustee foundation implementation checkpoint (2026-12-06)
-
-- Fetched upstream `main`. It remains at `df5f8851`, and it is an ancestor of
-  `feat/aro-confidential-kata`. The GitHub feature branch still matches local
-  commit `6033b26d`; no rebase or conflict resolution was needed.
-- The local change enables the optional Trustee foundation in the Pattern
-  values and reuses the existing Restricted Trustee TLS Secret names. It does
-  not enable the credential bridge, create workspace users, or change the Kata
-  runtime. The credential bridge remains disabled until its Vault and owner
-  mapping are reviewed.
-- The existing `trustee-operator` Subscription is Automatic. The enabled
-  overlay changes future InstallPlan approval to Manual, so updates need review.
-- Focused validation passed: 92 tests, the complete clustergroup render check
-  for both switch states and both source modes, and a live server-side dry-run
-  of the nine Trustee chart resources. The API accepted the objects. It gave a
-  non-fatal warning when it tried to migrate an existing last-applied
-  annotation on `TrusteeConfig`.
-- These edits are local only. The dry-run did not persist resources. No
-  workspace, VM, or provider credential was used. The RHDH owner contract and
-  Trustee bridge are still incomplete, so do not create a workspace yet.
-
-**Next gate:** push this foundation change and wait for Argo to sync it. Then
-verify the existing TrusteeConfig, the closed KBS ingress policy, and Trustee
-health. Keep the bridge off. Build and review the exact `hacohen` registration
-contract and synthetic Vault mapping before staging a credential or launching
-the credential-free initializer.
