@@ -761,7 +761,7 @@ def test_confidential_create_checks_vault_metadata_without_writing_keys(portal, 
         "subject": "478fdd1f-8db9-41e8-97ad-b563215c89e9",
         "automaticEnrollment": {"approvedProfiles": {"data-science": "a" * 64}},
     }, "kata")
-    site["attestation"] = {"enabled": True}
+    site["attestation"] = {"enabled": True, "references": {}}
     site["credentialReferences"] = {"data-science": refs}
     if browser:
         site["confidentialStorageContracts"] = {"default/notebook": {
@@ -808,7 +808,7 @@ def test_confidential_create_stops_when_an_approved_reference_is_missing(portal,
         "subject": "478fdd1f-8db9-41e8-97ad-b563215c89e9",
         "automaticEnrollment": {"approvedProfiles": {"data-science": "a" * 64}},
     }, "kata")
-    site["attestation"] = {"enabled": True}
+    site["attestation"] = {"enabled": True, "references": {}}
     site["credentialReferences"] = {"data-science": refs}
     monkeypatch.setenv("SAW_DEPLOYMENT_MODES", '["vm", "kata"]')
     monkeypatch.setenv("SAW_CONTAINER_SITES", json.dumps({"alice": site}))
@@ -863,7 +863,7 @@ def test_confidential_kata_readiness_checks_vault_metadata_without_writes(portal
         "subject": "478fdd1f-8db9-41e8-97ad-b563215c89e9",
         "automaticEnrollment": {"approvedProfiles": {"kata-data-science": "a" * 64}},
     }, "kata")
-    site["attestation"] = {"enabled": True}
+    site["attestation"] = {"enabled": True, "references": {}}
     path = "secret/data/hub/saw-alice/credentials/inference"
     metadata_reads = []
 
@@ -2994,7 +2994,7 @@ def test_storage_registration_precedes_publication_and_rejects_form_identity(
         'subject': subject,
         'automaticEnrollment': {'approvedProfiles': {profile: 'a' * 64}},
     }, 'kata')
-    site['attestation'] = {'enabled': True}
+    site['attestation'] = {'enabled': True, 'references': {}}
     site['credentialReferences'] = {profile: {
         'inference': 'secret/data/hub/saw-alice/credentials/inference'}}
     site['confidentialStorageContracts'] = {
