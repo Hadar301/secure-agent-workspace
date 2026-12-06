@@ -66,8 +66,13 @@ The focused Python suite passed 15 tests. The Go proxy, browser-proof, and CDH
 packages passed. A Linux AMD64 binary compiled successfully.
 
 Podman built the local image
-`localhost/saw-confidential-workload:local-20261206-browser-proof` from an
-allowlisted source context and digest-pinned public bases. The image ID is
+`localhost/saw-confidential-workload:local-20261206-browser-proof-r2` from a
+clean, 11-file allowlisted context and digest-pinned public bases. Its
+canonical context-manifest digest is
+`970b3c0fd4dc6faa49a1178156172d102c01df9537c4dd38807dcad46ebf450f`. The first
+context included an empty registry-auth file outside the Containerfile's COPY
+list. It contained no credentials. The clean rebuild excluded that file and
+produced the same image ID:
 `5190381381e4a4fec6e3c82ff6ebfd5753564e9bd12040f50ada86b9c7b8e508`. This
 image is local only. It is not signed, published, deployed, or qualified in a
 guest. No provider credential or cluster resource was used. The source change
@@ -86,7 +91,7 @@ current source lock before reuse.
 
 | Component | Local tag | Manifest digest |
 |---|---|---|
-| OpenClaw workload | `localhost/saw-confidential-workload:local-20261206-browser-proof` | `sha256:33887a6d7cb100d22a5044357a7c199c65b69023faa3bde286ce6708e7720bb9` |
+| OpenClaw workload | `localhost/saw-confidential-workload:local-20261206-browser-proof-r2` | `sha256:33887a6d7cb100d22a5044357a7c199c65b69023faa3bde286ce6708e7720bb9` |
 | Gateway | `localhost/saw-confidential-gateway:local-20261206-c2775b8-311e1c79` | `sha256:2205f326259935a209334a7a42e448bd32be54f874fe723ca9d7872d9680470f` |
 | Supervisor | `localhost/saw-confidential-supervisor:local-20261206-311e1c79-r1` | `sha256:1e89c18f382c1bc01d1f11b4313e263f928f9a43542183947a25fb81cfa0c01d` |
 | Initializer | `localhost/saw-confidential-initializer:local-20261206-ac55901f-clean` | `sha256:81ab41c2e6d44f7eed0d0ba81ce5da90b4655310f3a02b7c40fdefe433c44b63` |
