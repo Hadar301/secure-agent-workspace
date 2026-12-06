@@ -18,6 +18,7 @@
 users:
   - name: apf186test
     harnessEnabled: true
+    pruneOnRemove: true
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the hostname in overrides/governance-profiles/custom-inference.yaml.
