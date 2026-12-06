@@ -3036,3 +3036,34 @@ measured owner contract, and pass the read-only readiness gate. Then request a
 fresh time-limited approval for one credential-free initializer test. Create
 the real Kata workspace only after that guest passes and Trustee denies
 changed measurements, debug guests, and foreign registrations.
+
+### Live platform preflight (2026-12-06)
+
+This checkpoint supersedes the earlier statement that the current Kata
+platform preflight had not been repeated.
+
+- A read-only check of the current cluster passed the OpenShift version,
+  RuntimeClass structure, KataConfig, OSC Subscription and CSV, worker
+  placement, Agent Sandbox API, External Secrets API, AdminNetworkPolicy API,
+  and admission API checks. One eligible worker has Kata installed.
+- `openshell-rhdh` and `saw-users` are Synced and Healthy at revision
+  `1e16a84f`.
+- The live `saw-rhdh-templates` ConfigMap contains the Kata readiness check,
+  but it does not contain `create-confidential-kata-workspace.yaml`. The
+  deployed RHDH cannot submit the confidential Kata request. The checked-in
+  overlay still sets `confidentialWorkspaceTemplate.enabled: false`.
+- The owner-site Secret exists. This check did not read Secret data. The
+  current owner RuntimeClass digest, confidential attestation contract,
+  Trustee resource mapping, and storage binding therefore remain unverified.
+- The earlier `NetworkPolicyRejected` registration still has no proven root
+  cause. The required AdminNetworkPolicy API now exists, but that does not
+  prove which check failed in the old run.
+- This check covers Kata platform readiness only. It does not qualify the
+  full SAW preflight, confidential attestation, real Trustee credential
+  release, or workspace lifecycle. No workspace or VM was created.
+
+**Do not create the workspace yet.** First enable and deploy the confidential
+RHDH template after the owner contract and all immutable approvals pass. Use a
+supported owner-approval verifier that reports only safe pass/fail results.
+Then diagnose the old registration failure and pass the credential-free
+initializer test with a fresh, bounded launch approval.
