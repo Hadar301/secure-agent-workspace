@@ -3263,6 +3263,15 @@ This read-only check used feature revision `311e1c79`. Argo reported
   measurement values. The `saw-hacohen` namespace has no initializer Pod or
   Job. There is no fresh guest evidence to qualify the current image and
   reference set.
+- A later read-only validation ran the current branch's
+  `verify_reference_values` against the live RVPS data. It passed the required
+  SNP measurement names, canonical base64, SHA-256 value format, expiry, and
+  canonical digest checks. The verified reference-set digest is
+  `6ec5e99e14e5c4e2d091ea951873e3e1caeb2fb522f0ce4bfbe5efdc7c114d66` and
+  includes `snp_pcr08`. The measurement values were not printed. This proves
+  the RVPS data is structurally valid; it does not bind it to a fresh guest,
+  current init-data, or a qualified image. The owner qualification record
+  remains empty.
 - The last RHDH GET-only readiness result still returned
   `ConfidentialAttestationNotApproved`. The approved RuntimeClass digest
   update did not enable attestation or complete the owner contract.
