@@ -3103,6 +3103,11 @@ initializer test with a fresh, bounded launch approval.
   the confidential platform, Trustee references, Vault paths, or registration
   reservation. This result proves the owner has no enabled confidential
   attestation approval. It does not identify later readiness results.
+- A sanitized field check shows `kata-data-science` is approved and the owner
+  entry names `kata-remote` with UID and digest fields. It has no stack policy,
+  attestation contract, credential-reference map, or confidential storage
+  contract. The readiness check has not verified the RuntimeClass digest or
+  any later gate.
 - The earlier read-only platform check still passes the general Kata
   prerequisites. It does not validate the owner's RuntimeClass digest or the
   confidential owner contract.
