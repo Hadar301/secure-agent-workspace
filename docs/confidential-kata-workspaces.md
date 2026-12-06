@@ -83,11 +83,15 @@ qualified.
   generic helper-policy denial and no `SAW_POLICY_CHECK` marker. The CRI-O
   query had no matching lines. Do not broaden the measured policy to make the
   helper pass. The full local CRI-O policy suite now passes: 156 tests with OPA
-  1.23.0. I downloaded the official Apple Silicon binary to `/private/tmp`,
-  verified its SHA-256 against the release metadata, and did not add it to the
-  repository. These fixture tests do not reproduce the missing ARO request.
-  Capture the safe markers and matching request identity during the next
-  separately approved credential-free initializer.
+  1.23.0. I downloaded the official [OPA v1.23.0
+  Apple Silicon binary](https://github.com/open-policy-agent/opa/releases/tag/v1.23.0)
+  to `/private/tmp`, verified SHA-256
+  `d20ed65d9aefffa419eb59a270f95f00104d98177649c292eb2761eaa1e03651`, and did
+  not add it to the repository. The focused RHDH readiness test also passed;
+  it confirms a missing owner attestation fails before Vault access. These
+  fixture tests do not reproduce the missing ARO request. Capture the safe
+  markers and matching request identity during the next separately approved
+  credential-free initializer.
 - No cluster resource changed. No API key was used, and no VM or workspace was
   created.
 
