@@ -1,34 +1,49 @@
 # Confidential Kata workspaces with Trustee
 
-Status: implementation in progress. Deployment requires restrictive launch
-policies and verified platform approvals. The real NVIDIA workspace is not yet
+Status: implementation in progress. The real NVIDIA workspace is not yet
 qualified.
 
 ## Checkpoint (2026-12-06)
 
-- The current source branch is `feat/aro-confidential-kata` at `9888e92`. Two
-  focused local suites pass: storage and confidential-contract checks report
-  441 passed and 2 skipped; RHDH, Kata, Trustee, launch-CLI, and bridge checks
-  report 193 passed; the portal unit suite reports 247 passed. The launch-CLI
-  fixtures now include the Azure user-data budget derived from the measured
-  init-data. The production validator did not change.
-- The last successful read-only cluster query reported the Argo applications
-  as Synced and Healthy at revision `aa5c365`. That revision is not present in
-  the current local Git refs, so its source cannot yet be matched to this
-  branch. The same query found no Pod or Job in `saw-hacohen`; its three
-  workspace, gate, and audit claims remain Bound.
-- A later API request failed because `api.r7qdkbk9.westus.aroapp.io` did not
-  resolve from this Mac. The current Argo state and live admission policy could
-  not be rechecked. No cluster resource changed.
-- A fresh read-only RHDH task (`93e4a21f-55ee-4831-8eae-336f7543af4b`,
-  2026-12-06) returned `ready=false` with
-  `ConfidentialAttestationNotApproved`. The owner site must pass the full
-  attestation approval; setting only an enable flag is not sufficient. No
-  workspace request was submitted. No provider credential or VM was used.
-- Next, restore API DNS, verify the Argo source revision and the live helper
-  admission policy, then prepare a fresh credential-free guest test with new
-  per-Pod and time-limited launch approvals. Create a real workspace only after
-  the guest qualification, owner approval, and RHDH readiness checks pass.
+- The pushed feature revision is `311e1c79`. `origin/main` and `upstream/main`
+  are both `df5f8851`, which is an ancestor of the feature revision. No merge
+  was needed. The current worktree is detached at the feature commit.
+- The focused confidential preparation suite passed 38 tests. The suite
+  checks approval of a privileged owner namespace, exact SCC and RBAC scope,
+  policy identity and generation, and denial cases. The checker is a local
+  preparation tool. Argo does not deploy it.
+- Argo reports `openshell-rhdh` Synced and Healthy at `311e1c79`, the current
+  `feat/aro-confidential-kata` revision. Auto-sync applied it at
+  `2026-12-06T13:40:45Z`; no manual refresh or sync was triggered. The
+  preparation checker remains a local tool and is not part of the running
+  chart.
+- The owner namespace `saw-hacohen` is present with registration
+  `db18e82a3701f9d5`. No Pod or Job is present. The `kata-remote` RuntimeClass
+  has the expected handler and the live placement digest
+  `e790c99472d2141123eed5a068b49811d1beb5661272c1f552654c2241482de7`.
+- A filtered read of the live owner site found only `automaticEnrollment`
+  and `kataRuntimeClass`. It has no complete confidential attestation contract
+  or `confidentialNamespaceSecurity` approval. The last GET-only RHDH readiness
+  check returned `ConfidentialAttestationNotApproved`.
+- The saved local preparation values use a different registration and
+  installation ID. A temporary copy was adjusted to the live reservation,
+  RuntimeClass, cluster domain, and existing lab storage class. The
+  read-only preparation check returned `PreparationChecked`,
+  `enrolled=false`, and `qualified=false`. It validated the privileged
+  namespace candidate, RuntimeClass, and three existing Bound claims. The
+  `default-deny` server-side dry-run passed, but no policy or other resource
+  was created. Do not use the saved values file for the live reservation.
+- The API hostname does not resolve from this Mac. Read-only queries worked
+  through the API IP with the correct TLS server name. No live resource changed
+  during this continuation. No workspace, provider credential, initializer or
+  VM was created.
+- The RuntimeClass placement digest approval was later updated with explicit
+  user approval. Next, finish the current image-source review and prepare the
+  complete versioned attestation contract from current platform references.
+  Then run read-only preparation and server-side dry-runs. Keep the initializer
+  gate closed. Require a new per-Pod, time-limited launch approval before any
+  credential-free VM. Do not submit a real workspace request until guest
+  qualification and RHDH readiness pass.
 
 ## Integration status (2026-12-03)
 
@@ -3118,8 +3133,13 @@ initializer test with a fresh, bounded launch approval.
 the complete schema-v2 owner contract from current measurements and live
 object references. It must include restrictive launch policies, Trustee and
 KBS references, image-signature policy, reference values, qualification, and
-the required driver images and revisions. Then rerun the GET-only readiness
-template. Require `ready=true` before the credential-free initializer test.
+the required driver images and revisions. The qualification ConfigMap is
+empty, so the first credential-free initializer must produce the evidence
+that completes it. Keep the RHDH template disabled for that bootstrap test.
+After the measured guest and Trustee negative checks pass, publish the
+qualification through the reviewed initializer flow. Then run the GET-only
+RHDH readiness template and require `ready=true` before a real workspace
+request.
 
 ### Live status after refresh (2026-12-06)
 
@@ -3151,6 +3171,107 @@ template. Require `ready=true` before the credential-free initializer test.
 
 **Next gate:** build and review the complete schema-v2 approval for `hacohen`
 from current public references and measurements. Do not enable attestation
-with a boolean-only change. Rerun the GET-only readiness check and require
-`ready=true`. Then review a fresh, time-limited approval before launching the
-credential-free initializer.
+with a boolean-only change. Prepare a fresh, gated credential-free initializer
+and a bounded launch approval. The RHDH readiness check comes after that
+initializer produces qualification; it must return `ready=true` before a real
+workspace request.
+
+### Live recheck (2026-12-06)
+
+- GitHub reports `upstream/main` at `df5f88514c585a6fdc48bbd3fecc0c44e10d94a9`.
+  It remains an ancestor of the checked-out feature revision.
+- Argo reports `openshell-rhdh`, `saw-trustee`, and `saw-users` Synced and
+  Healthy at revision `33748b4b2d76131528477cc46533f9256a918590`.
+- The live RHDH Application reads `overrides/saw-container-defaults.yaml`
+  and `overrides/saw-rhdh-site.yaml`. Kata is in the administrator's mode
+  list, but the confidential workspace template remains disabled.
+- The `saw-hacohen` owner entry contains only `automaticEnrollment` and
+  `kataRuntimeClass`. It has no attestation, credential-reference, stack,
+  storage-contract, or prepared-registration fields. Its RuntimeClass name
+  and UID match live `kata-remote`, and the class is attachable. The old
+  approval digest `8e9def2d…` was later updated, with explicit user approval,
+  to the live placement digest `e790c994…`. This update approves placement
+  only; it does not provide the missing attestation contract.
+- `kata-data-science` is listed in the owner's approved profile set, and
+  automatic enrollment remains disabled. The owner has no pinned enrollment
+  revision.
+- The live RHDH generator has Kata in `SAW_DEPLOYMENT_MODES`. Its shared
+  `SAW_CONTAINER_DEFAULTS` contains only `automaticEnrollment` and
+  `profileImageOverrides`. It has no stack, attestation, credential
+  references, or bootstrap egress.
+- This exposes a second readiness blocker after attestation: the shared
+  preflight requires a stack policy. For an attested site it also requires
+  top-level `bootstrapEgress`. Adding only the attestation contract would
+  therefore move the GET-only check to a network configuration failure.
+- The four owner admission policies are observed at their current generation.
+  Their bindings still use `Deny`; no policy was relaxed.
+- Trustee's `KbsConfig` reports ready and contains two existing resource
+  entries. No `ExternalSecret` exists in the Trustee namespace, so the live
+  cluster has no confirmed owner-specific Vault-to-Trustee bridge for this
+  registration. The prepared registration is already listed in KbsConfig;
+  preserve that membership and verify the resource object before changing it.
+- There is no initializer Pod or Job to resume. The three existing 1 GiB
+  claims remain Bound. No workspace request or VM was created.
+
+**Current action:** prepare one complete, reviewed owner contract from live
+Trustee, RVPS, RuntimeClass, storage, image, and network inputs. The
+RuntimeClass digest update has been approved and applied. Include the shared
+stack policy and bootstrap egress that RHDH preflight requires. Then prepare
+a fresh, gated credential-free initializer and a new bounded launch review.
+Do not create a workspace yet.
+
+The qualification ConfigMap is empty. The RHDH preflight calls
+`verify_deployment`, which requires a completed qualification record. The
+initializer must produce the evidence that completes this record, so RHDH
+readiness cannot be the gate before the first initializer. Keep the RHDH
+template disabled during this bootstrap test. After the measured guest and
+Trustee negative checks pass, record qualification through the reviewed
+initializer flow, then require the GET-only RHDH readiness result to return
+`ready=true` before submitting a real workspace request.
+
+### Image and reference qualification checkpoint (2026-12-06)
+
+This read-only check used feature revision `311e1c79`. Argo reported
+`openshell-rhdh` Synced and Healthy at that revision.
+
+- `deploy/confidential/source-lock.yaml` still reports `status: blocked`.
+  The qualified gateway, supervisor, guest image, and reference-set fields
+  remain unset. The native supervisor build is a local candidate, not a
+  qualified image.
+- The build namespace has gateway ImageStream tags
+  `aro-v010` (`sha256:1735aa7e…`) and
+  `launch-review-0199e67` (`sha256:d6113524…`). Their BuildConfigs use
+  binary source, so the Build records do not bind the uploaded source context
+  to a Git revision or context hash. The current gateway patch and chart
+  configuration differ from the source at `0199e671`; these outputs cannot
+  qualify the current branch.
+- The initializer tag `launch-review-7ebbdff`
+  (`sha256:ae7cad5b…`) also comes from a binary-source BuildConfig. The
+  current initializer container and runtime files changed after
+  `7ebbdffb`, and the build does not record an uploaded-context hash. Treat
+  this image as an unqualified candidate.
+- The `workspace-scope-13a6ca7` image
+  (`sha256:66c302ec…`) is a storage helper built from Azure Disk CSI driver
+  source. It is not the SAW OpenClaw guest image. The build namespace has no
+  supervisor ImageStream or BuildConfig for the current native CDH image.
+- Quay could not be checked anonymously from this Mac because `quay.io` DNS
+  did not resolve. No registry credential was used. This tool session could
+  not reach the Podman machine or Docker daemon, so this check did not build or
+  publish images.
+- The live per-registration qualification ConfigMap has no data keys. The
+  Trustee RVPS ConfigMap exists, but this check did not read or print its
+  measurement values. The `saw-hacohen` namespace has no initializer Pod or
+  Job. There is no fresh guest evidence to qualify the current image and
+  reference set.
+- The last RHDH GET-only readiness result still returned
+  `ConfidentialAttestationNotApproved`. The approved RuntimeClass digest
+  update did not enable attestation or complete the owner contract.
+
+Do not reuse these internal image tags or historical measurements for a new
+launch. Build each current image from a source-locked context with a recorded
+revision and context digest. Verify the supervisor, gateway, initializer, and
+guest images, then derive references from the exact init-data and image set.
+Only after those checks pass should the owner contract and a fresh,
+time-limited initializer approval be prepared. No image was built or
+published, no Trustee policy changed, and no VM or workspace was created in
+this checkpoint.
