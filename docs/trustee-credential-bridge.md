@@ -33,12 +33,14 @@ trustee:
     registrations:
       a8cb6cbd0eb62f31:
         owner:
+          login: alice
           issuer: https://identity.example.test/realms/saw
           subject: alice-immutable-subject
         resources:
           inference:
             guestRole: supervisor
             property: api_key
+            vaultPath: hub/saw-alice/a8cb6cbd0eb62f31/inference
           browser-proof:
             guestRole: notebook
             property: proof
@@ -85,6 +87,24 @@ The exported mapping includes `vaultPath` and `kbsResource`; use those exact
 strings rather than reconstructing or truncating names. The ESO key is relative
 to the configured mount and deliberately omits its `/data/` API segment.
 No provider keys, Vault tokens, or certificate private keys belong in values.
+
+SAW can use its existing owner and registration Vault layout. Set `owner.login`
+and set `resources.<purpose>.vaultPath` to
+`<userVaultPrefix>/saw-<login>/<registration>/<purpose>`. The default
+`userVaultPrefix` is `hub`. The bridge checks that exact path against the login,
+registration, and purpose. It reads the configured property only. For example,
+SAW may approve `secret/data/hub/saw-alice/<registration>/inference`, while the
+bridge publishes the selected `api_key` as the raw value at the exported KBS
+URI. Do not include the Vault mount or `/data/` segment in `vaultPath`.
+
+For SAW enrollment, the owner site must approve the bridge ConfigMap UID and
+data digest in `attestation.references.trusteeBridge`. Enrollment checks the
+registration, issuer, immutable subject, Vault reference, ExternalSecret
+readiness, KbsConfig membership, and Trustee rollout before it publishes the
+supervisor bootstrap. It then uses the exact `kbsResource` exported by the
+bridge. The native supervisor reads that resource as a raw scalar. Older
+registrations without this reference keep the JSON-resource path. The portal
+does not read Secret payloads or accept provider values in the workspace form.
 
 ## Restrict bridge egress to this cluster's API
 

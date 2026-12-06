@@ -75,6 +75,7 @@ metadata:
 immutable: true
 data:
   policy.json: {{ required "explicit governed provider policy required" $site.providerPolicy | toJson | quote }}
+{{- if not (hasKey ($site.attestation.references | default dict) "trusteeBridge") }}
 {{- $trusteeRef := dig "references" "trusteeConfig" "path" "" $site.attestation }}
 {{- if not (regexMatch "^/apis/confidentialcontainers.org/v1alpha1/namespaces/[a-z0-9-]+/kbsconfigs/[a-z0-9-]+$" $trusteeRef) }}{{ fail "approved Trustee configuration path is invalid" }}{{- end }}
 {{- $trusteeParts := splitList "/" $trusteeRef }}
@@ -147,6 +148,7 @@ spec:
 {{ toYaml $secretTemplates | indent 8 }}
   data:
 {{ toYaml $externalData | indent 4 }}
+{{- end }}
 {{- end }}
 {{- $customSecret := "" }}
 {{- $sources := dict }}

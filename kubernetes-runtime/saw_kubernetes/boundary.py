@@ -24,9 +24,11 @@ def _confidential_context(config):
     if context is None:
         return None
     try:
+        required = {"settings", "owner", "registration", "installation", "bootstrapJSON"}
+        optional = {"storageContracts", "trusteeBridgeResources"}
         if (not isinstance(context, dict)
-                or set(context) not in ({"settings", "owner", "registration", "installation", "bootstrapJSON"},
-                    {"settings", "owner", "registration", "installation", "bootstrapJSON", "storageContracts"})
+                or not required <= set(context)
+                or set(context) - required - optional
                 or config.get("mode") != "kata"):
             raise ValueError()
         settings = attestation.validate({"attestation": context["settings"]}, "kata")
@@ -40,6 +42,16 @@ def _confidential_context(config):
         if (not isinstance(context["bootstrapJSON"], str)
                 or len(context["bootstrapJSON"].encode()) > 64 * 1024):
             raise ValueError()
+        bridge_expected = None
+        if "trusteeBridge" in settings["references"]:
+            bridge_expected = attestation.approved_trustee_bridge_overrides(
+                context.get("trusteeBridgeResources"))
+        elif "trusteeBridgeResources" in context:
+            raise ValueError()
+        public = json.loads(context["bootstrapJSON"])
+        attestation.verify_supervisor_bootstrap(
+            context["bootstrapJSON"], public.get("policy"), context["owner"],
+            context["registration"], expected_resource_overrides=bridge_expected)
         return context
     except (attestation.AttestationError, ValueError, TypeError, KeyError, AttributeError):
         raise BoundaryError("AttestationConfigurationRejected") from None
@@ -191,7 +203,11 @@ def verify_confidential_driver(config, plan, context, driver, gateway, provider_
     if not isinstance(placements, dict) or set(supervisors) != set(placements):
         raise BoundaryError("ConfidentialDriverMismatch")
     try:
-        bootstrap = attestation.supervisor_bootstrap(provider_policy, context["owner"], context["registration"])
+        bootstrap = attestation.verify_supervisor_bootstrap(
+            context["bootstrapJSON"], provider_policy, context["owner"], context["registration"],
+            expected_resource_overrides=(attestation.approved_trustee_bridge_overrides(
+                context["trusteeBridgeResources"]) if "trusteeBridgeResources" in context else None))
+        bootstrap = context["bootstrapJSON"]
     except attestation.AttestationError:
         raise BoundaryError("ConfidentialDriverMismatch") from None
     for slot, placement in placements.items():

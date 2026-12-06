@@ -54,11 +54,17 @@ struct Bootstrap {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Binding {
     resource: String,
     key: String,
+    #[serde(default = "default_value_format")]
+    value_format: String,
     endpoints: Vec<Endpoint>,
+}
+
+fn default_value_format() -> String {
+    "jsonObject".to_string()
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -104,7 +110,7 @@ impl Config {
             Ok(value) => value,
             Err(_) => return Err(CredentialError::Configuration),
         };
-        if bootstrap.schema_version != 1
+        if !matches!(bootstrap.schema_version, 1 | 2)
             || bootstrap.public_ca_file != "/run/openshell/saw-proxy-ca.pem"
             || !bootstrap.policy.is_object()
             || bootstrap.resources.len() != 1
@@ -188,7 +194,7 @@ impl Config {
             return Err(CredentialError::Configuration);
         }
         let owner = config.owner.as_bytes();
-        if config.schema_version != 1
+        if config.schema_version != bootstrap.schema_version
             || owner.is_empty()
             || owner.len() > 20
             || !owner[0].is_ascii_lowercase() && !owner[0].is_ascii_digit()
@@ -208,8 +214,18 @@ impl Config {
         }
         let prefix = format!("default/saw-{}-{}/", config.owner, config.registration);
         for (name, binding) in &config.bindings {
-            let Some(credential) = binding.resource.strip_prefix(&prefix) else {
-                return Err(CredentialError::Configuration);
+            let old_resource = binding.resource.strip_prefix(&prefix);
+            let bridge_resource = binding.resource.strip_prefix("default/saw-cc-")
+                .and_then(|value| value.strip_suffix("/value"))
+                .is_some_and(|hash| hash.len() == 56
+                    && hash.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+            let credential = if bootstrap.schema_version == 1 {
+                old_resource.ok_or(CredentialError::Configuration)?
+            } else {
+                if !bridge_resource || binding.value_format != "raw" {
+                    return Err(CredentialError::Configuration);
+                }
+                "inference"
             };
             if name.is_empty()
                 || name.len() > 64
@@ -250,6 +266,7 @@ impl Config {
                 })
                 || binding.key.is_empty()
                 || binding.key.len() > 64
+                || (bootstrap.schema_version == 1 && binding.value_format != "jsonObject")
                 || !binding
                     .key
                     .bytes()
@@ -262,7 +279,7 @@ impl Config {
     }
 }
 
-/// Native v1 accepts static bearer credentials in Authorization only.
+/// Native v1 and v2 accept static bearer credentials in Authorization only.
 /// These are public declarations, never provider material.
 pub struct Placement {
     pub credential_key: String,
@@ -301,7 +318,7 @@ impl Resolver {
         })
     }
 
-    async fn fetch(&self, url: &str, key: &str) -> Result<Zeroizing<String>, CredentialError> {
+    async fn fetch(&self, url: &str, binding: &Binding) -> Result<Zeroizing<String>, CredentialError> {
         let mut response = self
             .client
             .get(url)
@@ -333,9 +350,14 @@ impl Resolver {
             }
             body.extend_from_slice(&chunk);
         }
-        let mut fields: BTreeMap<String, String> =
-            serde_json::from_slice(&body).map_err(|_| CredentialError::Material)?;
-        let value = fields.remove(key).ok_or(CredentialError::Material)?;
+        let value = if binding.value_format == "raw" {
+            let bytes = std::mem::take(&mut *body);
+            String::from_utf8(bytes).map_err(|_| CredentialError::Material)?
+        } else {
+            let mut fields: BTreeMap<String, String> =
+                serde_json::from_slice(&body).map_err(|_| CredentialError::Material)?;
+            fields.remove(&binding.key).ok_or(CredentialError::Material)?
+        };
         if value.is_empty() || value.len() > MAX_KEY || value.bytes().any(|b| b < 0x20 || b == 0x7f)
         {
             return Err(CredentialError::Material);
@@ -352,7 +374,7 @@ impl Resolver {
                 let base = self.test_cdh.as_deref().unwrap_or(base);
                 let attempt = timeout_at(
                     self.deadline,
-                    self.fetch(&format!("{base}{}", binding.resource), &binding.key),
+                    self.fetch(&format!("{base}{}", binding.resource), binding),
                 )
                 .await;
                 match attempt {
@@ -653,6 +675,7 @@ mod tests {
     #[tokio::test]
     async fn fetches_json_and_does_not_send_a_provider_credential() {
         let resolver = Resolver::new(Config::parse(&configuration()).unwrap()).unwrap();
+        let binding = resolver.config.bindings.get("NVIDIA_API_KEY").unwrap();
         let body = r#"{"api_key":"synthetic-test-value"}"#;
         let (url, request) = server(
             format!(
@@ -664,7 +687,7 @@ mod tests {
         )
         .await;
         assert_eq!(
-            resolver.fetch(&url, "api_key").await.unwrap().as_str(),
+            resolver.fetch(&url, binding).await.unwrap().as_str(),
             "synthetic-test-value"
         );
         let request = request.await.unwrap();
@@ -675,10 +698,11 @@ mod tests {
     #[tokio::test]
     async fn safe_denial_never_includes_response_body() {
         let resolver = Resolver::new(Config::parse(&configuration()).unwrap()).unwrap();
+        let binding = resolver.config.bindings.get("NVIDIA_API_KEY").unwrap();
         for status in [401, 403, 302, 500] {
             let body = "SYNTHETIC-BODY-MUST-NOT-APPEAR";
             let (url,request)=server(format!("HTTP/1.1 {status} Test\r\nLocation: http://127.0.0.1:1/foreign\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).into_bytes()).await;
-            let error = resolver.fetch(&url, "api_key").await.unwrap_err();
+            let error = resolver.fetch(&url, binding).await.unwrap_err();
             assert_eq!(
                 error,
                 if status == 500 {
@@ -695,6 +719,7 @@ mod tests {
     #[tokio::test]
     async fn bounds_and_validates_material() {
         let resolver = Resolver::new(Config::parse(&configuration()).unwrap()).unwrap();
+        let binding = resolver.config.bindings.get("NVIDIA_API_KEY").unwrap();
         for body in [
             "not-json".to_string(),
             "{}".into(),
@@ -713,11 +738,69 @@ mod tests {
             )
             .await;
             assert_eq!(
-                resolver.fetch(&url, "api_key").await.err(),
+                resolver.fetch(&url, binding).await.err(),
                 Some(CredentialError::Material)
             );
             request.await.unwrap();
         }
+    }
+
+    fn bridge_configuration() -> String {
+        let mut value: serde_json::Value = serde_json::from_str(&configuration()).unwrap();
+        let uri = format!("default/saw-cc-{}{}", "a".repeat(56), "/value");
+        value["schemaVersion"] = serde_json::json!(2);
+        value["resources"]["inference"] = serde_json::json!(uri);
+        value["nativeCredentials"]["schemaVersion"] = serde_json::json!(2);
+        value["nativeCredentials"]["bindings"]["NVIDIA_API_KEY"]["resource"] =
+            value["resources"]["inference"].clone();
+        value["nativeCredentials"]["bindings"]["NVIDIA_API_KEY"]["valueFormat"] =
+            serde_json::json!("raw");
+        serde_json::to_string(&value).unwrap()
+    }
+
+    #[tokio::test]
+    async fn raw_bridge_value_rejects_empty_control_and_oversized_material() {
+        let resolver = Resolver::new(Config::parse(&bridge_configuration()).unwrap()).unwrap();
+        let binding = resolver.config.bindings.get("NVIDIA_API_KEY").unwrap();
+        for body in [
+            String::new(),
+            "line\nbreak".to_string(),
+            "x".repeat(MAX_KEY + 1),
+            "x".repeat(MAX_BODY + 1),
+        ] {
+            let (url, request) = server(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(), body
+                )
+                .into_bytes(),
+            )
+            .await;
+            assert_eq!(
+                resolver.fetch(&url, binding).await.err(),
+                Some(CredentialError::Material)
+            );
+            request.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn fetches_raw_trustee_bridge_value() {
+        let resolver = Resolver::new(Config::parse(&bridge_configuration()).unwrap()).unwrap();
+        let binding = resolver.config.bindings.get("NVIDIA_API_KEY").unwrap();
+        let body = "synthetic-bridge-value";
+        let (url, request) = server(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            )
+            .into_bytes(),
+        )
+        .await;
+        assert_eq!(resolver.fetch(&url, binding).await.unwrap().as_str(), body);
+        let request = request.await.unwrap();
+        assert!(!request.contains("Authorization:"));
+        assert!(!request.contains(body));
     }
 
     #[tokio::test]

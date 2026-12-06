@@ -1038,15 +1038,19 @@ def test_kata_forms_offer_only_profiles_approved_for_that_placement():
 def test_secret_backed_attestation_preflight_has_only_named_public_reads(tmp_path):
     paths = ["/api/v1/namespaces/trustee-system/configmaps/public-qualification",
              "/apis/apps/v1/namespaces/trustee-system/deployments/kbs",
-             "/apis/confidentialcontainers.org/v1alpha1/namespaces/trustee-system/kbsconfigs/kbs"]
+             "/apis/confidentialcontainers.org/v1alpha1/namespaces/trustee-system/kbsconfigs/kbs",
+             "/apis/external-secrets.io/v1/namespaces/trustee-system/externalsecrets/saw-cc-" + "a" * 56]
     file = tmp_path / "values.yaml"
     file.write_text(yaml.safe_dump({"portal": {"containerSitesSecretName": "site-approvals",
                                               "attestationPreflightRefs": paths + paths}}))
     docs = render("-f", str(file))
     roles = [o for o in docs if o["kind"] == "Role" and o["metadata"]["name"].startswith("saw-attestation-")]
-    assert len(roles) == 6  # Three deduplicated paths for each trusted reader.
+    assert len(roles) == 8  # Four deduplicated paths for each trusted reader.
     assert all(o["rules"][0]["verbs"] == ["get"] and len(o["rules"][0]["resourceNames"]) == 1 for o in roles)
     assert all("secrets" not in o["rules"][0]["resources"] for o in roles)
+    bridge_roles = [o for o in roles if o["rules"][0]["resources"] == ["externalsecrets"]]
+    assert len(bridge_roles) == 2
+    assert all(o["rules"][0]["resourceNames"] == ["saw-cc-" + "a" * 56] for o in bridge_roles)
     bindings = [o for o in docs if o["kind"] == "RoleBinding" and o["metadata"]["name"].startswith("saw-attestation-")]
     assert {b["subjects"][0]["name"] for b in bindings} == {"saw-portal-provisioner", "saw-workspaces-generator"}
 

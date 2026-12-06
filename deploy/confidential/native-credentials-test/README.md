@@ -67,17 +67,17 @@ Fixtures use synthetic credentials and example domains. No cluster is needed.
 ## Credential contract
 
 The measured `SAW_CONFIDENTIAL_BOOTSTRAP_JSON` value contains a
-`nativeCredentials` object. It declares `schemaVersion: 1`, the owner, the
-registration and the bindings. Each binding
-maps a provider environment key to one registration-scoped KBS JSON resource,
-one JSON field and the exact approved endpoint metadata. The binding table is
-public. It never holds provider material.
+`nativeCredentials` object. Schema version 1 maps a provider environment key
+to one registration-scoped KBS JSON resource and one JSON field. Schema version
+2 maps it to a PR #180 bridge URI that returns the raw credential value. Both
+versions bind the owner, registration and exact approved endpoint metadata.
+The binding table is public. It never holds provider material.
 
 The gateway's provider value must be `kbs:///<approved-resource>`. Only the
 supervisor resolves it, through `http://127.0.0.1:8006/cdh/resource/`. It disables
-HTTP proxies and redirects. Native v1 accepts only static bearer Authorization
-placement. It rejects foreign registrations, changed endpoints, public-key
-classification, dynamic grants and refresh declarations.
+HTTP proxies and redirects. Both versions accept only static bearer
+Authorization placement. They reject foreign registrations, changed endpoints,
+public-key classification, dynamic grants and refresh declarations.
 
 Release is atomic across bindings. Response bodies and keys have size limits.
 All startup fetches share one 300-second deadline. A success remains in process

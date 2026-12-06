@@ -36,6 +36,8 @@ trustee:
       authMount: hub
       audience: vault
       prefix: hub/saw-confidential
+      # Optional source root for the existing SAW owner/registration layout.
+      userVaultPrefix: hub
       caProvider:
         type: ConfigMap
         name: openshift-service-ca.crt

@@ -1215,6 +1215,27 @@ def confidential_kata_readiness(k8s, user, profile, catalog):
         for path in references.values():
             if not vault.metadata_exists(path):
                 raise PortalError("VaultCredentialReferenceUnavailable")
+        if "trusteeBridge" in site["attestation"]["references"]:
+            registration = storage_generation(k8s, user, site, "kata", profile, catalog)
+            if registration is None:
+                raise PortalError("ConfidentialRegistrationReservationRequired")
+            relay = site.get("automaticEnrollment", {}).get("relay", {})
+            try:
+                bridge_resource = _attestation.trustee_bridge_resource(
+                    site, user, registration,
+                    relay.get("issuer"), site.get("subject"),
+                    lambda path: k8s.call("GET", path),
+                    vault_reference=references.get("inference"))
+                _attestation.verify_bridge_secret_ready(
+                    site, bridge_resource, lambda path: k8s.call("GET", path))
+                _attestation.verify_resource_membership(
+                    site, user, registration, lambda path: k8s.call("GET", path),
+                    resource_name=bridge_resource["name"])
+                _attestation.verify_resource_rollout(
+                    site, user, registration, lambda path: k8s.call("GET", path),
+                    resource_name=bridge_resource["name"])
+            except _attestation.AttestationError as exc:
+                raise PortalError(str(exc)) from None
     except PortalError:
         raise
     except Exception:
@@ -1230,7 +1251,9 @@ def confidential_kata_readiness(k8s, user, profile, catalog):
 SAFE_READINESS_CODES = frozenset(_preflight.CHECK_REASONS.values()) | frozenset({
     "ProfileNotApproved", "KataModeDisabled", "OwnerSiteUnavailable",
     "ConfidentialAttestationNotApproved", "TrusteeReferenceRejected",
-    "CredentialReferenceRejected", "VaultCredentialReferenceUnavailable",
+    "CredentialReferenceRejected", "CredentialBridgeUnavailable",
+    "CredentialResourceRejected", "CredentialResourceUnavailable",
+    "ConfidentialRegistrationReservationRequired", "VaultCredentialReferenceUnavailable",
     "WorkloadImageApprovalMissing", "WorkloadImageApprovalInvalid",
     "WorkloadImageNotNamespaceAccessible", "RuntimeClassApprovalMissing",
     "RuntimeClassUnavailable", "RuntimeClassNameMismatch", "RuntimeClassIdentityMismatch",
@@ -2143,6 +2166,25 @@ def handle(action, request_name):
                     raise PortalError("ConfidentialStorageRegistrationRejected")
 
             check_storage_reservation()
+            bridge_resource = None
+            if confidential_credentials and "trusteeBridge" in site["attestation"]["references"]:
+                relay = site.get("automaticEnrollment", {}).get("relay", {})
+                try:
+                    bridge_resource = _attestation.trustee_bridge_resource(
+                        site, user, generation,
+                        relay.get("issuer"), site.get("subject"),
+                        lambda path: k8s.call("GET", path),
+                        vault_reference=credential_references.get("inference"))
+                    _attestation.verify_bridge_secret_ready(site, bridge_resource,
+                                                            lambda path: k8s.call("GET", path))
+                    _attestation.verify_resource_membership(
+                        site, user, generation, lambda path: k8s.call("GET", path),
+                        resource_name=bridge_resource["name"])
+                    _attestation.verify_resource_rollout(
+                        site, user, generation, lambda path: k8s.call("GET", path),
+                        resource_name=bridge_resource["name"])
+                except _attestation.AttestationError as exc:
+                    raise PortalError("Workspace preflight failed: " + str(exc)) from None
             cm = reserve_credentials(k8s, ns, name, cm, entry, user)
             if browser_reference is not None:
                 check_storage_reservation()

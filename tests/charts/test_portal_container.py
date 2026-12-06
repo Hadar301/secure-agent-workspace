@@ -5,6 +5,7 @@ from pathlib import Path
 import json
 import shutil
 import subprocess
+import sys
 
 import pytest
 import yaml
@@ -486,8 +487,11 @@ def confidential_site(site, *, structural=False):
                           for key in settings["references"]})
         reference["confidentialProviderPolicy"] = "a"*64
         site["bootstrapEgress"] = [{"to": [{"ipBlock": {"cidr": "192.0.2.1/32"}}], "ports": [{"protocol": "TCP", "port": 443}]}]
+        sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
         from saw_kubernetes import attestation
-        bootstrap = attestation.supervisor_bootstrap(site["providerPolicy"], U, REG)
+        bridge = site.get("trusteeBridgeResources")
+        overrides = ({"inference": bridge["inference"]["resource"]} if bridge else None)
+        bootstrap = attestation.supervisor_bootstrap(site["providerPolicy"], U, REG, overrides)
         bindings["confidentialAttestation"]["bootstrapJSON"] = bootstrap
         site["preparedConfidential"] = copy.deepcopy(bindings["confidentialAttestation"])
     return site
@@ -531,6 +535,79 @@ def test_confidential_enrollment_reads_only_approved_namespaced_objects(tmp_path
         assert rule["resourceNames"] == [name]
         assert rule["verbs"] == (["get", "patch"] if key == "trusteeConfig" else ["get"])
     assert all("secrets" not in rule.get("resources", []) for obj in roles for rule in obj["rules"])
+
+
+def test_bridge_enrollment_reads_only_approved_bridge_resource(tmp_path):
+    site = copy.deepcopy(SITE)
+    site["kataRuntimeClass"] = {"name": "kata-remote", "uid": "11111111-1111-4111-8111-111111111111",
+                                "sha256": "a" * 64}
+    site["attestation"] = {"enabled": True, "references": confidential_references()}
+    site["attestation"]["references"]["trusteeBridge"] = {
+        "path": "/api/v1/namespaces/trustee-system/configmaps/saw-trustee-bridge",
+        "uid": "22222222-2222-4222-8222-222222222222", "sha256": "c" * 64}
+    bridge_name = "saw-cc-" + "d" * 56
+    site["trusteeBridgeResources"] = {"inference": {
+        "name": bridge_name, "resource": f"default/{bridge_name}/value"}}
+    site["credentialReferences"] = {
+        "inference": f"secret/data/hub/saw-{U}/{REG}/inference"}
+    confidential_site(site, structural=True)
+    site["automaticEnrollment"]["reference"].update(
+        sandboxPlacement="a" * 64, sandboxPlacementBinding="a" * 64)
+    site["automaticEnrollment"]["relay"]["issuer"] = "https://identity.example.test/realms/saw"
+    site["automaticEnrollment"]["reference"]["confidentialTrusteeBridge"] = "c" * 64
+    from saw_kubernetes import attestation
+    bridge_uri = site["trusteeBridgeResources"]["inference"]["resource"]
+    bootstrap = attestation.supervisor_bootstrap(site["providerPolicy"], U, REG,
+                                                 {"inference": bridge_uri})
+    site["enrollment"]["intent"]["bindings"]["confidentialAttestation"]["bootstrapJSON"] = bootstrap
+    site["preparedConfidential"] = copy.deepcopy(
+        site["enrollment"]["intent"]["bindings"]["confidentialAttestation"])
+
+    chart_copy = tmp_path / "saw-portal-container"
+    shutil.copytree(ROOT / "charts/saw-portal-container", chart_copy)
+    resources = render("saw-portal-container", U, "saw-" + U, {
+        "site": site, "owner": U, "ownerSubject": site["subject"], "registration": REG,
+        "installationID": user()["installationID"], "vaultPrefix": user()["vaultPrefix"],
+        "global": GLOBAL}, show_only="templates/auto-enroll.yaml", chart_path=chart_copy)
+
+    bridge_role, = [obj for obj in resources if obj["kind"] == "Role"
+                    and obj["metadata"]["name"] == f"enroll-{REG}-trustee-resource"]
+    assert bridge_role["metadata"]["namespace"] == "trustee-system"
+    assert bridge_role["rules"] == [{"apiGroups": ["external-secrets.io"],
+                                     "resources": ["externalsecrets"],
+                                     "resourceNames": [bridge_name], "verbs": ["get"]}]
+    assert all("secrets" not in rule.get("resources", [])
+               for obj in resources if obj["kind"] == "Role" for rule in obj["rules"])
+
+
+def test_workspace_projector_gets_only_the_approved_bridge_external_secret():
+    site = copy.deepcopy(SITE)
+    site["kataRuntimeClass"] = {"name": "kata-remote", "uid": "11111111-1111-4111-8111-111111111111",
+                                "sha256": "a" * 64}
+    site["attestation"] = {"enabled": True, "references": confidential_references()}
+    site["attestation"]["references"]["trusteeBridge"] = {
+        "path": "/api/v1/namespaces/trustee-system/configmaps/saw-trustee-bridge",
+        "uid": "22222222-2222-4222-8222-222222222222", "sha256": "c" * 64}
+    bridge_name = "saw-cc-" + "d" * 56
+    site["trusteeBridgeResources"] = {"inference": {
+        "name": bridge_name, "resource": f"default/{bridge_name}/value",
+        "vaultPath": f"hub/saw-{U}/{REG}/inference", "vaultProperty": "api_key"}}
+    confidential_site(site, structural=True)
+    site["automaticEnrollment"]["reference"].update(
+        sandboxPlacement="a" * 64, sandboxPlacementBinding="a" * 64)
+    user_entry = user()
+    user_entry["values"] = {"deployment": {"mode": "kata"}}
+    top = render("saw-users", "portal-ws-" + U, "saw-portal",
+                 {"global": GLOBAL, "users": [user_entry], "containerSites": {U: site},
+                  "projection": {"enabled": True, "egress": [{"ports": [
+                      {"protocol": "TCP", "port": 443}]}]}})
+    roles = [obj for obj in top if obj["kind"] == "Role"
+             and obj["metadata"]["namespace"] == "trustee-system"
+             and obj["rules"][0]["resources"] == ["externalsecrets"]]
+    role, = roles
+    assert role["rules"] == [{"apiGroups": ["external-secrets.io"],
+                              "resources": ["externalsecrets"],
+                              "resourceNames": [bridge_name], "verbs": ["get"]}]
 
 
 def test_confidential_controller_reads_only_approved_namespaced_objects():
@@ -586,7 +663,8 @@ def test_enrolled_controller_receives_the_approved_confidential_identity(tmp_pat
     assert "--whole-volume" in prep["spec"]["template"]["spec"]["containers"][0]["command"]
     assert config["confidentialAttestation"] == {
         "settings": site["attestation"], "owner": U, "registration": REG,
-        "installation": user()["installationID"]}
+        "installation": user()["installationID"],
+        "bootstrapJSON": site["preparedConfidential"]["bootstrapJSON"]}
 
 
 @pytest.mark.parametrize("manual_review", [False, True])

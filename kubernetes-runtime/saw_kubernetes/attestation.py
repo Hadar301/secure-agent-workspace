@@ -140,7 +140,13 @@ def trustee_config_digest(spec):
     return digest(stable)
 
 SAW_RESOURCE_NAME = re.compile(r"saw-[a-z0-9](?:[-a-z0-9]{0,17}[a-z0-9])?-[a-f0-9]{16}\Z")
+BRIDGE_RESOURCE_NAME = re.compile(r"saw-cc-[a-f0-9]{56}\Z")
 TRUSTEE_CONFIGMAP_VERSIONS = "kbs.confidentialcontainers.org/configmap-versions"
+
+
+def _managed_trustee_resource_name(name):
+    return isinstance(name, str) and bool(
+        SAW_RESOURCE_NAME.fullmatch(name) or BRIDGE_RESOURCE_NAME.fullmatch(name))
 
 
 def _trustee_snapshot_versions(template, volumes):
@@ -219,10 +225,10 @@ def trustee_deployment_digest(spec):
         secret_name = secret.get("secretName", "")
         if not isinstance(secret_name, str):
             raise AttestationError("TrusteeConfigurationRejected")
-        if not (SAW_RESOURCE_NAME.fullmatch(name) or SAW_RESOURCE_NAME.fullmatch(secret_name)):
+        if not (_managed_trustee_resource_name(name) or _managed_trustee_resource_name(secret_name)):
             retained.append(volume)
             continue
-        if (name in names or not SAW_RESOURCE_NAME.fullmatch(name)
+        if (name in names or not _managed_trustee_resource_name(name)
                 or set(volume) != {"name", "secret"}
                 or volume["secret"] != {"secretName": name, "defaultMode": 420}):
             raise AttestationError("TrusteeResourceMountRejected")
@@ -401,14 +407,16 @@ def _validate(site, mode="kata"):
             or any(not IMAGE.fullmatch(str(driver[k])) for k in ("gatewayImage", "supervisorImage"))):
         raise AttestationError("AttestationDriverUnavailable")
     refs = cfg["references"]
-    if not isinstance(refs, dict) or set(refs) != {
+    required_refs = {
             "peerPods", "trustee", "trusteeConfig", "attestationPolicy",
-            "resourcePolicy", "referenceValues", "qualification"}:
+            "resourcePolicy", "referenceValues", "qualification"}
+    if not isinstance(refs, dict) or set(refs) not in (required_refs, required_refs | {"trusteeBridge"}):
         raise AttestationError("AttestationApprovalMissing")
     paths = {
         "peerPods": r"/api/v1/namespaces/openshift-sandboxed-containers-operator/configmaps/peer-pods-cm",
         "trustee": r"/apis/apps/v1/namespaces/[a-z0-9-]+/deployments/[a-z0-9-]+",
         "trusteeConfig": r"/apis/confidentialcontainers.org/v1alpha1/namespaces/[a-z0-9-]+/kbsconfigs/[a-z0-9-]+",
+        "trusteeBridge": r"/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+",
         "attestationPolicy": r"/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+",
         "resourcePolicy": r"/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+",
         "referenceValues": r"/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+",
@@ -424,6 +432,12 @@ def _validate(site, mode="kata"):
                 raise ValueError()
         except (ValueError, TypeError, AttributeError):
             raise AttestationError("AttestationApprovalMissing") from None
+    if "trusteeBridge" in refs:
+        bridge_parts = refs["trusteeBridge"]["path"].split("/")
+        trustee_parts = refs["trusteeConfig"]["path"].split("/")
+        if (bridge_parts[4] != trustee_parts[5]
+                or bridge_parts[-1] != "saw-trustee-bridge"):
+            raise AttestationError("AttestationApprovalMissing")
     return cfg
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -571,7 +585,7 @@ def verify_inert_platform(site, read, mode="kata"):
             "launchApprovalGranted": False}
 
 
-def verify_resource_membership(site, owner, registration, read):
+def verify_resource_membership(site, owner, registration, read, resource_name=None):
     """Require this registration's Secret name in Trustee's mutable resource list."""
     cfg = validate(site)
     if cfg is None:
@@ -584,7 +598,9 @@ def verify_resource_membership(site, owner, registration, read):
                 or obj["metadata"]["uid"] != ref["uid"]
                 or trustee_config_digest(spec) != ref["sha256"]):
             raise AttestationError("AttestationApprovalChanged")
-        secret_name = resource(owner, registration, "inference").split("/")[1]
+        secret_name = resource_name or resource(owner, registration, "inference").split("/")[1]
+        if not re.fullmatch(r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?", secret_name):
+            raise AttestationError("CredentialResourceRejected")
         resources = spec.get("kbsSecretResources", [])
         if resources.count(secret_name) != 1:
             raise AttestationError("CredentialResourceUnavailable")
@@ -594,12 +610,14 @@ def verify_resource_membership(site, owner, registration, read):
         raise AttestationError("AttestationDependencyUnavailable") from None
 
 
-def verify_resource_rollout(site, owner, registration, read):
+def verify_resource_rollout(site, owner, registration, read, resource_name=None):
     """Wait for the approved Trustee rollout to include this resource input."""
     cfg = deployment_settings(site)
     if cfg is None:
         raise AttestationError("AttestationConfigurationRejected")
-    name = resource(owner, registration, "inference").split("/")[1]
+    name = resource_name or resource(owner, registration, "inference").split("/")[1]
+    if not re.fullmatch(r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?", name):
+        raise AttestationError("CredentialResourceRejected")
     ref = cfg["references"]["trustee"]
     try:
         obj = read(ref["path"])
@@ -653,6 +671,44 @@ def verify_resource_secret_ready(site, owner, registration, read):
                     and condition.get("status") == "True"
                     for condition in obj.get("status", {}).get("conditions", []))
         if not ready:
+            raise AttestationError("CredentialResourceUnavailable")
+    except AttestationError:
+        raise
+    except Exception:
+        raise AttestationError("AttestationDependencyUnavailable") from None
+    return True
+
+
+def verify_bridge_secret_ready(site, bridge_resource, read):
+    """Check the named bridge ExternalSecret without reading its target Secret."""
+    cfg = validate(site)
+    if cfg is None or "trusteeBridge" not in cfg["references"]:
+        raise AttestationError("CredentialBridgeUnavailable")
+    if (not isinstance(bridge_resource, dict)
+            or not re.fullmatch(r"saw-cc-[a-f0-9]{56}", str(bridge_resource.get("name", "")))):
+        raise AttestationError("CredentialResourceRejected")
+    namespace = cfg["references"]["trusteeBridge"]["path"].split("/")[4]
+    path = f"/apis/external-secrets.io/v1/namespaces/{namespace}/externalsecrets/{bridge_resource['name']}"
+    try:
+        obj = read(path)
+        meta, spec = obj["metadata"], obj["spec"]
+        remote = spec.get("data", [])
+        target = spec.get("target", {})
+        source = spec.get("secretStoreRef", {})
+        ready = any(isinstance(condition, dict) and condition.get("type") == "Ready"
+                    and condition.get("status") == "True"
+                    for condition in obj.get("status", {}).get("conditions", []))
+        if (meta.get("name") != bridge_resource["name"]
+                or meta.get("namespace") != namespace or meta.get("deletionTimestamp")
+                or target.get("name") != bridge_resource["name"]
+                or source != {"name": bridge_resource["name"], "kind": "SecretStore"}
+                or len(remote) != 1
+                or remote[0] != {"secretKey": "credential", "remoteRef": {
+                    "key": bridge_resource["vaultPath"],
+                    "property": bridge_resource["vaultProperty"],
+                    "decodingStrategy": "None", "conversionStrategy": "Default",
+                    "metadataPolicy": "None"}}
+                or not ready):
             raise AttestationError("CredentialResourceUnavailable")
     except AttestationError:
         raise
@@ -807,6 +863,76 @@ def resource(owner, registration, credential):
     return f"default/saw-{owner}-{registration}/{credential}"
 
 
+def trustee_bridge_resource(site, owner, registration, owner_issuer,
+                             owner_subject, read, purpose="inference",
+                             vault_reference=None):
+    """Resolve an approved PR #180 bridge mapping for this owner registration."""
+    cfg = validate(site)
+    if cfg is None or "trusteeBridge" not in cfg["references"]:
+        raise AttestationError("CredentialBridgeUnavailable")
+    resource(owner, registration, "inference")
+    ref = cfg["references"]["trusteeBridge"]
+    try:
+        obj = read(ref["path"])
+        meta, data = obj["metadata"], obj["data"]
+        if (meta.get("deletionTimestamp") or meta.get("uid") != ref["uid"]
+                or digest(data) != ref["sha256"]):
+            raise AttestationError("AttestationApprovalChanged")
+        raw = data.get("config.json")
+        config = json.loads(raw)
+        trustee_ref = cfg["references"]["trusteeConfig"]["path"].split("/")
+        if (not isinstance(config, dict)
+                or set(config) != {"enabled", "namespace", "trusteeName", "kbsConfigName",
+                                   "bootstrapPolicyName", "installationID", "vault", "resources"}
+                or config["enabled"] is not True
+                or config["namespace"] != trustee_ref[5]
+                or config["kbsConfigName"] != trustee_ref[-1]
+                or not re.fullmatch(r"[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+                                    str(config["installationID"]))
+                or not isinstance(config["resources"], list)
+                or not 1 <= len(config["resources"]) <= 3):
+            raise ValueError()
+        candidates = [entry for entry in config["resources"]
+                      if isinstance(entry, dict)
+                      and entry.get("registrationID") == registration
+                      and entry.get("guestRole") == "supervisor"
+                      and entry.get("purpose") == purpose]
+        if len(candidates) != 1:
+            raise ValueError()
+        entry = candidates[0]
+        if (set(entry) != {"name", "registrationID", "owner", "guestRole", "purpose",
+                           "vaultPath", "vaultProperty", "sourceDigest", "kbsResource"}
+                or entry["owner"] != {"issuer": owner_issuer, "subject": owner_subject,
+                                       "login": owner}
+                or not re.fullmatch(r"saw-cc-[a-f0-9]{56}", str(entry["name"]))
+                or entry["vaultProperty"] != "api_key"
+                or entry["kbsResource"] != f"default/{entry['name']}/value"
+                or not re.fullmatch(r"default/saw-cc-[a-f0-9]{56}/value", entry["kbsResource"])
+                or not isinstance(entry["vaultPath"], str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", entry["vaultPath"])
+                or not SHA.fullmatch(str(entry["sourceDigest"]))):
+            raise ValueError()
+        if vault_reference is not None:
+            mount, separator, relative = str(vault_reference).partition("/data/")
+            if (not separator or not re.fullmatch(r"[A-Za-z0-9_-]+", mount)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", relative)
+                    or entry["vaultPath"] != relative):
+                raise ValueError()
+        approved = site.get("trusteeBridgeResources")
+        expected_mapping = {"name": entry["name"], "resource": entry["kbsResource"],
+                            "vaultPath": entry["vaultPath"],
+                            "vaultProperty": entry["vaultProperty"]}
+        if (not isinstance(approved, dict) or set(approved) != {purpose}
+                or approved[purpose] != expected_mapping):
+            raise ValueError()
+        return {"name": entry["name"], "resource": entry["kbsResource"],
+                "vaultPath": entry["vaultPath"], "vaultProperty": entry["vaultProperty"]}
+    except AttestationError:
+        raise
+    except Exception:
+        raise AttestationError("CredentialBridgeUnavailable") from None
+
+
 def browser_proof_reference(prefix, owner, registration):
     """Resolve only this registration's internal UI resource, never a provider."""
     try:
@@ -922,8 +1048,13 @@ def initdata(site, owner, registration, installation, slot, role):
                     raise ValueError()
                 raw = next(e["value"] for e in container["env"] if e["name"] == BOOTSTRAP_ENV)
                 public = json.loads(raw)
-                if supervisor_bootstrap(public["policy"], owner, registration) != raw:
-                    raise ValueError()
+                overrides = None
+                if "trusteeBridge" in cfg["references"]:
+                    overrides = approved_trustee_bridge_overrides(
+                        site.get("trusteeBridgeResources"))
+                verify_supervisor_bootstrap(
+                    raw, public["policy"], owner, registration,
+                    expected_resource_overrides=overrides)
             policy = entry["template"].replace(IDENTITY_MARKER, canonical(identity))
         except (KeyError, TypeError, ValueError, StopIteration, IndexError):
             raise AttestationError("AttestationLaunchBindingRejected") from None
@@ -1381,15 +1512,11 @@ def compile_launch_policy(pod, generated, runtime_profile=None):
                     raise ValueError()
                 raw = entries[0]["value"]
                 public = json.loads(raw)
-                if (not isinstance(public, dict) or set(public) != {"schemaVersion", "policy", "resources", "publicCAFile", "nativeCredentials"}
-                        or type(public["schemaVersion"]) is not int or public["schemaVersion"] != 1 or canonical(public) != raw or len(raw.encode()) > 64*1024
-                        or public["publicCAFile"] != "/run/openshell/saw-proxy-ca.pem"):
+                if (not isinstance(public, dict) or len(raw.encode()) > 64*1024):
                     raise ValueError()
-                native = public["nativeCredentials"]
-                if not isinstance(native, dict):
-                    raise ValueError()
-                if raw != supervisor_bootstrap(public["policy"], native["owner"], native["registration"]):
-                    raise ValueError()
+                native = public.get("nativeCredentials", {})
+                verify_supervisor_bootstrap(raw, public.get("policy"),
+                                            native.get("owner"), native.get("registration"))
                 measured = [entry for entry in process["Env"] if entry.startswith(BOOTSTRAP_ENV + "=")]
                 if measured != [BOOTSTRAP_ENV + "=" + raw]:
                     raise ValueError()
@@ -1439,7 +1566,7 @@ def compile_launch_policy(pod, generated, runtime_profile=None):
         raise AttestationError("LaunchPolicyRejected") from None
 
 
-def native_supervisor_credentials(policy, owner, registration):
+def native_supervisor_credentials(policy, owner, registration, resource_overrides=None):
     """Build the measured, public CDH contract for the first NVIDIA profile."""
     try:
         if (not isinstance(policy, dict)
@@ -1464,7 +1591,16 @@ def native_supervisor_credentials(policy, owner, registration):
                 or binding["key"] != credential["name"]):
             raise ValueError()
         name = binding["secret"]
-        reference = resource(owner, registration, name)
+        override = (resource_overrides or {}).get(name)
+        if override is None:
+            reference = resource(owner, registration, name)
+            value_format = "jsonObject"
+        else:
+            if (not isinstance(override, str)
+                    or not re.fullmatch(r"default/saw-cc-[a-f0-9]{56}/value", override)):
+                raise ValueError()
+            reference = override
+            value_format = "raw"
         endpoints = sorted(({
             "host": str(endpoint["host"]).lower(),
             "port": int(endpoint.get("port", 443)),
@@ -1474,14 +1610,41 @@ def native_supervisor_credentials(policy, owner, registration):
                 or any(endpoint["port"] != 443 for endpoint in endpoints)):
             raise ValueError()
         env_name = credential["env_vars"][0]
-        return {"schemaVersion": 1, "owner": owner, "registration": registration,
-                "bindings": {env_name: {"resource": reference, "key": binding["key"],
-                                        "endpoints": endpoints}}}
+        contract = {"resource": reference, "key": binding["key"], "endpoints": endpoints}
+        if value_format == "raw":
+            contract["valueFormat"] = value_format
+        return {"schemaVersion": 2 if resource_overrides else 1,
+                "owner": owner, "registration": registration,
+                "bindings": {env_name: contract}}
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         raise AttestationError("AttestationBootstrapRejected") from None
 
 
-def supervisor_bootstrap(policy, owner, registration):
+def supervisor_bootstrap_resource_overrides(bootstrap):
+    """Read exact approved bridge URIs from a public bootstrap document."""
+    try:
+        if not isinstance(bootstrap, dict) or type(bootstrap.get("schemaVersion")) is not int:
+            raise ValueError()
+        bindings = bootstrap["policy"]["bindings"]
+        resources = bootstrap["resources"]
+        names = {binding["secret"] for binding in bindings}
+        if (not isinstance(resources, dict) or set(resources) != names
+                or bootstrap["schemaVersion"] not in (1, 2)):
+            raise ValueError()
+        if bootstrap["schemaVersion"] == 1:
+            if any(not re.fullmatch(r"default/saw-[a-z0-9-]+-[a-f0-9]{16}/[a-z0-9-]+", str(uri))
+                   for uri in resources.values()):
+                raise ValueError()
+            return None
+        if any(not re.fullmatch(r"default/saw-cc-[a-f0-9]{56}/value", str(uri))
+               for uri in resources.values()):
+            raise ValueError()
+        return resources
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise AttestationError("AttestationBootstrapRejected") from None
+
+
+def supervisor_bootstrap(policy, owner, registration, resource_overrides=None):
     """Canonical public supervisor configuration; never provider material."""
     try:
         if (not isinstance(policy, dict) or set(policy) != {"markerPrefix", "allowHosts", "profiles", "bindings"}
@@ -1493,14 +1656,60 @@ def supervisor_bootstrap(policy, owner, registration):
                     or not isinstance(binding["key"], str) or not binding["key"]):
                 raise ValueError()
             name = binding["secret"]
-            resources[name] = resource(owner, registration, name)
-        native = native_supervisor_credentials(policy, owner, registration)
-        result = canonical({"schemaVersion": 1, "policy": policy, "resources": resources,
+            override = (resource_overrides or {}).get(name)
+            resources[name] = override if override is not None else resource(owner, registration, name)
+        if resource_overrides is not None and set(resource_overrides) != set(resources):
+            raise ValueError()
+        native = native_supervisor_credentials(policy, owner, registration, resource_overrides)
+        result = canonical({"schemaVersion": native["schemaVersion"], "policy": policy, "resources": resources,
                             "publicCAFile": "/run/openshell/saw-proxy-ca.pem",
                             "nativeCredentials": native})
         if len(result.encode()) > 64 * 1024:
             raise ValueError()
         return result
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise AttestationError("AttestationBootstrapRejected") from None
+
+
+def approved_trustee_bridge_overrides(resources):
+    """Validate the public per-registration mapping copied from the bridge."""
+    try:
+        if not isinstance(resources, dict) or set(resources) != {"inference"}:
+            raise ValueError()
+        entry = resources["inference"]
+        if (not isinstance(entry, dict)
+                or set(entry) != {"name", "resource", "vaultPath", "vaultProperty"}
+                or not re.fullmatch(r"saw-cc-[a-f0-9]{56}", str(entry["name"]))
+                or entry["resource"] != f"default/{entry['name']}/value"
+                or entry["vaultProperty"] != "api_key"
+                or not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", str(entry["vaultPath"]))):
+            raise ValueError()
+        return {"inference": entry["resource"]}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise AttestationError("CredentialBridgeUnavailable") from None
+
+
+def verify_supervisor_bootstrap(raw, policy, owner, registration,
+                                expected_resource_overrides=None):
+    """Rebuild and compare a canonical public supervisor bootstrap."""
+    try:
+        public = json.loads(raw)
+        overrides = supervisor_bootstrap_resource_overrides(public)
+        if (expected_resource_overrides is not None
+                and overrides != expected_resource_overrides):
+            raise ValueError()
+        if (not isinstance(public, dict)
+                or set(public) != {"schemaVersion", "policy", "resources", "publicCAFile", "nativeCredentials"}
+                or public["publicCAFile"] != "/run/openshell/saw-proxy-ca.pem"
+                or canonical(public) != raw
+                or public["policy"] != policy
+                or public["nativeCredentials"].get("owner") != owner
+                or public["nativeCredentials"].get("registration") != registration
+                or supervisor_bootstrap(policy, owner, registration, overrides) != raw):
+            raise ValueError()
+        return public
+    except AttestationError:
+        raise
     except (ValueError, TypeError, KeyError, AttributeError):
         raise AttestationError("AttestationBootstrapRejected") from None
 

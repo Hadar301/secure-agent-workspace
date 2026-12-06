@@ -105,21 +105,41 @@ def once(x):
     confidential=None
     if attestation_settings is not None:
         attestation_site={"attestation":attestation_settings}
+        if "trusteeBridgeResources" in x:
+            attestation_site["trusteeBridgeResources"] = x["trusteeBridgeResources"]
         try:
             if attestation.enabled(attestation_site):
                 if mode!="kata":raise attestation.AttestationError("AttestationConfigurationRejected")
                 attestation.verify_deployment(attestation_site,get,mode)
+                bridge_resource = None
+                if "trusteeBridge" in attestation_settings["references"]:
+                    bridge_resource = attestation.trustee_bridge_resource(
+                        attestation_site, u, r, x.get("ownerIssuer"), sub, get,
+                        vault_reference=x.get("credentialReferences", {}).get("inference"))
                 try:
-                    attestation.verify_resource_secret_ready(attestation_site,u,r,get)
+                    if bridge_resource is None:
+                        attestation.verify_resource_secret_ready(attestation_site,u,r,get)
+                    else:
+                        attestation.verify_bridge_secret_ready(attestation_site,bridge_resource,get)
                 except attestation.AttestationError as exc:
                     if exc.reason == "CredentialResourceUnavailable":
                         raise RetryEnrollment() from None
                     raise
-                attestation.ensure_resource_membership(
-                    attestation_site,u,r,api,lambda path,body:api(path,body))
-                attestation.verify_resource_membership(attestation_site,u,r,api)
+                if bridge_resource is None:
+                    attestation.ensure_resource_membership(
+                        attestation_site,u,r,api,lambda path,body:api(path,body))
                 try:
-                    attestation.verify_resource_rollout(attestation_site,u,r,api)
+                    attestation.verify_resource_membership(
+                        attestation_site,u,r,api,
+                        resource_name=bridge_resource["name"] if bridge_resource else None)
+                except attestation.AttestationError as exc:
+                    if bridge_resource is not None and exc.reason == "CredentialResourceUnavailable":
+                        raise RetryEnrollment() from None
+                    raise
+                try:
+                    attestation.verify_resource_rollout(
+                        attestation_site,u,r,api,
+                        resource_name=bridge_resource["name"] if bridge_resource else None)
                 except attestation.AttestationError as exc:
                     if exc.reason == "CredentialResourceUnavailable":
                         raise RetryEnrollment() from None
@@ -129,11 +149,17 @@ def once(x):
                 policy_map = get(f"/api/v1/namespaces/{t}/configmaps/{u}-confidential-provider-policy")
                 try:
                     provider_policy = json.loads(policy_map["data"]["policy.json"])
-                    bootstrap_json = attestation.supervisor_bootstrap(provider_policy, u, r)
+                    overrides = ({"inference": bridge_resource["resource"]}
+                                 if bridge_resource else None)
+                    bootstrap_json = attestation.supervisor_bootstrap(
+                        provider_policy, u, r, resource_overrides=overrides)
                 except (KeyError, TypeError, ValueError, attestation.AttestationError):
                     raise PreflightError("ProviderPolicyRejected") from None
                 confidential=dict(settings=attestation_settings,owner=u,registration=r,installation=ident,
                                   bootstrapJSON=bootstrap_json)
+                if bridge_resource is not None:
+                    confidential["trusteeBridgeResources"] = {
+                        "inference": bridge_resource}
                 if "storageContracts" in x:
                     from saw_kubernetes.storage_contract import validate
                     values=x["storageContracts"]

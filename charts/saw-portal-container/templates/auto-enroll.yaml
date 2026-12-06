@@ -12,7 +12,7 @@
 {{- $bases := list }}{{- range $slot := $targets }}{{- $bases = append $bases $slot.base }}{{- end }}
 {{- $gov := $s.governanceNamespace }}{{- $name := printf "enroll-%s" $r }}{{- $policy := printf "saw-%s-runtime" $n }}
 {{- $gatewayVersion := dig "stack" "gateway" "values" "kubernetes" "gateway" "version" .Values.driverDefaults.gatewayVersion $s -}}
-{{- $bootstrap := dict "registration" $r "installation" .Values.installationID "user" $g "subject" .Values.ownerSubject "governance" $gov "reference" ($a.reference | default dict) "autoApprove" $autoApprove "profileSHA256" ($s.selectedDigest | default $a.profileSHA256) "targets" $targets "gatewayVersion" $gatewayVersion "customInferenceURL" ($s.customInferenceURL | default "") "credentialBindings" ($s.credentialBindings | default list) "lifecycleVersion" ($s.lifecycleVersion | default 0) "modelInputs" ($s.modelInputs | default dict) "resources" $a.resources "domain" .Values.global.clusterDomain "auditReceipts" ($s.auditReceipts | default false) -}}
+{{- $bootstrap := dict "registration" $r "installation" .Values.installationID "user" $g "subject" .Values.ownerSubject "ownerIssuer" (dig "automaticEnrollment" "relay" "issuer" "" $s) "credentialReferences" ($s.credentialReferences | default dict) "trusteeBridgeResources" ($s.trusteeBridgeResources | default dict) "governance" $gov "reference" ($a.reference | default dict) "autoApprove" $autoApprove "profileSHA256" ($s.selectedDigest | default $a.profileSHA256) "targets" $targets "gatewayVersion" $gatewayVersion "customInferenceURL" ($s.customInferenceURL | default "") "credentialBindings" ($s.credentialBindings | default list) "lifecycleVersion" ($s.lifecycleVersion | default 0) "modelInputs" ($s.modelInputs | default dict) "resources" $a.resources "domain" .Values.global.clusterDomain "auditReceipts" ($s.auditReceipts | default false) -}}
 {{- $scripts := (.Files.Glob "files/*.py").AsConfig -}}
 {{- with $s.kataRuntimeClass }}{{- $_ := set $bootstrap "kataRuntimeClass" . }}{{- end }}
 {{- if and $s.attestation $s.attestation.enabled }}{{- $_ := set $bootstrap "attestation" $s.attestation }}{{- end }}
@@ -47,7 +47,8 @@ metadata: {name: {{ $t }}-{{ $name }}}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $t }}-{{ $name }}}
 subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $t }}}]
 {{- if and $s.attestation $s.attestation.enabled }}
-{{- if or (ne (len $s.attestation.references) 7) (not (hasKey $s.attestation.references "peerPods")) (not (hasKey $s.attestation.references "trustee")) (not (hasKey $s.attestation.references "trusteeConfig")) (not (hasKey $s.attestation.references "attestationPolicy")) (not (hasKey $s.attestation.references "resourcePolicy")) (not (hasKey $s.attestation.references "referenceValues")) (not (hasKey $s.attestation.references "qualification")) }}{{ fail "confidential approval references are incomplete" }}{{- end }}
+{{- $expectedReferences := ternary 8 7 (hasKey $s.attestation.references "trusteeBridge") }}
+{{- if or (ne (len $s.attestation.references) $expectedReferences) (not (hasKey $s.attestation.references "peerPods")) (not (hasKey $s.attestation.references "trustee")) (not (hasKey $s.attestation.references "trusteeConfig")) (not (hasKey $s.attestation.references "attestationPolicy")) (not (hasKey $s.attestation.references "resourcePolicy")) (not (hasKey $s.attestation.references "referenceValues")) (not (hasKey $s.attestation.references "qualification")) }}{{ fail "confidential approval references are incomplete" }}{{- end }}
 {{- range $key, $ref := $s.attestation.references }}
 {{- $parts := splitList "/" $ref.path }}
 {{- $expectedPath := "^/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+$" }}
@@ -81,6 +82,14 @@ subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ $t }}}]
 {{- $trusteeParts := splitList "/" $s.attestation.references.trusteeConfig.path }}
 {{- $trusteeNamespace := index $trusteeParts 5 }}
 {{- $resourceName := printf "saw-%s-%s" $g $r }}
+{{- if hasKey $s.attestation.references "trusteeBridge" }}
+{{- $issuer := dig "automaticEnrollment" "relay" "issuer" "" $s }}
+{{- if or (empty $issuer) (empty .Values.ownerSubject) }}{{ fail "bridge owner identity is required" }}{{- end }}
+{{- $bridgeResources := $s.trusteeBridgeResources | default dict }}
+{{- $bridgeResource := get $bridgeResources "inference" | default dict }}
+{{- if or (empty $bridgeResource.name) (not (regexMatch "^saw-cc-[a-f0-9]{56}$" $bridgeResource.name)) (ne $bridgeResource.resource (printf "default/%s/value" $bridgeResource.name)) }}{{ fail "approved Trustee bridge resource is required" }}{{- end }}
+{{- $resourceName = $bridgeResource.name }}
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

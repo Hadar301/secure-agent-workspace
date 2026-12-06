@@ -16,6 +16,7 @@
 {{- if or (ne $a.driver.capability "saw-confidential-v1") (not (regexMatch "^[a-f0-9]{40}$" $a.driver.sourceRevision)) (not (regexMatch "^.+@sha256:[a-f0-9]{64}$" $a.driver.gatewayImage)) (not (regexMatch "^.+@sha256:[a-f0-9]{64}$" $a.driver.supervisorImage)) -}}{{ fail "AttestationDriverUnavailable" }}{{- end -}}
 {{- if not (kindIs "map" $a.references) -}}{{ fail "AttestationApprovalMissing" }}{{- end -}}
 {{- $keys := list "peerPods" "trustee" "trusteeConfig" "attestationPolicy" "resourcePolicy" "referenceValues" "qualification" -}}
+{{- if hasKey $a.references "trusteeBridge" -}}{{- $keys = append $keys "trusteeBridge" -}}{{- end -}}
 {{- if ne (len $a.references) (len $keys) -}}{{ fail "AttestationApprovalMissing" }}{{- end -}}
 {{- range $key := $keys -}}
 {{- $ref := index $a.references $key -}}
@@ -25,6 +26,11 @@
 {{- else if eq $key "trustee" -}}{{- $pattern = "^/apis/apps/v1/namespaces/[a-z0-9-]+/deployments/[a-z0-9-]+$" -}}
 {{- else if eq $key "trusteeConfig" -}}{{- $pattern = "^/apis/confidentialcontainers.org/v1alpha1/namespaces/[a-z0-9-]+/kbsconfigs/[a-z0-9-]+$" -}}{{- end -}}
 {{- if or (ne (len $ref) 3) (not (regexMatch $pattern (toString $ref.path))) (not (regexMatch "^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$" (toString $ref.uid))) (not (regexMatch "^[a-f0-9]{64}$" (toString $ref.sha256))) -}}{{ fail "AttestationApprovalMissing" }}{{- end -}}
+{{- end -}}
+{{- if hasKey $a.references "trusteeBridge" -}}
+{{- $bridgeParts := splitList "/" $a.references.trusteeBridge.path -}}
+{{- $trusteeParts := splitList "/" $a.references.trusteeConfig.path -}}
+{{- if or (ne (index $bridgeParts 4) (index $trusteeParts 5)) (ne (last $bridgeParts) "saw-trustee-bridge") -}}{{ fail "AttestationApprovalMissing" }}{{- end -}}
 {{- end -}}
 {{- range $slot, $roles := $a.launchPolicies -}}
 {{- if or (not (regexMatch "^[a-z0-9-]+/[a-z0-9-]+$" $slot)) (not (kindIs "map" $roles)) -}}{{ fail "AttestationLaunchPolicyRejected" }}{{- end -}}
@@ -43,9 +49,16 @@
 {{- include "saw.confidential.gate" $site -}}
 {{- if ($site.attestation | default dict).enabled -}}
 {{- range $ref := $site.attestation.references -}}{{- $_ := set $refs $ref.path true -}}{{- end -}}
+{{- if hasKey ($site.attestation.references | default dict) "trusteeBridge" -}}
+{{- $bridge := get ($site.trusteeBridgeResources | default dict) "inference" | default dict -}}
+{{- if or (empty $bridge.name) (not (regexMatch "^saw-cc-[a-f0-9]{56}$" $bridge.name)) (ne $bridge.resource (printf "default/%s/value" $bridge.name)) -}}{{ fail "approved Trustee bridge resource is required" }}{{- end -}}
+{{- $kbsParts := splitList "/" $site.attestation.references.trusteeConfig.path -}}
+{{- $bridgePath := printf "/apis/external-secrets.io/v1/namespaces/%s/externalsecrets/%s" (index $kbsParts 5) $bridge.name -}}
+{{- $_ := set $refs $bridgePath true -}}
+{{- end -}}
 {{- end -}}{{- end -}}
 {{- range $path := .paths | default list -}}
-{{- if or (not (kindIs "string" $path)) (not (regexMatch "^(/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+|/apis/apps/v1/namespaces/[a-z0-9-]+/deployments/[a-z0-9-]+|/apis/confidentialcontainers.org/v1alpha1/namespaces/[a-z0-9-]+/kbsconfigs/[a-z0-9-]+)$" $path)) -}}{{ fail "AttestationApprovalPathRejected" }}{{- end -}}
+{{- if or (not (kindIs "string" $path)) (not (regexMatch "^(/api/v1/namespaces/[a-z0-9-]+/configmaps/[a-z0-9-]+|/apis/apps/v1/namespaces/[a-z0-9-]+/deployments/[a-z0-9-]+|/apis/confidentialcontainers.org/v1alpha1/namespaces/[a-z0-9-]+/kbsconfigs/[a-z0-9-]+|/apis/external-secrets.io/v1/namespaces/[a-z0-9-]+/externalsecrets/[a-z0-9-]+)$" $path)) -}}{{ fail "AttestationApprovalPathRejected" }}{{- end -}}
 {{- $_ := set $refs $path true -}}
 {{- end -}}
 {{- range $path, $_ := $refs }}

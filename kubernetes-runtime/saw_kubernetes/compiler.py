@@ -339,7 +339,7 @@ REFRESH_MATERIAL = ("client_id", "client_secret", "refresh_token")
 def _confidential_configuration(value, mode, runtime_class):
     if value is None:
         return None
-    mapping(value, {"settings", "owner", "registration", "installation", "placements", "storageContracts", "bootstrapJSON"},
+    mapping(value, {"settings", "owner", "registration", "installation", "placements", "storageContracts", "bootstrapJSON", "trusteeBridgeResources"},
             {"settings", "owner", "registration", "installation", "bootstrapJSON"}, "confidential attestation")
     supplied_placements = value.get("placements")
     if supplied_placements is not None and not isinstance(supplied_placements, dict):
@@ -372,9 +372,24 @@ def _confidential_configuration(value, mode, runtime_class):
                     or not isinstance(parsed, dict)
                     or set(parsed) != {"schemaVersion", "policy", "resources", "publicCAFile", "nativeCredentials"}):
                 raise ValueError()
+            bridge_resources = value.get("trusteeBridgeResources")
+            bridge_refs = "trusteeBridge" in settings["references"]
+            if bridge_refs:
+                expected = attestation.approved_trustee_bridge_overrides(bridge_resources)
+            elif bridge_resources is not None:
+                raise ValueError()
+            else:
+                expected = None
+            attestation.verify_supervisor_bootstrap(
+                raw, parsed["policy"], owner, registration,
+                expected_resource_overrides=expected)
+        except attestation.AttestationError as exc:
+            raise ContractError(str(exc), safe_reason=str(exc)) from None
         except (ValueError, TypeError, AttributeError):
             raise ContractError("AttestationBootstrapRejected", safe_reason="AttestationBootstrapRejected") from None
         result["bootstrapJSON"] = raw
+        if bridge_resources is not None:
+            result["trusteeBridgeResources"] = bridge_resources
     if supplied_placements is not None:
         result["placements"] = supplied_placements
     if "storageContracts" in value:

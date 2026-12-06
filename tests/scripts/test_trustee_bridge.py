@@ -223,6 +223,28 @@ def test_bootstrap_rejects_invalid_mappings_before_sending_a_token(world, key, v
     assert api.calls == []
 
 
+def test_chart_can_stage_the_existing_saw_user_vault_path(tmp_path):
+    values = yaml.safe_load((ROOT / "tests/fixtures/trustee-bridge-values.yaml").read_text())
+    registration, record = next(iter(values["trustee"]["credentialBridge"]["registrations"].items()))
+    record["owner"]["login"] = "alice"
+    record["resources"]["inference"]["vaultPath"] = f"hub/saw-alice/{registration}/inference"
+    path = tmp_path / "bridge-values.yaml"
+    path.write_text(yaml.safe_dump(values))
+    result = subprocess.run(["helm", "template", "trustee", str(ROOT / "charts/saw-trustee"),
+                             "--namespace", "trustee-operator-system", "-f", str(path)],
+                            text=True, capture_output=True, check=True)
+    documents = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+    config = json.loads(next(doc for doc in documents if doc["kind"] == "ConfigMap"
+                             and doc["metadata"]["name"] == "saw-trustee-bridge")["data"]["config.json"])
+    bridge.validate_config(config)
+    staged = next(resource for resource in config["resources"]
+                  if resource["registrationID"] == registration and resource["purpose"] == "inference")
+    assert staged["vaultPath"] == f"hub/saw-alice/{registration}/inference"
+    external = next(doc for doc in documents if doc["kind"] == "ExternalSecret"
+                    and doc["metadata"]["name"] == staged["name"])
+    assert external["spec"]["data"][0]["remoteRef"]["key"] == staged["vaultPath"]
+
+
 def test_cli_missing_inputs_do_not_print_a_traceback_or_token(tmp_path, capsys):
     config = tmp_path / "config.json"
     config.write_text('{"token":"do-not-print-this"}')

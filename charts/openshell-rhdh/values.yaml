@@ -121,6 +121,8 @@ portal:
   trusteeKbsConfigRefs: []
   # Named public approval reads for sites supplied by containerSitesSecretName.
   # These permissions do not approve an object or grant Secret access.
+  # Add the exact Trustee bridge ExternalSecret API path for each reserved
+  # registration so readiness can check ESO status without reading its Secret.
   attestationPreflightRefs: []
   namespace: saw-portal
   provisionerServiceAccount: saw-portal-provisioner

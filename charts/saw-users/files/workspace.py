@@ -387,6 +387,19 @@ def _project_workspace(workspace, defaults, site, catalog, read=None):
         module = _attestation_module()
         try:
             module.deployment_settings(site, mode)
+            if "trusteeBridge" in site["attestation"]["references"]:
+                relay = site.get("automaticEnrollment", {}).get("relay", {})
+                bridge_resource = module.trustee_bridge_resource(
+                    site, ws["name"], ws["registration"], relay.get("issuer"),
+                    site.get("subject"), read,
+                    vault_reference=registered_refs.get("inference"))
+                module.verify_bridge_secret_ready(site, bridge_resource, read)
+                module.verify_resource_membership(
+                    site, ws["name"], ws["registration"], read,
+                    resource_name=bridge_resource["name"])
+                module.verify_resource_rollout(
+                    site, ws["name"], ws["registration"], read,
+                    resource_name=bridge_resource["name"])
             needs_browser = any(isinstance(value, dict) and value.get("browserProof")
                 for value in (site.get("confidentialStorageContracts") or {}).values())
             if needs_browser:

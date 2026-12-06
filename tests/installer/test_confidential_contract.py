@@ -126,6 +126,134 @@ def approved():
     return {"attestation":cfg}, by_path
 
 
+def add_trustee_bridge(site, objects, owner="alice", registration="0123456789abcdef",
+                       owner_issuer="https://identity.example.test/realms/saw",
+                       owner_subject="alice-immutable-subject"):
+    name = "saw-cc-" + hashlib.sha256(json.dumps(
+        [UID, owner_issuer, owner_subject, registration, "supervisor", "inference"],
+        ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()[:56]
+    relative = f"hub/saw-{owner}/{registration}/inference"
+    mapping = {"name": name, "registrationID": registration,
+               "owner": {"issuer": owner_issuer, "subject": owner_subject, "login": owner},
+               "guestRole": "supervisor", "purpose": "inference", "vaultPath": relative,
+               "vaultProperty": "api_key", "sourceDigest": "b" * 64,
+               "kbsResource": f"default/{name}/value"}
+    config = {"enabled": True, "namespace": "trustee-system", "trusteeName": "saw-trustee",
+              "kbsConfigName": "kbs", "bootstrapPolicyName": "bootstrap-deny",
+              "installationID": UID, "vault": {}, "resources": [mapping]}
+    data = {"config.json": json.dumps(config, sort_keys=True), "bridge.py": "public bridge source"}
+    path = "/api/v1/namespaces/trustee-system/configmaps/saw-trustee-bridge"
+    obj = {"metadata": {"uid": UID}, "data": data}
+    site["attestation"]["references"]["trusteeBridge"] = {
+        "path": path, "uid": UID, "sha256": a.digest(data)}
+    site["trusteeBridgeResources"] = {"inference": {
+        "name": name, "resource": mapping["kbsResource"],
+        "vaultPath": mapping["vaultPath"], "vaultProperty": mapping["vaultProperty"]}}
+    objects[path] = obj
+    return mapping
+
+
+def test_trustee_bridge_mapping_is_bound_to_registration_and_vault_reference(approved):
+    site, objects = approved
+    mapping = add_trustee_bridge(site, objects)
+    result = a.trustee_bridge_resource(
+        site, "alice", "0123456789abcdef", mapping["owner"]["issuer"],
+        mapping["owner"]["subject"], objects.__getitem__,
+        vault_reference="secret/data/" + mapping["vaultPath"])
+    assert result == {"name": mapping["name"], "resource": mapping["kbsResource"],
+                      "vaultPath": mapping["vaultPath"], "vaultProperty": "api_key"}
+
+
+@pytest.mark.parametrize("change", ["subject", "login", "registration", "vault", "approval"])
+def test_trustee_bridge_rejects_foreign_or_changed_mapping(approved, change):
+    site, objects = approved
+    mapping = add_trustee_bridge(site, objects)
+    kwargs = {}
+    if change == "subject":
+        kwargs["owner_subject"] = "foreign-subject"
+    elif change == "login":
+        kwargs["owner"] = "bob"
+    elif change == "registration":
+        kwargs["registration"] = "fedcba9876543210"
+    elif change == "vault":
+        kwargs["vault_reference"] = "secret/data/hub/saw-bob/0123456789abcdef/inference"
+    elif change == "approval":
+        objects[site["attestation"]["references"]["trusteeBridge"]["path"]]["data"]["bridge.py"] = "changed"
+    with pytest.raises(a.AttestationError):
+        a.trustee_bridge_resource(
+            site, kwargs.get("owner", "alice"), kwargs.get("registration", "0123456789abcdef"),
+            mapping["owner"]["issuer"], kwargs.get("owner_subject", mapping["owner"]["subject"]),
+            objects.__getitem__, vault_reference=kwargs.get(
+                "vault_reference", "secret/data/" + mapping["vaultPath"]))
+
+
+def test_bridge_bootstrap_uses_raw_kbs_resource_and_revalidates_canonically():
+    override = {"inference": "default/saw-cc-" + "c" * 56 + "/value"}
+    raw = a.supervisor_bootstrap(TEST_PROVIDER_POLICY, "alice", "0123456789abcdef", override)
+    public = json.loads(raw)
+    assert public["schemaVersion"] == 2
+    assert public["resources"] == override
+    binding = public["nativeCredentials"]["bindings"]["NVIDIA_API_KEY"]
+    assert binding["resource"] == override["inference"]
+    assert binding["valueFormat"] == "raw"
+    assert a.verify_supervisor_bootstrap(raw, TEST_PROVIDER_POLICY, "alice", "0123456789abcdef") == public
+    approved = {"inference": {"name": "saw-cc-" + "c" * 56,
+                              "resource": override["inference"],
+                              "vaultPath": "hub/saw-alice/0123456789abcdef/inference",
+                              "vaultProperty": "api_key"}}
+    assert a.verify_supervisor_bootstrap(
+        raw, TEST_PROVIDER_POLICY, "alice", "0123456789abcdef",
+        expected_resource_overrides=a.approved_trustee_bridge_overrides(approved)) == public
+    with pytest.raises(a.AttestationError, match="^AttestationBootstrapRejected$"):
+        a.verify_supervisor_bootstrap(
+            raw, TEST_PROVIDER_POLICY, "alice", "0123456789abcdef",
+            expected_resource_overrides={"inference": "default/saw-cc-" + "e" * 56 + "/value"})
+    with pytest.raises(a.AttestationError, match="^AttestationBootstrapRejected$"):
+        a.verify_supervisor_bootstrap(raw + " ", TEST_PROVIDER_POLICY, "alice", "0123456789abcdef")
+
+
+def test_legacy_supervisor_bootstrap_keeps_its_schema_one_bytes():
+    raw = a.supervisor_bootstrap(TEST_PROVIDER_POLICY, "alice", "0123456789abcdef")
+    public = json.loads(raw)
+    binding = public["nativeCredentials"]["bindings"]["NVIDIA_API_KEY"]
+    assert public["schemaVersion"] == 1
+    assert "valueFormat" not in binding
+    assert a.verify_supervisor_bootstrap(raw, TEST_PROVIDER_POLICY, "alice", "0123456789abcdef") == public
+
+
+def test_trustee_bridge_external_secret_check_reads_no_payload(approved):
+    site, objects = approved
+    mapping = add_trustee_bridge(site, objects)
+    namespace = "trustee-system"
+    path = ("/apis/external-secrets.io/v1/namespaces/" + namespace
+            + "/externalsecrets/" + mapping["name"])
+    external = {"metadata": {"name": mapping["name"], "namespace": namespace},
+                "spec": {"secretStoreRef": {"name": mapping["name"], "kind": "SecretStore"},
+                         "target": {"name": mapping["name"]},
+                         "data": [{"secretKey": "credential", "remoteRef": {
+                             "key": mapping["vaultPath"], "property": mapping["vaultProperty"],
+                             "decodingStrategy": "None", "conversionStrategy": "Default",
+                             "metadataPolicy": "None"}}]},
+                "status": {"conditions": [{"type": "Ready", "status": "True"}]}}
+    seen = []
+
+    def read(target):
+        seen.append(target)
+        assert target == path
+        return external
+
+    assert a.verify_bridge_secret_ready(site, mapping, read) is True
+    assert seen == [path]
+    assert all("/secrets/" not in target for target in seen)
+
+
+def test_trustee_rollout_digest_normalizes_bridge_resource_mount(trustee_deployment_spec):
+    spec = trustee_deployment_spec
+    before = a.trustee_deployment_digest(spec)
+    add_trustee_resource_mount(spec, "saw-cc-" + "d" * 56)
+    assert a.trustee_deployment_digest(spec) == before
+
+
 def generic_profile_files():
     return {
         "profiles__developer__default__workspace.yaml": (

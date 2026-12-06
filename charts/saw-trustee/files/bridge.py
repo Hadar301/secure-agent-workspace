@@ -82,6 +82,9 @@ def validate_config(config):
             raise BridgeError("invalid Vault mount")
     if not re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*", vault["prefix"]):
         raise BridgeError("invalid Vault prefix")
+    user_vault_prefix = vault.get("userVaultPrefix", "hub")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*", user_vault_prefix):
+        raise BridgeError("invalid SAW user Vault prefix")
     if not re.fullmatch(r"[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}", config["installationID"]):
         raise BridgeError("invalid installation ID")
     if len(config["resources"]) > MAX_RESOURCES:
@@ -117,11 +120,18 @@ def validate_config(config):
             identity = identity.replace(character, escaped)
         if name != "saw-cc-" + hashlib.sha256(identity.encode()).hexdigest()[:56]:
             raise BridgeError("resource name does not match the declared immutable identity")
-        expected = "/".join((vault["prefix"], config["installationID"],
-                             resource["registrationID"], resource["guestRole"], resource["purpose"], name))
-        if resource["vaultPath"] != expected or resource["kbsResource"] != f"default/{name}/value":
+        generated_path = "/".join((vault["prefix"], config["installationID"],
+                                    resource["registrationID"], resource["guestRole"], resource["purpose"], name))
+        source_path = resource["vaultPath"]
+        allowed_user_path = False
+        login = owner.get("login")
+        if isinstance(login, str) and re.fullmatch(r"[a-z0-9](?:[-a-z0-9]{0,17}[a-z0-9])?", login):
+            allowed_user_path = source_path == "/".join((
+                user_vault_prefix, "saw-" + login, resource["registrationID"], resource["purpose"]))
+        if ((source_path != generated_path and not allowed_user_path)
+                or resource["kbsResource"] != f"default/{name}/value"):
             raise BridgeError("resource mapping does not match the registration contract")
-        source = json.dumps([vault["server"], vault["mount"], expected, resource["vaultProperty"]], separators=(",", ":"))
+        source = json.dumps([vault["server"], vault["mount"], source_path, resource["vaultProperty"]], separators=(",", ":"))
         if resource["sourceDigest"] != hashlib.sha256(source.encode()).hexdigest():
             raise BridgeError("resource source marker does not match its Vault mapping")
 

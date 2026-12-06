@@ -154,6 +154,10 @@ spec:
             owner: {{ $u | quote }}
             registration: {{ $reg | quote }}
             installation: {{ $.Values.installationID | quote }}
+            bootstrapJSON: {{ $b.confidentialAttestation.bootstrapJSON | quote }}
+{{- with $b.confidentialAttestation.trusteeBridgeResources }}
+            trusteeBridgeResources: {{ . | toJson }}
+{{- end }}
 {{- with $b.confidentialAttestation.storageContracts }}
             storageContracts: {{ . | toJson }}
 {{- end }}
