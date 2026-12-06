@@ -3067,3 +3067,25 @@ RHDH template after the owner contract and all immutable approvals pass. Use a
 supported owner-approval verifier that reports only safe pass/fail results.
 Then diagnose the old registration failure and pass the credential-free
 initializer test with a fresh, bounded launch approval.
+
+### RHDH confidential readiness result (2026-12-06)
+
+- The signed-in RHDH session ran the GET-only readiness template for
+  `kata-data-science`. Task `50460443-1774-497f-9091-54a8ee6e0e71` returned
+  `ready=false` with `ConfidentialAttestationNotApproved`.
+- The portal checks the owner site's attestation approval before it checks
+  the confidential platform, Trustee references, Vault paths, or registration
+  reservation. This result proves the owner has no enabled confidential
+  attestation approval. It does not identify later readiness results.
+- The earlier read-only platform check still passes the general Kata
+  prerequisites. It does not validate the owner's RuntimeClass digest or the
+  confidential owner contract.
+- No Secret data was read. No provider credential, workspace request, or VM
+  was created.
+
+**Do not enable attestation with a boolean-only change.** Prepare and review
+the complete schema-v2 owner contract from current measurements and live
+object references. It must include restrictive launch policies, Trustee and
+KBS references, image-signature policy, reference values, qualification, and
+the required driver images and revisions. Then rerun the GET-only readiness
+template. Require `ready=true` before the credential-free initializer test.
