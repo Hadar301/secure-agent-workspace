@@ -769,22 +769,35 @@ from the `sha256-<manifest-digest>.sig` tag. A successful default Cosign 3
 verification can instead verify a newer bundle. That result does not prove
 that the guest can find and verify the legacy signature.
 
-For this pinned guest, publish and verify the legacy format explicitly:
+For this pinned guest, publish and verify the legacy format explicitly. With
+Cosign 3.1.4 and no Rekor entry, use the following flags. The deprecated
+`--use-signing-config=false` and `--tlog-upload=false` flags remain required
+for this legacy, offline signing path. Do not set `COSIGN_DOCKER_MEDIA_TYPES`;
+Quay rejected the forced Docker media type for the Simple Signing layer.
 
 ```bash
-cosign sign --key SIGNING_KEY --new-bundle-format=false \
-  --registry-referrers-mode=legacy IMAGE@sha256:DIGEST
+cosign sign --key SIGNING_KEY --use-signing-config=false \
+  --new-bundle-format=false --registry-referrers-mode=legacy \
+  --tlog-upload=false IMAGE@sha256:DIGEST
 cosign verify --key PUBLIC_KEY --new-bundle-format=false \
-  IMAGE@sha256:DIGEST
+  --insecure-ignore-tlog=true IMAGE@sha256:DIGEST
 skopeo inspect --raw docker://REPOSITORY:sha256-DIGEST.sig
 ```
+
+The verification command checks the public-key signature and image claims. It
+does not verify transparency-log inclusion. Cosign warns about this loss of
+auditability. Use this only when the signature was intentionally created
+without a log entry and the guest policy trusts the pinned public key.
 
 Check that the signature manifest has a
 `application/vnd.dev.cosign.simplesigning.v1+json` layer and the
 `dev.cosignproject.cosign/signature` annotation. The tag check proves artifact
 availability, not signature validity. Keep the public-key verification and
 then test the pinned guest. `--registry-referrers-mode=legacy` alone does not
-select the legacy bundle format in Cosign 3.
+select the legacy bundle format in Cosign 3. The four confidential SAW
+candidate images published on 2026-12-06 match their reviewed digests and pass
+public-key checks. They remain unqualified: the source lock is blocked, and a
+real guest launch with these signatures has not yet passed.
 
 The credential-free CRI-O probe reached Trustee and passed Azure SNP
 endorsement verification on 2026-11-25. Trustee released its public image

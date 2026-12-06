@@ -1,7 +1,8 @@
 # Confidential SAW image publication review
 
 Review date: 2026-12-06
-Status: prepared for approval; no images published or signed.
+Status: published and signed on 2026-12-06. The four remote digests match
+the approved values. Anonymous pulls and public-key signature checks passed.
 
 ## Requested action
 
@@ -22,8 +23,28 @@ publish older tags does not approve these image digests.
 
 The destination for each tag is
 `quay.io/hacohen/saw-confidential-gateway:<tag>`.
-An anonymous registry v2 check returned HTTP 404 for all four tags on
-2026-12-06. Recheck immediately before publication.
+
+## Publication result
+
+Published all four images on 2026-12-06. Each remote manifest digest matched
+the approved digest above. Each anonymous pull reported `linux/amd64`. The
+legacy Cosign signature tag for each digest was also available anonymously.
+Cosign 3.1.4 verified every signature with the approved public key and checked
+the image claims.
+
+The signatures have no Rekor transparency-log entry. Verification used
+`--insecure-ignore-tlog=true`; it checked the public-key signature and claims,
+but it did not prove transparency or audit-log inclusion. The signature
+manifests use OCI image-manifest format and contain the expected
+`application/vnd.dev.cosign.simplesigning.v1+json` layer and
+`dev.cosignproject.cosign/signature` annotation.
+
+| Component | Published tag | Remote digest | Anonymous pull | Signature |
+|---|---|---|---|---|
+| Gateway | `gateway-candidate-20261206-2205f326` | `sha256:2205f326259935a209334a7a42e448bd32be54f874fe723ca9d7872d9680470f` | Pass | Pass |
+| Supervisor | `supervisor-candidate-20261206-1e89c18f` | `sha256:1e89c18f382c1bc01d1f11b4313e263f928f9a43542183947a25fb81cfa0c01d` | Pass | Pass |
+| Initializer | `initializer-candidate-20261206-81ab41c2` | `sha256:81ab41c2e6d44f7eed0d0ba81ce5da90b4655310f3a02b7c40fdefe433c44b63` | Pass | Pass |
+| OpenClaw workload | `workload-candidate-20261206-33887a6d` | `sha256:33887a6d7cb100d22a5044357a7c199c65b69023faa3bde286ce6708e7720bb9` | Pass | Pass |
 
 ## Source and test record
 
@@ -59,7 +80,9 @@ or workspace readiness.
    digest differs from the digest in this review. A changed digest needs a new
    review and approval before signing or use.
 3. Sign the exact remote digest with the existing lab identity. Do not expose
-   key material or registry credentials in terminal output or Git.
+   key material or registry credentials in terminal output or Git. Cosign
+   3.1.4 needs the legacy-format and no-log options for this guest verifier.
+   Do not force Docker media types; Quay rejected that signature manifest.
 4. Verify the signature with the approved public key and the format required
    by the installed guest verifier. Verify an anonymous pull for each tag.
 5. Record the remote digest and signature result. Do not update the owner
