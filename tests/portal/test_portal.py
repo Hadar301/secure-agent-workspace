@@ -842,6 +842,22 @@ def test_vault_reference_metadata_probe_does_not_read_data(portal, world):
             vault.metadata_exists(path)
 
 
+def test_confidential_kata_readiness_requires_owner_attestation_approval(portal, monkeypatch):
+    site = synthetic_preflight_site(portal, {
+        "subject": "478fdd1f-8db9-41e8-97ad-b563215c89e9",
+        "automaticEnrollment": {"approvedProfiles": {"kata-data-science": "a" * 64}},
+    }, "kata")
+    site["attestation"] = {"enabled": False}
+    monkeypatch.setenv("SAW_DEPLOYMENT_MODES", '["vm", "kata"]')
+    monkeypatch.setattr(portal, "container_site", lambda _user: site)
+    monkeypatch.setattr(portal, "vault_client",
+                        lambda: pytest.fail("attestation approval must be checked before Vault"))
+    catalog = portal.load_catalog(str(CATALOG))
+
+    with pytest.raises(portal.PortalError, match="^ConfidentialAttestationNotApproved$"):
+        portal.confidential_kata_readiness(object(), "alice", "kata-data-science", catalog)
+
+
 def test_confidential_kata_readiness_checks_vault_metadata_without_writes(portal, monkeypatch):
     site = synthetic_preflight_site(portal, {
         "subject": "478fdd1f-8db9-41e8-97ad-b563215c89e9",
