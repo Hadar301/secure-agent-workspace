@@ -68,7 +68,8 @@ def test_dependency_discovery_reports_source_and_value_path():
     assert str(dv.ROOT / "tests/fixtures/credential-proxy-values.yaml") not in dv.chart_args(
         dv.ROOT / "charts/openshell-saw")
     assert not dv.is_own_image("quay.io/opendatahub/odh-openshell-gateway:v0.1.2")
-    assert not any("ghcr.io/mkhaas/apf/" in item.value for item in refs)
+    assert not any(item.source == "charts/governance-interceptor/values.yaml"
+                   and item.path.startswith("apf.") for item in refs)
 
 
 def test_bom_mismatch_fails_with_value_path(monkeypatch):

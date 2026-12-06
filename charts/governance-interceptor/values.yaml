@@ -55,21 +55,17 @@ kubernetesGateways: []
 
 # --- engine: apf -------------------------------------------------------------
 apf:
-  # The APF chart (private OCI chart on GHCR).
+  # Community APF build. Argo CD and Helm both pull the chart by digest.
   chart:
-    repoURL: ghcr.io/mkhaas/apf/charts
+    repoURL: oci://ghcr.io/validatedpatterns-sandbox/charts/apf
     name: apf
-    # The driver-config preview line: APF admits the installer's harness mount
-    # from the driver_config allowlist in the signed SandboxPolicy
-    # (scripts/apf-bundle.py), and denies every other driver config.
-    version: 0.2.2-driverconfig
+    digest: ""
   # Pattern: an Argo CD Application installs the APF chart. Quickstart (no
   # Argo CD) turns this off and `make governance-apf` runs helm instead.
   application:
     enabled: true
-  # Pattern: ExternalSecrets read the GHCR credential and the signing seed
-  # from Vault (values-secret.yaml: ghcr, apf-signing). Quickstart turns this
-  # off and `make governance-apf` creates the Secrets with oc.
+  # Pattern: ExternalSecrets read the APF signing seed and HTTP token from
+  # Vault. Quickstart creates the two Secrets directly.
   externalSecrets:
     enabled: true
     vaultPrefix: secret/data/hub
@@ -78,8 +74,8 @@ apf:
       name: vault-backend
       kind: ClusterSecretStore
   # Secret names in this namespace.
-  pullSecret: ghcr-pull
   signingSecret: governance-apf-signing
+  httpTokenSecret: governance-apf-http
   # ConfigMaps this chart makes from files/apf (scripts/apf-bundle.py).
   bundleConfigMap: governance-apf-bundle
   trustConfigMap: governance-apf-trust
@@ -88,30 +84,34 @@ apf:
   values:
     fullnameOverride: governance-interceptor
     openshift: true
-    interceptor:
-      port: 18081
-      failurePolicy: fail_closed
-      timeout: 500ms
-      allowInsecureTransport: true
-      # APF would call back to one gateway here; SAW has a gateway per user
-      # VM, and they read the catalog through SnapshotProviderProfiles.
-      gatewayEndpoint: ""
-      # The SAW gateways' compute driver. APF admits driver config only for
-      # this driver (a mount under another driver key is denied).
-      computeDriver: podman
-    bundle:
-      manifest: bundle.yaml
-    tier: 1
-    # APF images for OpenShell 0.1.x: Describe returns the extension
-    # protocol metadata (PeerMetadata, protocol 1.0) the SAW gateways
-    # require, and the gateway enforces the driver_config allowlist. Both
-    # are multi-arch (amd64, arm64). 0.1.0 is APF's crate version, not an
-    # older release. apf-compile ships inside the policy-service image; SAW
-    # signs its bundle with scripts/apf-bundle.py and does not need it.
-    gateway:
-      image: ghcr.io/mkhaas/apf/apf-policy-gateway:0.1.0-driverconfig.3
+    persistence:
+      state:
+        enabled: false
+    policyGateway:
+      image:
+        registry: ghcr.io
+        repository: validatedpatterns-sandbox/apf-policy-gateway
+        digest: ""
+      openshell:
+        # Each SAW VM reads the catalog through SnapshotProviderProfiles.
+        gatewayEndpoint: ""
+        admission:
+          port: 18081
+          allowInsecureTransport: true
+      extraArgs:
+        - --openshell-compute-driver=podman
     policyService:
-      image: ghcr.io/mkhaas/apf/apf-policy-service:0.1.0-driverconfig.3
+      image:
+        registry: ghcr.io
+        repository: validatedpatterns-sandbox/apf-policy-service
+        digest: ""
+      bundle:
+        source: local
+        local:
+          manifest: bundle.yaml
+      signing:
+        keyFile: apf-dev.seed
+        keyId: apf-dev
 
 # Where the APF Application object is created. The pattern injects
 # global.vpArgoNamespace; argo.namespace is the fallback.

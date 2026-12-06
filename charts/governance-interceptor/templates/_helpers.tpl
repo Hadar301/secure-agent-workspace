@@ -26,12 +26,15 @@ app.kubernetes.io/name: governance-interceptor
 {{/* The APF chart's values, pointed at the Secrets and ConfigMaps this chart provides. */}}
 {{- define "governance.apfValues" -}}
 {{- $v := deepCopy .Values.apf.values -}}
-{{- $_ := set $v "image" (dict "pullSecrets" (list (dict "name" .Values.apf.pullSecret))) -}}
-{{- $bundle := deepCopy ($v.bundle | default dict) -}}
-{{- $_ := set $bundle "existingConfigMap" .Values.apf.bundleConfigMap -}}
-{{- $_ := set $v "bundle" $bundle -}}
-{{- $_ := set $v "trustRoot" (dict "existingConfigMap" .Values.apf.trustConfigMap) -}}
-{{- $_ := set $v "signing" (dict "existingSecret" .Values.apf.signingSecret) -}}
+{{- range $component, $values := dict "policyGateway" $v.policyGateway "policyService" $v.policyService -}}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" ($values.image.digest | default "")) -}}
+{{- fail (printf "apf.values.%s.image.digest must be a sha256 image index digest" $component) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $v.policyService.bundle.local "existingConfigMap" .Values.apf.bundleConfigMap -}}
+{{- $_ := set $v.policyService "trustRoot" (dict "existingConfigMap" .Values.apf.trustConfigMap) -}}
+{{- $_ := set $v.policyService.signing "existingSecret" .Values.apf.signingSecret -}}
+{{- $_ := set $v.policyService "http" (mergeOverwrite ($v.policyService.http | default dict) (dict "tokenSecret" .Values.apf.httpTokenSecret)) -}}
 {{- /* The APF chart only restarts its pod for inputs it renders itself. */ -}}
 {{- $sum := printf "%s%s" (.Files.Get "files/apf/bundle.tar.gz") (.Files.Get "files/apf/apf.pub") | sha256sum -}}
 {{- $ann := deepCopy ($v.podAnnotations | default dict) -}}

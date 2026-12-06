@@ -5,6 +5,7 @@ import importlib.util
 import io
 import shutil
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -346,19 +347,92 @@ import os  # noqa: E402
 import subprocess  # noqa: E402
 
 
-def run_quickstart(tmp_path, **env):
+def run_quickstart(tmp_path, script=ROOT / "scripts" / "governance-apf.sh", **env):
     full = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), **env}
-    return subprocess.run(["bash", str(ROOT / "scripts" / "governance-apf.sh")],
-                          capture_output=True, text=True, env=full)
-
-
-def test_quickstart_needs_ghcr_credentials(tmp_path):
-    result = run_quickstart(tmp_path)
-    assert result.returncode != 0
-    assert "GHCR_USER and GHCR_TOKEN" in result.stderr
+    return subprocess.run(["bash", str(script)], capture_output=True, text=True, env=full)
 
 
 def test_quickstart_needs_the_signing_seed(tmp_path):
-    result = run_quickstart(tmp_path, GHCR_USER="u", GHCR_TOKEN="t")
+    result = run_quickstart(tmp_path)
     assert result.returncode != 0
     assert "make apf-keys" in result.stderr
+
+
+def test_quickstart_installs_by_digest_and_reuses_http_token(tmp_path):
+    real_helm = shutil.which("helm")
+    if not real_helm:
+        pytest.skip("Helm is required")
+    chart = tmp_path / "charts" / "governance-interceptor"
+    shutil.copytree(ROOT / "charts" / "governance-interceptor", chart, ignore=shutil.ignore_patterns("files"))
+    values_file = chart / "values.yaml"
+    values = yaml.safe_load(values_file.read_text())
+    digest = "sha256:" + "1" * 64
+    apf = values["apf"]
+    apf["chart"]["digest"] = digest
+    apf["values"]["policyGateway"]["image"]["digest"] = "sha256:" + "2" * 64
+    apf["values"]["policyService"]["image"]["digest"] = "sha256:" + "3" * 64
+    values_file.write_text(yaml.safe_dump(values, sort_keys=False))
+
+    mod = load_script(tmp_path / "charts" / "governance-policy", chart / "files" / "apf",
+                      tmp_path / "keys" / "apf.seed")
+    mod.cmd_keygen(Args())
+    mod.cmd_build(Args())
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy2(SCRIPT, scripts)
+    script = scripts / "governance-apf.sh"
+    shutil.copy2(ROOT / "scripts" / script.name, script)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    helm = bin_dir / "helm"
+    helm.write_text("""#!/usr/bin/env bash
+set -eu
+case "$1" in
+  template) exec "$REAL_HELM" "$@" ;;
+  list) printf '[]\\n' ;;
+  upgrade)
+    if [[ "$3" == governance-interceptor ]]; then
+      printf '%s\\n' "$4" >> "$APF_TEST_LOG"
+    fi
+    ;;
+  *) exit 1 ;;
+esac
+""")
+    oc = bin_dir / "oc"
+    oc.write_text("""#!/usr/bin/env bash
+set -eu
+if [[ "$1" == -n ]]; then shift 2; fi
+case "$1 $2" in
+  "get namespace") printf 'namespace/openshell-agents\\n' ;;
+  "get secret")
+    if [[ -f "$APF_HTTP_CREATED" ]]; then printf 'secret/governance-apf-http\\n'; fi
+    ;;
+  "create secret")
+    if [[ "$4" == governance-apf-http ]]; then
+      test ! -e "$APF_HTTP_CREATED"
+      touch "$APF_HTTP_CREATED"
+      printf 'created-http-token\\n' >> "$APF_TEST_LOG"
+    else
+      printf '{}\\n'
+    fi
+    ;;
+  "apply -f") cat >/dev/null ;;
+  "rollout status") ;;
+  *) exit 1 ;;
+esac
+""")
+    for command in (helm, oc):
+        command.chmod(0o755)
+
+    log = tmp_path / "calls"
+    for _ in range(2):
+        result = run_quickstart(
+            tmp_path, script=script, PATH=f"{bin_dir}:{os.environ['PATH']}",
+            APF_SEED=str(mod.SEED), PYTHON=sys.executable, REAL_HELM=real_helm,
+            APF_TEST_LOG=str(log), APF_HTTP_CREATED=str(tmp_path / "http-created"),
+        )
+        assert result.returncode == 0, result.stderr
+
+    chart_ref = f"oci://ghcr.io/validatedpatterns-sandbox/charts/apf@{digest}"
+    assert log.read_text().splitlines() == ["created-http-token", chart_ref, chart_ref]

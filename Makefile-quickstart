@@ -549,7 +549,6 @@ governance-demo: .check-saw-name ## Run governance interceptor demo
 # --- APF (Agent Policy Fabric) governance: docs/apf.md ---
 
 APF_SEED ?= $(HOME)/.apf-keys/apf.seed
-GHCR_USER ?=
 
 apf-keys: ## Create the APF signing key (seed in APF_SEED, public key in the chart)
 	@APF_SEED=$(APF_SEED) $(APF_PYTHON) scripts/apf-bundle.py keygen
@@ -560,8 +559,8 @@ apf-bundle: ## Sign charts/governance-policy into the APF bundle (commit it to y
 apf-bundle-check: ## Check the committed APF bundle: hashes, signature, up to date
 	@$(APF_PYTHON) scripts/apf-bundle.py verify
 
-governance-apf: ## Quickstart: run APF as the governance interceptor (GHCR_USER=, GHCR_TOKEN= env)
-	@NS=$(NS) APF_SEED=$(APF_SEED) GHCR_USER=$(GHCR_USER) PYTHON=$(APF_PYTHON) $(SCRIPTS_DIR)/governance-apf.sh
+governance-apf: ## Quickstart: run APF as the governance interceptor
+	@NS=$(NS) APF_SEED=$(APF_SEED) PYTHON=$(APF_PYTHON) $(SCRIPTS_DIR)/governance-apf.sh
 
 # --- Test ---
 

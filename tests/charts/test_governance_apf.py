@@ -1,8 +1,7 @@
 """governance engine switch: the OpenShell governance interceptor or APF.
 
-The APF chart itself is private (ghcr.io/mkhaas/apf), so these tests check
-what this repo renders around it: the inputs, the Argo CD Application, the
-NetworkPolicy and the gateway bindings of each SAW.
+Check the local configuration for the public APF chart: the inputs, the
+Argo CD Application, the NetworkPolicy and each SAW's gateway bindings.
 """
 import shutil
 import subprocess
@@ -25,6 +24,10 @@ pytestmark = pytest.mark.skipif(not HELM, reason="helm is not installed")
 
 sys.path.insert(0, str(ROOT / "tests" / "scripts"))
 from test_apf_bundle import load_script  # noqa: E402
+
+CHART_DIGEST = "sha256:" + "1" * 64
+GATEWAY_DIGEST = "sha256:" + "2" * 64
+SERVICE_DIGEST = "sha256:" + "3" * 64
 
 # crates/openshell-gateway-interceptors/src/routes.rs: the only RPCs a gateway
 # lets an interceptor bind to. Anything else stops the gateway at startup.
@@ -56,6 +59,13 @@ def apf_chart(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("apf")
     chart = tmp / "governance-interceptor"
     shutil.copytree(GOV_CHART, chart, ignore=shutil.ignore_patterns("files"))
+    values_file = chart / "values.yaml"
+    values = yaml.safe_load(values_file.read_text())
+    apf = values["apf"]
+    apf["chart"]["digest"] = CHART_DIGEST
+    apf["values"]["policyGateway"]["image"]["digest"] = GATEWAY_DIGEST
+    apf["values"]["policyService"]["image"]["digest"] = SERVICE_DIGEST
+    values_file.write_text(yaml.safe_dump(values, sort_keys=False))
     mod = load_script(tmp / "policy", chart / "files" / "apf", tmp / "keys" / "apf.seed")
     mod.cmd_keygen(type("A", (), {"force": False})())
     mod.cmd_build(type("A", (), {"bump": False})())
@@ -110,37 +120,55 @@ def test_apf_replaces_the_interceptor(apf_chart):
     # Pruned when the engine switches back: APF's objects must go with it.
     assert app["metadata"]["finalizers"] == ["resources-finalizer.argocd.argoproj.io"]
     source = app["spec"]["source"]
-    assert (source["repoURL"], source["chart"], source["targetRevision"]) == \
-        ("ghcr.io/mkhaas/apf/charts", "apf", "0.2.2-driverconfig")
+    assert source["repoURL"] == "oci://ghcr.io/validatedpatterns-sandbox/charts/apf"
+    assert source["path"] == "."
+    assert source["targetRevision"] == CHART_DIGEST
+    assert "chart" not in source
     helm = source["helm"]
     # The Service keeps the name every SAW gateway calls.
     assert helm["releaseName"] == "governance-interceptor"
     values = helm["valuesObject"]
     assert values["fullnameOverride"] == "governance-interceptor"
     assert values["openshift"] is True
-    assert values["interceptor"]["port"] == 18081
-    assert values["interceptor"]["failurePolicy"] == "fail_closed"
-    assert values["image"]["pullSecrets"] == [{"name": "ghcr-pull"}]
-    assert values["bundle"] == {"existingConfigMap": "governance-apf-bundle", "manifest": "bundle.yaml"}
-    assert values["trustRoot"] == {"existingConfigMap": "governance-apf-trust"}
-    # Never the dev key baked into the APF chart.
-    assert values["signing"] == {"existingSecret": "governance-apf-signing"}
-    # Images that speak OpenShell 0.1.x's extension protocol (a 0.1.x gateway
-    # refuses older ones at startup, seen live) and enforce the driver_config
-    # allowlist. Same pull secret. SAW signs its own bundle, so no apf-compile.
-    assert values["gateway"]["image"] == "ghcr.io/mkhaas/apf/apf-policy-gateway:0.1.0-driverconfig.3"
-    assert values["policyService"]["image"] == "ghcr.io/mkhaas/apf/apf-policy-service:0.1.0-driverconfig.3"
-    assert "compile" not in values
-    # APF admits driver config only for the gateway's own compute driver.
-    assert values["interceptor"]["computeDriver"] == "podman"
+    gateway = values["policyGateway"]
+    assert gateway["openshell"] == {
+        "gatewayEndpoint": "",
+        "admission": {"port": 18081, "allowInsecureTransport": True},
+    }
+    assert gateway["extraArgs"] == ["--openshell-compute-driver=podman"]
+    assert gateway["image"] == {
+        "registry": "ghcr.io", "repository": "validatedpatterns-sandbox/apf-policy-gateway",
+        "digest": GATEWAY_DIGEST,
+    }
+    service = values["policyService"]
+    assert service["image"] == {
+        "registry": "ghcr.io", "repository": "validatedpatterns-sandbox/apf-policy-service",
+        "digest": SERVICE_DIGEST,
+    }
+    assert service["bundle"] == {
+        "source": "local",
+        "local": {"existingConfigMap": "governance-apf-bundle", "manifest": "bundle.yaml"},
+    }
+    assert service["trustRoot"] == {"existingConfigMap": "governance-apf-trust"}
+    assert service["signing"] == {
+        "existingSecret": "governance-apf-signing", "keyFile": "apf-dev.seed", "keyId": "apf-dev",
+    }
+    assert service["http"] == {"tokenSecret": "governance-apf-http"}
+    assert "imagePullSecrets" not in values.get("global", {})
     # A new bundle restarts the APF pod (its chart only watches inputs it renders).
     import hashlib
     files = apf_chart / "files" / "apf"
     assert values["podAnnotations"] == {"governance.openshell.pattern/bundle-checksum": hashlib.sha256(
         (files / "bundle.tar.gz").read_bytes() + (files / "apf.pub").read_bytes()).hexdigest()}
     assert app["spec"]["destination"]["namespace"] == "openshell-agents"
-    assert app["spec"]["ignoreDifferences"][0]["name"] == "governance-interceptor-httptoken"
-    assert "RespectIgnoreDifferences=true" in app["spec"]["syncPolicy"]["syncOptions"]
+
+
+@pytest.mark.parametrize("key", ["apf.chart.digest", "apf.values.policyGateway.image.digest",
+                                 "apf.values.policyService.image.digest"])
+def test_apf_requires_digest_pins(apf_chart, key):
+    result = template(apf_chart, "--set", "engine=apf", "--set-string", f"{key}=latest")
+    assert result.returncode != 0
+    assert f"{key} must be a sha256" in result.stderr
 
 
 def test_apf_inputs_come_from_the_chart_files(apf_chart):
@@ -155,21 +183,19 @@ def test_apf_inputs_come_from_the_chart_files(apf_chart):
 
 def test_apf_secrets_come_from_vault(apf_chart):
     rendered = docs(apf_chart, "--set", "engine=apf")
-    pull = rendered[("ExternalSecret", "ghcr-pull")]["spec"]
-    assert pull["dataFrom"] == [{"extract": {"key": "secret/data/hub/ghcr"}}]
-    assert pull["target"]["template"]["type"] == "kubernetes.io/dockerconfigjson"
-    dockerconfig = pull["target"]["template"]["data"][".dockerconfigjson"]
-    # ESO renders valid JSON even when the token file ends in a newline.
-    assert '| toJson' in dockerconfig and '.token | trim' in dockerconfig and '"ghcr.io"' in dockerconfig
+    assert {name for kind, name in rendered if kind == "ExternalSecret"} == {
+        "governance-apf-signing", "governance-apf-http",
+    }
     seed = rendered[("ExternalSecret", "governance-apf-signing")]["spec"]
-    assert seed["dataFrom"] == [{"extract": {"key": "secret/data/hub/apf-signing"}}]
-    assert seed["target"]["template"]["data"] == {"apf-dev.seed": "{{ .seed }}"}
-    repo = rendered[("ExternalSecret", "governance-apf-chart-repo")]
-    assert repo["metadata"]["namespace"] == "vp-gitops"
-    tmpl = repo["spec"]["target"]["template"]
-    assert tmpl["metadata"]["labels"] == {"argocd.argoproj.io/secret-type": "repository"}
-    assert tmpl["data"]["enableOCI"] == "true"
-    assert tmpl["data"]["url"] == "ghcr.io/mkhaas/apf/charts"
+    assert seed["target"]["name"] == "governance-apf-signing"
+    assert seed["data"] == [
+        {"secretKey": "apf-dev.seed", "remoteRef": {"key": "secret/data/hub/apf-signing", "property": "seed"}},
+    ]
+    token = rendered[("ExternalSecret", "governance-apf-http")]["spec"]
+    assert token["target"]["name"] == "governance-apf-http"
+    assert token["data"] == [
+        {"secretKey": "token", "remoteRef": {"key": "secret/data/hub/apf-signing", "property": "http_token"}},
+    ]
 
 
 def test_quickstart_leaves_out_argo_and_vault(apf_chart):

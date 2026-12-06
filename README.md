@@ -435,22 +435,25 @@ OpenShell governance interceptor. You can switch to NVIDIA Agent Policy Fabric
 (APF), which serves the same policy as a signed bundle and keeps an audit
 trail.
 
-1. Get read access to the private APF chart and images on `ghcr.io/mkhaas/apf`.
-   Then save a `read:packages` token in `~/.ghcr-token`.
-2. Create your signing key and bundle, then commit and push them:
+SAW publishes public community builds from NVIDIA's APF source. Argo CD
+and the cluster pull these packages by digest without registry credentials.
+
+1. Create your signing key and bundle. Commit and push the public key and
+   bundle to your deployment branch.
 
    ```bash
    make apf-keys
    make apf-bundle
    git add charts/governance-interceptor/files/apf
-   git commit -m "Sign the APF policy bundle"
+   git commit -m "chore: sign the APF policy bundle"
    git push
    ```
 
-3. Add the `ghcr` and `apf-signing` entries to your secrets file, then run
-   `./pattern.sh make load-secrets`.
-4. Set `global.governance.engine: apf` in `values-global.yaml`, push, then
-   restart each VM workspace once.
+2. Add `apf-signing` from `values-secret.yaml.template` to your secrets file.
+   For an existing installation, run `./pattern.sh make load-secrets` to load
+   the seed and generate the policy-service HTTP token.
+3. Run `./pattern.sh make install GOVERNANCE_ENGINE=apf`. A fresh install loads
+   the secrets. When APF is ready, restart each existing VM workspace.
 
 Full steps, the quickstart variant, and switching back are in
 [APF](docs/apf.md).

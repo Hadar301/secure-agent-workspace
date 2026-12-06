@@ -11,7 +11,7 @@ bundle, and writes a JSONL audit trail.
 | | `interceptor` (default) | `apf` |
 |---|---|---|
 | Serves | `governance-policy` ConfigMaps | signed bundle built from the same files |
-| Images | `ghcr.io/validatedpatterns-sandbox/governance-interceptor` (public) | `ghcr.io/mkhaas/apf/*:0.1.0-driverconfig.3` (private for now, public later; amd64 and arm64; chart 0.2.2-driverconfig) |
+| Images | `ghcr.io/validatedpatterns-sandbox/governance-interceptor` | `ghcr.io/validatedpatterns-sandbox/apf-policy-gateway` and `apf-policy-service`, for amd64 and arm64 |
 | Policy change | edit `charts/governance-policy`, push | edit, **re-sign** (`make apf-bundle`), push |
 | Runtime `openshell policy update` | validated | refused: "policy is managed by APF" |
 | Gateway bindings | 4 RPCs (`allowlist`) | APF's own declarations (`dynamic`): 10 RPCs, incl. post-commit audit |
@@ -24,10 +24,20 @@ the whole catalog without it. Sandboxes on `apf` cannot use such a provider. `sc
 translates `policy.yaml` into APF's `SandboxPolicy` and each `profiles/<id>.yaml` into an APF
 `Provider` named after the profile id (the provider type users create).
 
+## Public packages
+
+The SAW [publishing workflow](../.github/workflows/build-apf.yml) builds the
+two images from a pinned commit of NVIDIA's APF repository and packages
+`ghcr.io/validatedpatterns-sandbox/charts/apf` from that same commit. These
+are SAW community builds. The workflow signs the three digests with Cosign.
+Run the workflow on `main` with `verify_only` to check the signatures and
+anonymous pulls. The chart at `charts/governance-interceptor` pins the
+published digests. The Pattern uses native OCI sources in Argo CD 3.1 or later.
+
 ## The switch
 
-The default is `interceptor`, so a clone of the pattern installs without APF's private images or
-keys. Pick the engine when you install, without editing `values-global.yaml`:
+The default is `interceptor`. Pick the engine at install time with
+`GOVERNANCE_ENGINE`.
 
 ```bash
 ./pattern.sh make install GOVERNANCE_ENGINE=apf     # or interceptor
@@ -53,8 +63,8 @@ It reaches two places:
 - `charts/governance-interceptor` (app `governance-interceptor`): with `apf` it stops rendering
   its own Deployment and Service and renders instead
   - ConfigMaps `governance-apf-bundle` (the signed tarball) and `governance-apf-trust` (public key),
-  - ExternalSecrets `ghcr-pull` (image pull secret), `governance-apf-signing` (the seed) and, in
-    the Argo CD namespace, `governance-apf-chart-repo` (lets Argo CD pull the private OCI chart),
+  - ExternalSecrets `governance-apf-signing` (the seed) and `governance-apf-http` (the policy service's
+    loopback HTTP token),
   - Argo CD Application `governance-apf`: the APF chart as release `governance-interceptor`
     (`fullnameOverride` keeps the Service name), `openshift: true`, pointed at the objects above,
   - the same NetworkPolicy, now selecting the APF pod.
@@ -71,18 +81,16 @@ all of them), and `governance.bindingPolicy` sets the mode per engine.
 
 ## Set up (pattern)
 
-1. **GHCR access.** The APF images in `ghcr.io/mkhaas/apf` are private for now, so you need
-   read access to those packages and a GitHub token (classic) with `read:packages`. These
-   packages will be published for general public access later; once they are, this step and
-   the image-pull token are no longer needed.
-2. **Signing key.** `make apf-keys` writes the seed to `~/.apf-keys/apf.seed` (mode 600, never in
+1. **Signing key.** `make apf-keys` writes the seed to `~/.apf-keys/apf.seed` (mode 600, never in
    git) and the public key to `charts/governance-interceptor/files/apf/apf.pub`.
-3. **Bundle.** `make apf-bundle` signs `charts/governance-policy` into
+2. **Bundle.** `make apf-bundle` signs `charts/governance-policy` into
    `charts/governance-interceptor/files/apf/bundle.tar.gz`. Commit both files to the branch your
    pattern deploys from (your fork or deployment branch).
-4. **Secrets.** Uncomment the `ghcr` and `apf-signing` entries in `values-secret.yaml`
-   (`~/.ghcr-token` holds the token) and load them (`./pattern.sh make load-secrets`, or install).
-5. **Switch.** `./pattern.sh make install GOVERNANCE_ENGINE=apf` (or set
+3. **Secrets.** Add `apf-signing` from `values-secret.yaml.template` to your
+   `values-secret.yaml`. A fresh install loads the seed and generates
+   `http_token` in Vault. On an existing installation, run
+   `./pattern.sh make load-secrets` before you switch engines.
+4. **Switch.** `./pattern.sh make install GOVERNANCE_ENGINE=apf` (or set
    `global.governance.engine: apf` and push).
 
 Argo CD then replaces the interceptor with APF, and every SAW app (pattern and portal
@@ -102,26 +110,35 @@ interceptor with APF's `dynamic` bindings.
 Switching an existing install: the `governance-interceptor` app prunes (values-prod.yaml), so it
 drops its Deployment and Service when the engine changes and the `governance-apf` app takes over
 the Service name. Argo CD waits for the ExternalSecrets before it creates `governance-apf`, so
-load the `ghcr` and `apf-signing` entries first; if a sync gave up meanwhile, sync the app again
+load `apf-signing` first. If a sync gave up meanwhile, sync the app again
 (`oc -n vp-gitops patch application governance-interceptor --type merge -p '{"operation":{"sync":{}}}'`).
 Switching back is the reverse, plus deleting the `governance-apf` Application, and again
 `make saw-restart-pending CONFIRM=yes`: the restart is needed in both directions.
+
+When you upgrade an existing APF deployment, add the `http_token` field to
+your `apf-signing` entry and run `./pattern.sh make load-secrets` before
+you deploy the new chart. After APF is Healthy, remove the legacy `ghcr`
+entry from the deployment's secret configuration. Argo CD prunes the two
+legacy registry ExternalSecrets during the upgrade.
+If you override APF images, use the upstream `policyGateway.image` and
+`policyService.image` values with separate repository and digest fields.
 
 ## Set up (quickstart)
 
 ```bash
 make apf-keys apf-bundle                  # your own key and bundle, not committed upstream
 helm uninstall governance-interceptor -n openshell-agents    # if the interceptor is installed
-GHCR_USER=<github-user> GHCR_TOKEN=<token> make governance-apf
+make governance-apf
 make saw-create OPENSHELL_SAW_NAME=alice GOVERNANCE_ENGINE=apf ...
 ```
 
 An existing quickstart SAW keeps its engine until you run `make saw-create` for it again with
 the new `GOVERNANCE_ENGINE` and restart its VM (`make saw-restart`).
 
-`make governance-apf` creates the two Secrets, installs `charts/governance-interceptor` as
-release `governance-apf-inputs` (bundle, trust root, NetworkPolicy), and the APF chart as release
-`governance-interceptor` with the same values the pattern's Application uses.
+`make governance-apf` loads the signing seed and creates the policy-service HTTP token on the
+first run. It installs `charts/governance-interceptor` as release `governance-apf-inputs`
+(bundle, trust root, NetworkPolicy), and the public APF chart as release `governance-interceptor`.
+It uses the same chart digest and values as the pattern's Application.
 
 ## Changing policy
 
@@ -137,15 +154,15 @@ new revision.
 
 ### Rollback
 
-APF refuses a bundle whose `policy_revision` is not above the last one it loaded, but it keeps
-that counter in the pod (`/var/lib/apf`, an `emptyDir` in the APF chart, which has no setting to
-persist it). Every new bundle rolls the pod, so a new pod would accept any validly signed
+APF checks the bundle's `policy_revision` against the last revision it loaded.
+SAW configures the APF chart to store this counter in the pod's
+`/var/lib/apf` `emptyDir`. Every new bundle rolls the pod, so a new pod
+can accept any validly signed
 revision, including an older one. The check therefore also runs where the bundle comes from:
 `make apf-bundle-check` and the test suite fail when the committed bundle's `policy_revision` is
 not above every earlier commit of it, so reverting the bundle in git is caught before Argo CD
 deploys it. To undo a policy change, revert `charts/governance-policy` and run `make apf-bundle`,
-which signs the old policy with a revision above all of git history. A durable counter in the APF
-pod needs an APF chart change (a `state` volume like `audit.persistence`).
+which signs the old policy with a revision above all of git history.
 
 APF reads the bundle at start: the chart restarts the APF pod when the ConfigMap changes
 (its log says `bundle verified and loaded … counter=<policy_revision>`). Gateways pick up the
@@ -183,10 +200,9 @@ person, and only that person could change policy. Each deployment makes its own 
 the seed in Vault, and commits `apf.pub` and `bundle.tar.gz` to the branch its pattern deploys
 from. With `engine: apf` and no bundle, the chart stops with a message pointing here.
 
-The APF chart ships a demo key pair and uses it as the trust root when nothing else is given;
-anyone with the chart can sign bundles against it. This setup never uses it: the trust root is
-`apf.pub` from this repo and the seed comes from Vault. The key id stays `apf-dev` because the
-APF chart mounts the files under that name.
+The APF chart uses the deployment's `apf.pub` as its trust root. The
+document-signing seed comes from Vault. The mount paths retain the
+existing `apf-dev` key ID.
 
 `scripts/apf-bundle.py` signs exactly as `apf-compile genfixture` does (Ed25519 over the manifest
 document, then a `YamlSigilSignature.v1alpha1` document); it reproduces APF's demo bundle byte for
@@ -194,19 +210,17 @@ byte, so no private image or Docker is needed to sign.
 
 ## Check on a cluster
 
-Verified on OpenShift with OpenShell `0.1.2-rhaiv.0` and APF `0.1.0`: the gateway starts with
-APF's 14 bindings (`gateway interceptors initialized bindings=14`), provider creation is validated,
-the SAW profiles are served (except `gemini`, below), new sandboxes carry APF's provenance, and a
-re-signed bundle changes new sandboxes' policy. Confirm these on a new install:
+Confirm these checks on OpenShift with the OpenShell version pinned in the
+SAW BOM and with the published APF digests.
 
+- Confirm Argo CD syncs `governance-apf` and the APF Deployment starts from the pinned
+  image digests using anonymous GHCR access.
 - The gateway starts with APF's bindings (the VM's gateway log: `interceptors initialized`); in
-  `dynamic` mode every post-commit binding must come with `fail_open` from APF's manifest.
-- **OpenShell 0.1.x (the SAW's BOM since v0.1.2-rhaiv.0).** The gateway negotiates the extension
-  protocol (`PeerMetadata`, protocol 1.0) with every interceptor and stops at startup when an
-  interceptor does not speak it ("did not provide protocol metadata"), so APF must be a build for
-  OpenShell 0.1.x. That is why `apf.values` sets the `0.1.0-driverconfig.3` images: APF's
-  0.2.0 images were built against 0.0.x and a 0.1.2 gateway refuses them (seen live). 0.1.0 is
-  APF's crate version, not an older release.
+  `dynamic` mode expect 14 bindings. The gateway negotiates extension protocol 1.0
+  (`PeerMetadata`). All post-commit bindings use APF's `fail_open` policy.
+- Verify that APF accepts valid provider creation and rejects invalid provider creation.
+  Check that new sandboxes carry APF provenance. Re-sign a policy change and confirm
+  that new sandboxes get the new policy while existing sandboxes keep their original policy.
 - **Profile annotations ([NVIDIA/OpenShell#3929](https://github.com/NVIDIA/OpenShell/issues/3929)).**
   0.1.x hashes provider-profile annotations in map order, so a profile served with more than one
   annotation makes every sandbox with that provider fail ("Startup configuration did not
@@ -236,7 +250,7 @@ re-signed bundle changes new sandboxes' policy. Confirm these on a new install:
   configure is also fatal.
 - `provider profile import` of a profile that is in the bundle is allowed or refused cleanly
   (the installer treats a refusal as non-fatal).
-- The APF pod stays up with `interceptor.gatewayEndpoint` empty (SAW has a gateway per user VM,
+- The APF pod stays up with `policyGateway.openshell.gatewayEndpoint` empty (SAW has a gateway per user VM,
   so APF has no single gateway to call back).
 
 ## Agent gate and harness mounts
