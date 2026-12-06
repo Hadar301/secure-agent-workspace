@@ -74,8 +74,8 @@ qualified.
   guessed ConfigMap name `saw-trustee-bridge-29934095`.
 - Argo reports `openshell-rhdh` Synced and Healthy at
   `bfa9d9be3a03fad51c347438dd21e936790c9b9e`. This is behind the current
-  source/documentation head `5ac983bb`; no manual sync was requested. The
-  branch changes after the live revision do not qualify an image or enable a
+  feature-branch revision. Changes after the live revision are documentation
+  only; no manual sync was requested. They do not qualify an image or enable a
   workspace.
 - The prior `azure-disk-helper` `CreateContainerRequest` rejection still has
   no exact OCI field or policy predicate. No Pod, Job, or event is available
