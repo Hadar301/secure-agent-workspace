@@ -2994,3 +2994,45 @@ ingress closed until the staged resource, KBS membership, and Trustee reload
 pass. Rebuild the initializer approval from current live inputs and request a
 new time-limited launch approval. Do not submit another RHDH workspace request
 until the read-only confidential readiness check passes.
+
+### Live Trustee bridge qualification (2026-12-06)
+
+This checkpoint supersedes the earlier same-day bridge status above.
+
+- Upstream `main` remains at `df5f8851`. The feature branch is pushed through
+  `c7afb2ad` and remains based on the current `main` ancestor.
+- The synthetic-only Vault-to-Trustee bridge passed its live staging and
+  rotation check. Two random test values reached the exact synthetic Vault
+  path. ESO reported Ready. The scheduled bridge reconciler updated the
+  operator-owned KbsConfig, Trustee rolled, and the running KBS repository
+  matched each expected value. No value or digest was printed.
+- GitOps ownership checks passed. Argo restored the bridge CronJob's committed
+  schedule after a temporary schedule change. A hard Application refresh and
+  replacement of the single Argo application-controller Pod both recovered.
+  `saw-users` and `saw-trustee` returned to Synced and Healthy. The bootstrap
+  KBS ingress policy stayed closed.
+- The test mapping was removed. The bridge detached its KBS resource and
+  Trustee rolled. The synthetic repository file and volume disappeared. The
+  ExternalSecret, retained Secret, SecretStore, and ServiceAccount were
+  removed. The exact synthetic Vault data, Kubernetes-auth role, and ACL
+  policy were also removed and verified absent. Existing KBS resources stayed
+  attached.
+- The bridge is disabled with an empty registration map. Its CronJob is
+  suspended; its Role has no rules; both bridge-owned egress policies have
+  empty allow lists. Trustee stays Restricted and Ready. No real provider key, SAW
+  workspace, or confidential VM was used. Temporary token and test-value files
+  were removed.
+- The focused Trustee bridge suite passed 82 tests. The clustergroup checker
+  passed disabled, configured, and staged renders for single-source and
+  multi-source applications.
+
+**Do not create a real workspace yet.** The synthetic bridge test qualifies
+credential staging and GitOps behavior. It does not prove hardware
+attestation, the confidential supervisor, or an RHDH workspace. The owner site
+still lacks the complete immutable confidential contract and storage binding.
+First investigate the earlier `NetworkPolicyRejected` registration using
+current evidence, prepare the exact `hacohen` Vault resource mapping and
+measured owner contract, and pass the read-only readiness gate. Then request a
+fresh time-limited approval for one credential-free initializer test. Create
+the real Kata workspace only after that guest passes and Trustee denies
+changed measurements, debug guests, and foreign registrations.
