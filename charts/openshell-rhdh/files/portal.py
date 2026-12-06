@@ -1177,6 +1177,99 @@ def check_workspace_preflight(k8s, user, site, mode, profile, catalog):
     check_live_boundary_approval(k8s, user, site, mode, profile, catalog)
 
 
+def confidential_kata_readiness(k8s, user, profile, catalog):
+    """Run confidential Kata gates without creating a request or workspace."""
+    if profile != "kata-data-science" or profile not in catalog:
+        raise PortalError("ProfileNotApproved")
+    try:
+        request_deployment_mode({"deploymentMode": "kata"})
+    except PortalError:
+        raise PortalError("KataModeDisabled") from None
+    try:
+        site = container_site(user)
+    except PortalError:
+        raise PortalError("OwnerSiteUnavailable") from None
+    try:
+        if profile not in container_profiles(site, catalog):
+            raise PortalError("ProfileNotApproved")
+        if not _attestation.enabled(site):
+            raise PortalError("ConfidentialAttestationNotApproved")
+    except PortalError:
+        raise
+    except Exception:
+        raise PortalError("OwnerSiteUnavailable") from None
+    try:
+        _preflight.verify_profile_image_access(site, profile, catalog)
+    except _preflight.PreflightError as exc:
+        raise PortalError(exc.reason) from None
+    check_workspace_preflight(k8s, user, site, "kata", profile, catalog)
+    try:
+        trustee_config_reference(site)
+    except PortalError:
+        raise PortalError("TrusteeReferenceRejected") from None
+    try:
+        references = approved_credential_references(site, user, profile, catalog[profile])
+        if not references:
+            raise PortalError("CredentialReferenceRejected")
+        vault = vault_client()
+        for path in references.values():
+            if not vault.metadata_exists(path):
+                raise PortalError("VaultCredentialReferenceUnavailable")
+    except PortalError:
+        raise
+    except Exception:
+        raise PortalError("VaultCredentialReferenceUnavailable") from None
+    return {
+        "ready": True,
+        "mode": "kata",
+        "profile": profile,
+        "message": "Confidential Kata readiness passed. No workspace was created.",
+    }
+
+
+SAFE_READINESS_CODES = frozenset(_preflight.CHECK_REASONS.values()) | frozenset({
+    "ProfileNotApproved", "KataModeDisabled", "OwnerSiteUnavailable",
+    "ConfidentialAttestationNotApproved", "TrusteeReferenceRejected",
+    "CredentialReferenceRejected", "VaultCredentialReferenceUnavailable",
+    "WorkloadImageApprovalMissing", "WorkloadImageApprovalInvalid",
+    "WorkloadImageNotNamespaceAccessible", "RuntimeClassApprovalMissing",
+    "RuntimeClassUnavailable", "RuntimeClassNameMismatch", "RuntimeClassIdentityMismatch",
+    "RuntimeClassHandlerMismatch", "RuntimeClassNotAttachable", "RuntimeClassSchedulingInvalid",
+    "RuntimeClassApprovalInvalid", "RuntimeClassPlacementChanged", "BoundaryNamespaceUnavailable",
+    "BoundaryApprovalIdentityMismatch", "BoundaryApprovalInvalid", "BoundaryApprovalMissing",
+    "BoundaryApprovalChanged", "BoundaryPolicyUnavailable", "TrusteeConfigurationRejected",
+    "TrusteeRolloutReferenceRejected", "TrusteeResourceMountRejected", "TrusteeTrustRejected",
+    "TrusteeReachabilityUnavailable", "TrusteeEndpointRejected", "TrusteeUnavailable",
+    "ReferenceValuesRejected", "AttestationConfigurationRejected", "AttestationApprovalMissing",
+    "AttestationApprovalChanged", "AttestationQualificationMissing", "AttestationLaunchPolicyRequired",
+    "AttestationPolicyRejected", "AttestationDependencyUnavailable", "AttestationDriverUnavailable",
+    "AttestationIdentityClaimUnavailable", "ConfidentialRuntimeUnavailable", "CredentialResourceUnavailable",
+    "CredentialResourceRejected", "CredentialRefreshUnsupported", "ImageSignaturePolicyRejected",
+    "GuestImagePolicyKeyRejected", "ConfidentialStorageRuntimePackageUnavailable",
+    "ConfidentialStoragePlanRejected", "ConfidentialStorageRegistrationRejected",
+    "ConfidentialStorageBoundaryRejected", "ConfidentialStorageBoundaryChanged",
+    "ConfidentialStorageRoleRejected", "ConfidentialStoragePlanRejected",
+})
+SAFE_BOUNDARY_KEYS = frozenset({"validation", "binding", "sandboxPlacement", "sandboxPlacementBinding"})
+
+
+def readiness_reason(error):
+    """Return only a known safe reason code from a read-only readiness check."""
+    message = str(error)
+    match = re.fullmatch(
+        r"(?:Workspace|Kata) preflight failed: ([A-Za-z][A-Za-z0-9._-]*)(?::([A-Za-z][A-Za-z0-9._-]*))?",
+        message,
+    )
+    if match:
+        code, detail = match.groups()
+        if code in SAFE_READINESS_CODES and (detail is None or detail in SAFE_BOUNDARY_KEYS):
+            return code + (":" + detail if detail else "")
+        return "ReadinessCheckUnavailable"
+    if message in SAFE_READINESS_CODES:
+        return message
+    return "ReadinessCheckUnavailable"
+
+
 def is_deleting(cm):
     return (cm["metadata"].get("labels") or {}).get(DELETING_LABEL) == "true"
 
@@ -2367,6 +2460,7 @@ def serve():
         def _status(self, url):
             """GET /status/run/<pipelinerun>[?wait=S][&assert=1]
             GET /status/workspace[?for=<stage>&wait=S][&assert=ready][&user=<u>, admins]
+            GET /status/preflight?mode=kata&profile=kata-data-science
 
             For the caller named by the Backstage token in X-Saw-Token. wait
             holds the answer until the run ends / the stage is reached / it
@@ -2386,7 +2480,21 @@ def serve():
             try:
                 k8s = kube()
                 parts = url.path.split("/")
-                if len(parts) == 4 and parts[2] == "run":
+                if url.path == "/status/preflight":
+                    if (set(query) - {"mode", "profile"}
+                            or len(query.get("mode", ["kata"])) != 1
+                            or len(query.get("profile", [])) != 1
+                            or arg("mode", "kata") != "kata"
+                            or arg("profile") not in catalog):
+                        return self._send(400, {"error": "invalid readiness request"})
+                    try:
+                        body = confidential_kata_readiness(k8s, caller, arg("profile"), catalog)
+                    except PortalError as exc:
+                        return self._send(422, {"ready": False, "reason": readiness_reason(exc)})
+                    except Exception:
+                        return self._send(503, {"ready": False, "reason": "ReadinessCheckUnavailable"})
+                    return self._send(200, body)
+                elif len(parts) == 4 and parts[2] == "run":
                     task = arg("task") or None
                     body = wait_for(lambda: run_status(k8s, ns, parts[3], caller, task),
                                     lambda r: r["done"], wait)

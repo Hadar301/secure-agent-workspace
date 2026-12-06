@@ -1,0 +1,28 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: check-confidential-kata-readiness
+  title: Check confidential Kata readiness
+  description: Read-only checks for your approved confidential Kata workspace. This check creates no workspace and stores no credentials.
+  tags: [openshell, secure-agent-workspace, confidential, kata, preflight]
+spec:
+  owner: user:default/admin
+  type: agent-workspace
+  parameters:
+  - title: Readiness check
+    required: [profile]
+    properties:
+      profile:
+        title: Workspace profile
+        type: string
+        enum: [kata-data-science]
+        default: kata-data-science
+  steps:
+  - id: preflight
+    name: Check confidential Kata prerequisites
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/saw-status/preflight?mode=kata&profile=${{ parameters.profile }}
+      headers: {X-Saw-Token: '${{ secrets.backstageToken }}'}
+      timeout: 90000

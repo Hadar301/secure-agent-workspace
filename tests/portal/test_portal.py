@@ -842,6 +842,79 @@ def test_vault_reference_metadata_probe_does_not_read_data(portal, world):
             vault.metadata_exists(path)
 
 
+def test_confidential_kata_readiness_checks_vault_metadata_without_writes(portal, monkeypatch):
+    site = synthetic_preflight_site(portal, {
+        "subject": "478fdd1f-8db9-41e8-97ad-b563215c89e9",
+        "automaticEnrollment": {"approvedProfiles": {"kata-data-science": "a" * 64}},
+    }, "kata")
+    site["attestation"] = {"enabled": True}
+    path = "secret/data/hub/saw-alice/credentials/inference"
+    metadata_reads = []
+
+    class VaultProbe:
+        writes = 0
+
+        def metadata_exists(self, reference):
+            metadata_reads.append(reference)
+            return reference == path
+
+        def write(self, *_args, **_kwargs):
+            self.writes += 1
+            raise AssertionError("readiness must not write Vault data")
+
+    vault = VaultProbe()
+    monkeypatch.setenv("SAW_DEPLOYMENT_MODES", '["vm", "kata"]')
+    monkeypatch.setattr(portal, "container_site", lambda user: site)
+    monkeypatch.setattr(portal._attestation, "enabled", lambda _: True)
+    monkeypatch.setattr(portal._preflight, "verify_profile_image_access", lambda *args: None)
+    monkeypatch.setattr(portal, "check_workspace_preflight", lambda *args: None)
+    monkeypatch.setattr(portal, "trustee_config_reference", lambda _: {"path": "approved"})
+    monkeypatch.setattr(portal, "approved_credential_references", lambda *args: {"inference": path})
+    monkeypatch.setattr(portal, "vault_client", lambda: vault)
+    catalog = portal.load_catalog(str(CATALOG))
+
+    result = portal.confidential_kata_readiness(object(), "alice", "kata-data-science", catalog)
+
+    assert result == {
+        "ready": True,
+        "mode": "kata",
+        "profile": "kata-data-science",
+        "message": "Confidential Kata readiness passed. No workspace was created.",
+    }
+    assert metadata_reads == [path]
+    assert vault.writes == 0
+
+
+@pytest.mark.parametrize("error, expected", [
+    ("Kata preflight failed: RuntimeClassApprovalMissing", "RuntimeClassApprovalMissing"),
+    ("Workspace preflight failed: NetworkPolicyRejected", "NetworkPolicyRejected"),
+    ("Workspace preflight failed: BoundaryApprovalChanged:validation", "BoundaryApprovalChanged:validation"),
+    ("VaultCredentialReferenceUnavailable", "VaultCredentialReferenceUnavailable"),
+    ("SensitiveCredentialValue123", "ReadinessCheckUnavailable"),
+    ("Workspace preflight failed: raw-value123", "ReadinessCheckUnavailable"),
+])
+def test_readiness_reason_returns_only_fixed_codes(portal, error, expected):
+    assert portal.readiness_reason(portal.PortalError(error)) == expected
+
+
+def test_readiness_endpoint_is_authenticated_and_read_only(status_call, portal, monkeypatch):
+    fake, get = status_call
+    calls = []
+    monkeypatch.setattr(portal, "confidential_kata_readiness",
+                        lambda k8s, user, profile, catalog: calls.append((user, profile)) or {
+                            "ready": True, "mode": "kata", "profile": profile,
+                            "message": "Confidential Kata readiness passed. No workspace was created.",
+                        })
+    before = (len(fake.vault_writes), set(fake.objects))
+
+    code, body = get("/status/preflight?mode=kata&profile=kata-data-science")
+    assert code == 200 and body["ready"]
+    assert calls == [("alice", "kata-data-science")]
+    assert get("/status/preflight?mode=vm&profile=kata-data-science")[0] == 400
+    assert get("/status/preflight?mode=kata&profile=kata-data-science", user=None)[0] == 401
+    assert before == (len(fake.vault_writes), set(fake.objects))
+
+
 def test_the_owner_comes_from_the_token_not_the_form(portal, world):
     fake, signer = world
     fake.request("saw-req-1", ds_request(signer, owner="bob"))

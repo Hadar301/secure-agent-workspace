@@ -14,6 +14,10 @@ data:
   create-confidential-kata-workspace.yaml: |
 {{ include "openshell-rhdh.createTemplate" (dict "root" . "path" "files/create-confidential-kata-workspace.yaml" "confidential" true) | indent 4 }}
   {{- end }}
+  {{- if has "kata" (include "openshell-rhdh.deploymentModes" . | fromJsonArray) }}
+  check-confidential-kata-readiness.yaml: |
+{{ .Files.Get "files/check-confidential-kata-readiness.yaml" | indent 4 }}
+  {{- end }}
   {{- if or (has "container" (include "openshell-rhdh.deploymentModes" . | fromJsonArray)) (has "kata" (include "openshell-rhdh.deploymentModes" . | fromJsonArray)) }}
   set-workspace-state.yaml: |
 {{ include "openshell-rhdh.readinessTemplate" (dict "root" . "template" (.Files.Get "files/set-workspace-state.yaml" | fromYaml)) | indent 4 }}

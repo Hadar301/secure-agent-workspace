@@ -868,7 +868,6 @@ def test_kata_preflight_read_access_includes_the_rhdh_generator():
                               "validatingadmissionpolicybindings",
                           })
     assert admission_rule["verbs"] == ["get"]
-
     binding = one(docs, "ClusterRoleBinding", "saw-portal-kata-preflight")
     subjects = {(subject["kind"], subject["name"], subject["namespace"])
                 for subject in binding["subjects"]}
@@ -882,6 +881,30 @@ def test_kata_preflight_read_access_includes_the_rhdh_generator():
                              "resources": ["subscriptions", "clusterserviceversions"], "verbs": ["list"]}]
     olm_binding = one(docs, "RoleBinding", "saw-portal-osc-preflight")
     assert olm_binding["subjects"] == binding["subjects"]
+
+
+@pytest.mark.ci_external
+def test_confidential_kata_readiness_template_is_read_only():
+    docs = render("--set-json", 'portal.deploymentModes=["vm","kata"]')
+    templates = one(docs, "ConfigMap", "saw-rhdh-templates")["data"]
+    form = yaml.safe_load(templates["check-confidential-kata-readiness.yaml"])
+
+    assert form["metadata"]["name"] == "check-confidential-kata-readiness"
+    assert [step["input"]["method"] for step in form["spec"]["steps"]] == ["GET"]
+    assert len(form["spec"]["steps"]) == 1
+    step = form["spec"]["steps"][0]
+    assert step["input"]["path"] == \
+        "/proxy/saw-status/preflight?mode=kata&profile=${{ parameters.profile }}"
+    assert step["input"]["headers"] == {"X-Saw-Token": "${{ secrets.backstageToken }}"}
+    assert "api_key" not in str(form).lower()
+    assert "request" not in str(form["spec"]["steps"][0]["input"]["path"]).lower()
+
+
+@pytest.mark.ci_external
+def test_confidential_kata_readiness_template_is_absent_without_kata_mode():
+    docs = render("--set-json", 'portal.deploymentModes=["vm"]')
+    templates = one(docs, "ConfigMap", "saw-rhdh-templates")["data"]
+    assert "check-confidential-kata-readiness.yaml" not in templates
 
 
 @pytest.mark.ci_external
