@@ -3,9 +3,9 @@
 # See docs/trustee-credential-bridge.md before adding immutable registration IDs.
 trustee:
   credentialBridge:
-    # Keep the bridge available while retiring synthetic test resources.
-    # Add owner mappings only after the confidential owner contract passes.
-    enabled: true
+    # No registration is approved for staged credentials yet.
+    # Enable the bridge only after a complete owner contract passes.
+    enabled: false
     installationID: 4453b680-e62c-4e3c-a6a2-8453f8f00831
     egress:
       apiServerEndpoints:
