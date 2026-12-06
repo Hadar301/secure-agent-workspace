@@ -3115,3 +3115,37 @@ object references. It must include restrictive launch policies, Trustee and
 KBS references, image-signature policy, reference values, qualification, and
 the required driver images and revisions. Then rerun the GET-only readiness
 template. Require `ready=true` before the credential-free initializer test.
+
+### Live status after refresh (2026-12-06)
+
+- Fetched `upstream/main` at `df5f8851`. It is already an ancestor of the
+  feature branch. Fetched the current feature branch at `aa5c3653`, which is
+  also the live Argo revision. No newer `main` commits need merging.
+- Argo reports `openshell-rhdh`, `saw-trustee`, and `saw-users` Synced and
+  Healthy at `aa5c3653`. The Kata runtime classes are present. `KataConfig`
+  reports one installed and ready node.
+- OLM reported Trustee CSV `Failed: TooManyOperatorGroups`. An older,
+  unmanaged OperatorGroup duplicated the Argo-managed group. The old group was
+  removed. Trustee CSV `trustee-operator.v1.2.1` then returned to `Succeeded`
+  at `2026-12-06T10:48:32Z`; its controller is Ready 1/1.
+- The RHDH GET-only readiness task
+  `93e4a21f-55ee-4831-8eae-336f7543af4b` returned
+  `ConfidentialAttestationNotApproved`. The site record does not enable
+  attestation. This check stops before platform, Trustee, Vault, or
+  registration checks. The RHDH confidential create form remains disabled.
+- `kata-data-science` remains a profile option. This does not approve the
+  owner's confidential site contract. Do not submit a workspace request.
+- Namespace `saw-hacohen` has no Pods or Jobs. Its three 1 GiB claims remain
+  Bound. No provider credential, workspace request, or confidential VM was
+  used during this check.
+- After rebasing the two local test commits onto `aa5c3653`, the portal suite
+  passed 247 tests and the confidential launch CLI suite passed 15 tests.
+  The first combined run exposed four fixtures that omitted the required
+  `attestation.references` map. The fixtures were corrected and the full
+  portal suite passed.
+
+**Next gate:** build and review the complete schema-v2 approval for `hacohen`
+from current public references and measurements. Do not enable attestation
+with a boolean-only change. Rerun the GET-only readiness check and require
+`ready=true`. Then review a fresh, time-limited approval before launching the
+credential-free initializer.
