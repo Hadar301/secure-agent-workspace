@@ -22,8 +22,9 @@ qualified.
   values.
 - The owner namespace `saw-hacohen` is present with registration
   `db18e82a3701f9d5`. No Pod or Job is present. The `kata-remote` RuntimeClass
-  has the expected handler and the live placement digest
-  `e790c99472d2141123eed5a068b49811d1beb5661272c1f552654c2241482de7`.
+  has handler `kata-remote`, the attachable label, and canonical live placement
+  digest
+  `8e9def2db3b24635eca0de86999883a955f84585ee32bccde8a775e03e7aa1db`.
 - The `saw-workspaces-generator` mounts the Secret
   `saw-portal-container-sites` for owner approvals; no ConfigMap is expected.
   The latest reviewed owner entry has only `automaticEnrollment` and
@@ -56,6 +57,43 @@ qualified.
   gate closed. Require a new per-Pod, time-limited launch approval before any
   credential-free VM. Do not submit a real workspace request until guest
   qualification and RHDH readiness pass.
+
+### Read-only continuation (2026-12-06)
+
+- The ARO API is reachable through its IP with the API hostname as TLS server
+  name. The `saw-hacohen` namespace has no Pods or Jobs, and its event list has
+  no current policy or launch events. The qualification ConfigMap remains
+  empty.
+- The owner entry in `saw-portal-container-sites` has only
+  `automaticEnrollment` and `kataRuntimeClass`. It has no attestation object,
+  stack approval, bootstrap egress, confidential storage contract, credential
+  references, or Trustee bridge resources. Its profile approval and canonical
+  `kata-remote` UID/hash are present.
+- The live Trustee bridge ConfigMap is `saw-trustee-bridge`. The bridge is
+  disabled and has zero registration resource mappings. Do not use the earlier
+  guessed ConfigMap name `saw-trustee-bridge-29934095`.
+- Argo reports `openshell-rhdh` Synced and Healthy at
+  `bfa9d9be3a03fad51c347438dd21e936790c9b9e`. This is behind the current
+  source/documentation head `5ac983bb`; no manual sync was requested. The
+  branch changes after the live revision do not qualify an image or enable a
+  workspace.
+- The prior `azure-disk-helper` `CreateContainerRequest` rejection still has
+  no exact OCI field or policy predicate. No Pod, Job, or event is available
+  now to inspect. A sanitized query found 15 retained kubelet messages with a
+  generic helper-policy denial and no `SAW_POLICY_CHECK` marker. The CRI-O
+  query had no matching lines. Do not broaden the measured policy to make the
+  helper pass. The focused local executable policy tests also skipped because
+  OPA is not installed in this shell. Capture the safe markers and matching
+  request identity during the next separately approved credential-free
+  initializer, and run the executable tests in an environment with the pinned
+  OPA CLI before treating the source fixtures as verified.
+- No cluster resource changed. No API key was used, and no VM or workspace was
+  created.
+
+The next gate is a reviewed owner contract built from fresh live references,
+followed by source-bound image approval and a new, time-limited per-Pod
+initializer review. The owner contract is incomplete, so do not create a
+workspace yet.
 
 ### Browser-proof helper isolation (2026-12-06)
 
