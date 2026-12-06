@@ -3,6 +3,41 @@
 Status: implementation in progress. The real NVIDIA workspace is not yet
 qualified.
 
+## Latest continuation (2026-12-06)
+
+This section records the latest read-only checks. It supersedes earlier
+same-day status where paths or revisions differ.
+
+- `upstream/main` at `df5f88514c585a6fdc48bbd3fecc0c44e10d94a9` is an ancestor
+  of feature revision `861a4e7a023489a418db7f6faeffa26e1794b503`. No main
+  changes need merging. The only file changed after the live Argo revision is
+  this runbook.
+- Argo reports `openshell-rhdh` Synced and Healthy at
+  `e64e93eea7020dec5f5a4135c4b33c076d125c7f`. No sync was requested.
+- The live `saw-hacohen` namespace is Active. It has no Pods or Jobs. Its
+  three reserved PVCs are Bound.
+- The owner Secret's filtered field-path check found only the approved
+  `kata-data-science` profile and `kataRuntimeClass` name, UID, and digest.
+  The confidential owner contract is not present.
+- The qualification ConfigMap is in `trustee-operator-system`, not
+  `saw-hacohen`. It exists with an empty data map. The Trustee KbsConfig is
+  Ready. The Trustee bridge ConfigMap is present, but it is disabled and has
+  zero registration resources.
+- Four AMD64 image candidates exist only in local Podman storage. Their
+  digests match the recorded local build results. They have not been
+  published or signed. The source lock still says `blocked`; all qualified
+  image and reference fields remain unset.
+- No credentials, image signatures, owner contract, workspace, or VM were
+  created or changed during this check.
+
+The exact candidate digests and publication limits are in
+[`confidential-image-publication-review-2026-12-06.md`](confidential-image-publication-review-2026-12-06.md).
+The next action needs approval for those four exact payloads. Publication
+alone will not qualify them. After publication, rebuild the owner contract
+from current live object identities and candidate digests. Keep qualification
+empty and the RHDH confidential template disabled until a fresh,
+time-limited, credential-free initializer passes.
+
 ## Checkpoint (2026-12-06)
 
 - The browser-proof source change is pushed in `c5530942`. `origin/main` and
