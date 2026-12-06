@@ -4,6 +4,30 @@ Status: implementation in progress. Deployment requires restrictive launch
 policies and verified platform approvals. The real NVIDIA workspace is not yet
 qualified.
 
+## Checkpoint (2026-12-06)
+
+- The current source branch is `feat/aro-confidential-kata` at `9888e92`. Two
+  focused local suites pass: storage and confidential-contract checks report
+  441 passed and 2 skipped; RHDH, Kata, Trustee, launch-CLI, and bridge checks
+  report 193 passed. The launch-CLI fixtures now include the Azure user-data
+  budget derived from the measured init-data. The production validator did not
+  change.
+- The last successful read-only cluster query reported the Argo applications
+  as Synced and Healthy at revision `aa5c365`. That revision is not present in
+  the current local Git refs, so its source cannot yet be matched to this
+  branch. The same query found no Pod or Job in `saw-hacohen`; its three
+  workspace, gate, and audit claims remain Bound.
+- A later API request failed because `api.r7qdkbk9.westus.aroapp.io` did not
+  resolve from this Mac. The current Argo state and live admission policy could
+  not be rechecked. No cluster resource changed.
+- The latest RHDH readiness result was `ready=false` with
+  `ConfidentialAttestationNotApproved`. No workspace request was submitted.
+  No provider credential or VM was used.
+- Next, restore API DNS, verify the Argo source revision and the live helper
+  admission policy, then prepare a fresh credential-free guest test with new
+  per-Pod and time-limited launch approvals. Create a real workspace only after
+  the guest qualification, owner approval, and RHDH readiness checks pass.
+
 ## Integration status (2026-12-03)
 
 PR #178 and PR #180 are merged. The `feat/aro-confidential-kata` branch contains

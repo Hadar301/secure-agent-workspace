@@ -135,7 +135,8 @@ def measurement(setup):
     request = cli.execute(s.planned_args('plan-instance'), s.client)
     review = {'schemaVersion': 1, 'request': request, 'checkedAt': '2026-01-01T00:00:00Z',
         'expiresAt': '2026-01-01T00:05:00Z', 'checks': {k: True for k in cli.launch.CHECKS},
-        'references': copy.deepcopy(s.references)}
+        'references': copy.deepcopy(s.references),
+        'azureUserDataBudget': cli.launch.azure_userdata_budget(s.initdata.read_text())}
     path = s.directory / 'measurement.json'
     path.write_text(json.dumps(review))
     return path, cli.attestation.digest(review), review
@@ -152,9 +153,11 @@ def final_review(setup):
     sha, _ = publish(setup)
     cli.execute(setup.planned_args('stage', '--measurement-review-sha256', sha), setup.client)
     snapshot = cli.execute(setup.args('capture', '--pod', 'notebook'), setup.client)
+    encoded = setup.objects[setup.pod]['metadata']['annotations'][cli.attestation.ANNOTATION]
     review = {'schemaVersion': 1, 'request': snapshot['request'], 'checkedAt': '2026-01-01T00:00:00Z',
         'expiresAt': '2026-01-01T00:05:00Z', 'checks': {k: True for k in cli.launch.CHECKS},
-        'references': {**setup.references, 'instanceApproval': snapshot['instanceApproval']}}
+        'references': {**setup.references, 'instanceApproval': snapshot['instanceApproval']},
+        'azureUserDataBudget': cli.launch.azure_userdata_budget(encoded)}
     path = setup.directory / 'release.json'
     path.write_text(json.dumps(review))
     return setup.args('release', '--pod', 'notebook', '--approval', str(path), '--approved-sha256', cli.attestation.digest(review))
