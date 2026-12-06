@@ -5,25 +5,26 @@ qualified.
 
 ## Checkpoint (2026-12-06)
 
-- The pushed feature revision is `dc7f00d1`. `origin/main` and `upstream/main`
+- The pushed feature revision is `c5530942`. `origin/main` and `upstream/main`
   are both `df5f8851`, which is an ancestor of the feature revision. No merge
   was needed. The current worktree is detached at the feature commit.
 - The focused confidential preparation suite passed 38 tests. The suite
   checks approval of a privileged owner namespace, exact SCC and RBAC scope,
   policy identity and generation, and denial cases. The checker is a local
   preparation tool. Argo does not deploy it.
-- The latest recorded read-only Argo check found `openshell-rhdh` Synced and
-  Healthy at `ac55901f`, before the later documentation-only commits. No
-  manual refresh or sync was triggered. The preparation checker remains a
-  local tool and is not part of the running chart.
+- A read-only check after the push found `openshell-rhdh` Synced and Healthy
+  at `c5530942`. No workspace launch was
+  triggered. The preparation checker remains a local tool and is not part of
+  the running chart.
 - The owner namespace `saw-hacohen` is present with registration
   `db18e82a3701f9d5`. No Pod or Job is present. The `kata-remote` RuntimeClass
   has the expected handler and the live placement digest
   `e790c99472d2141123eed5a068b49811d1beb5661272c1f552654c2241482de7`.
-- A filtered read of the live owner site found only `automaticEnrollment`
-  and `kataRuntimeClass`. It has no complete confidential attestation contract
-  or `confidentialNamespaceSecurity` approval. The last GET-only RHDH readiness
-  check returned `ConfidentialAttestationNotApproved`.
+- The expected `saw-portal-container-sites` ConfigMap is absent. The last
+  GET-only RHDH readiness check returned `ConfidentialAttestationNotApproved`.
+- A fresh read found the owner namespace Active, with no Pods or Jobs. Its
+  workspace, gate, and audit PVCs are Bound. The qualification ConfigMap has
+  zero data entries. The owner still has no live qualification record.
 - The saved local preparation values use a different registration and
   installation ID. A temporary copy was adjusted to the live reservation,
   RuntimeClass, cluster domain, and existing lab storage class. The
@@ -57,8 +58,8 @@ Podman built the local image
 allowlisted source context and digest-pinned public bases. The image ID is
 `5190381381e4a4fec6e3c82ff6ebfd5753564e9bd12040f50ada86b9c7b8e508`. This
 image is local only. It is not signed, published, deployed, or qualified in a
-guest. No provider credential or cluster resource was used. The browser-proof
-change remains uncommitted in the current worktree.
+guest. No provider credential or cluster resource was used. The source change
+is committed in `c5530942`; the image remains local and unqualified.
 
 ## Integration status (2026-12-03)
 
