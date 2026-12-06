@@ -5,9 +5,9 @@ qualified.
 
 ## Checkpoint (2026-12-06)
 
-- The pushed feature revision is `c5530942`. `origin/main` and `upstream/main`
-  are both `df5f8851`, which is an ancestor of the feature revision. No merge
-  was needed. The current worktree is detached at the feature commit.
+- The browser-proof source change is pushed in `c5530942`. `origin/main` and
+  `upstream/main` are both `df5f8851`, which is an ancestor of the feature
+  branch. No merge was needed. The current worktree is detached.
 - The focused confidential preparation suite passed 38 tests. The suite
   checks approval of a privileged owner namespace, exact SCC and RBAC scope,
   policy identity and generation, and denial cases. The checker is a local
@@ -20,11 +20,19 @@ qualified.
   `db18e82a3701f9d5`. No Pod or Job is present. The `kata-remote` RuntimeClass
   has the expected handler and the live placement digest
   `e790c99472d2141123eed5a068b49811d1beb5661272c1f552654c2241482de7`.
-- The expected `saw-portal-container-sites` ConfigMap is absent. The last
+- The `saw-workspaces-generator` mounts the Secret
+  `saw-portal-container-sites` for owner approvals; no ConfigMap is expected.
+  The latest reviewed owner entry has only `automaticEnrollment` and
+  `kataRuntimeClass`, with no complete confidential contract. The last
   GET-only RHDH readiness check returned `ConfidentialAttestationNotApproved`.
 - A fresh read found the owner namespace Active, with no Pods or Jobs. Its
   workspace, gate, and audit PVCs are Bound. The qualification ConfigMap has
   zero data entries. The owner still has no live qualification record.
+- The retained ARO denial does not include the rejected OCI field or Rego
+  predicate. Normalized helper fixtures pass the source policy tests, but they
+  do not match the captured ARO request. The deployed diagnostic labels have
+  not been exercised by a new initializer. Do not retry without a fresh
+  per-Pod approval and a new bounded, credential-free launch review.
 - The saved local preparation values use a different registration and
   installation ID. A temporary copy was adjusted to the live reservation,
   RuntimeClass, cluster domain, and existing lab storage class. The
