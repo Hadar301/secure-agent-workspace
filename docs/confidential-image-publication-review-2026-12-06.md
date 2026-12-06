@@ -22,6 +22,8 @@ publish older tags does not approve these image digests.
 
 The destination for each tag is
 `quay.io/hacohen/saw-confidential-gateway:<tag>`.
+An anonymous registry v2 check returned HTTP 404 for all four tags on
+2026-12-06. Recheck immediately before publication.
 
 ## Source and test record
 
