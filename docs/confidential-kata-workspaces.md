@@ -2905,3 +2905,40 @@ Trustee grant have expired.
   after review.
 - No workspace was registered. No VM launched. No provider credential was
   read or staged.
+
+### Live checkpoint (2026-12-06)
+
+- Fetched upstream `main` at `df5f8851`. It is an ancestor of
+  `feat/aro-confidential-kata`; no merge was needed. Commit `02c5e376`
+  contains the PR #180 bridge integration and is the current branch head.
+- Argo reports the SAW applications Synced and Healthy at `02c5e376`. RHDH
+  and the SAW portal are available. The RHDH home page shows no workspace.
+- `kata-remote` exists with the approved handler and `kata-oc` selector.
+  Trustee runs in Restricted mode and its KBS Deployment is Ready.
+- Namespace `saw-hacohen` is a canary reservation. It has the three retained
+  1 GiB claims in `Bound` state. It has no Pod, Job, or SAW workspace registry
+  ConfigMap. The launch-approval ConfigMap has only its public header fields;
+  it has no current per-Pod measurement approval.
+- The owner site has the Kata RuntimeClass approval, but it has no confidential
+  attestation approval, Vault credential references, or storage contract.
+  `global.confidential.enabled` and
+  `trustee.credentialBridge.enabled` remain false. Argo has no `saw-trustee`
+  Application, and the Trustee namespace has no bridge `SecretStore` or
+  `ExternalSecret`. The existing KBS resource is not the new registration-
+  specific bridge resource.
+- A source-only change added the PR #180 bridge mapping and readiness checks.
+  The targeted suite passed 588 tests; the native resolver suite passed 13.
+  Those results do not qualify a live credential release.
+- The previous initializer Pod and its one-time launch grant are gone or
+  expired. The previous guest run rejected the storage helper. The reviewed
+  helper policy fix is now in the deployed source, but no new guest has tested
+  it.
+
+**Do not create a workspace yet.** The Kata profile is visible in RHDH, but
+confidential enrollment is not approved for this owner. First prepare the
+reserved owner contract and bridge mapping, deploy the SAW Trustee application,
+stage a synthetic Vault value, and verify the ExternalSecret, KBS membership,
+and Trustee rollout. Then run the read-only confidential Kata readiness check.
+In parallel, rebuild the initializer boundary and measurement for a fresh Pod;
+the prior Pod approval and launch grant cannot be reused. Request a new,
+time-limited launch approval before starting that credential-free guest test.
