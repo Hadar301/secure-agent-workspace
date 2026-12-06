@@ -38,6 +38,24 @@ spec:
       gpu:
         enabled: false
         count: 1
+    - name: apf186-harness
+      type: openclaw
+      enabled: true
+      image: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+      providers:
+        - nvidia
+      harnessRef:
+        name: ds-default
+      inference:
+        providerRef: nvidia
+        model:
+          secretKeyRef:
+            name: inference
+            key: model
+          default: nvidia/nemotron-3.5-lightning-30b-a3b
+          title: Model (APF harness test)
+      ui:
+        route: false
     - name: toolbox
       type: generic
       enabled: false

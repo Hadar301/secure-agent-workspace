@@ -23,3 +23,11 @@ landlock:
 process:
   run_as_user: sandbox
   run_as_group: sandbox
+
+network_policies:
+  apf186_revision_probe:
+    name: apf186-revision-probe
+    endpoints:
+      - {host: apf186-revision-probe.invalid, port: 443}
+    binaries:
+      - {path: /usr/bin/true}
