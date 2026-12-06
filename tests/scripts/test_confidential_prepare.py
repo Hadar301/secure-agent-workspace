@@ -51,6 +51,7 @@ class Cluster:
         }
         self.creates = []
         self.reads = []
+        self.can_i_calls = []
         for obj in resources:
             self.put(obj)
 
@@ -68,6 +69,9 @@ class Cluster:
 
     def command(self, *args):
         assert args[:2] == ("auth", "can-i")
+
+    def can_i(self, verb, resource, namespace, subject):
+        self.can_i_calls.append((verb, resource, namespace, subject))
 
     def create(self, obj, dry_run=False):
         self.creates.append((copy.deepcopy(obj), dry_run))
@@ -171,6 +175,107 @@ def test_platform_failure_stops_before_writes(setup, fault):
         cluster.command = forbidden
     with pytest.raises((prepare.Error, prepare.install.preflight_checks.PreflightError)):
         prepare.prepare(cluster, config, user, resources, apply=True)
+    assert cluster.creates == []
+
+
+def _privileged_namespace_fixture(config, user, runtime):
+    resources = prepare.plan(config, user, render)
+    namespace = next(r for r in resources if r["kind"] == "Namespace")
+    namespace = copy.deepcopy(namespace)
+    namespace["metadata"]["uid"] = "33333333-3333-4333-8333-333333333333"
+    namespace["metadata"]["labels"]["pod-security.kubernetes.io/enforce"] = "privileged"
+    cluster = Cluster(runtime, [namespace])
+
+    scc = {"apiVersion": "security.openshift.io/v1", "kind": "securitycontextconstraints",
+           "metadata": {"name": "alice-guest", "uid": "44444444-4444-4444-8444-444444444444"},
+           "allowPrivilegedContainer": True, "users": [], "groups": [],
+           "volumes": ["configMap", "persistentVolumeClaim", "secret"]}
+    role_name = "saw-confidential-initializer-scc"
+    role = {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "role",
+            "metadata": {"name": role_name, "namespace": "saw-alice",
+                         "uid": "55555555-5555-4555-8555-555555555555"},
+            "rules": [{"apiGroups": ["security.openshift.io"],
+                       "resources": ["securitycontextconstraints"],
+                       "resourceNames": [scc["metadata"]["name"]], "verbs": ["use"]}]}
+    binding = {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "rolebinding",
+               "metadata": {"name": role_name, "namespace": "saw-alice",
+                            "uid": "66666666-6666-4666-8666-666666666666"},
+               "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": role_name},
+               "subjects": [{"kind": "ServiceAccount", "name": "storage-workspace", "namespace": "saw-alice"}]}
+    cluster.put(scc)
+    cluster.put(role)
+    cluster.put(binding)
+    role_binding_content = {"roleRef": binding["roleRef"], "subjects": binding["subjects"]}
+    approval = {"namespaceUID": namespace["metadata"]["uid"], "serviceAccount": "storage-workspace",
+                "scc": {"name": scc["metadata"]["name"], "uid": scc["metadata"]["uid"],
+                        "sha256": prepare.install.preflight_checks.fingerprint(
+                            {k: v for k, v in scc.items() if k not in {"apiVersion", "kind", "metadata"}})},
+                "role": {"name": role_name, "uid": role["metadata"]["uid"],
+                         "sha256": prepare.install.preflight_checks.fingerprint(role["rules"])},
+                "roleBinding": {"name": role_name, "uid": binding["metadata"]["uid"],
+                                "sha256": prepare.install.preflight_checks.fingerprint(role_binding_content)},
+                "policies": []}
+    for index, suffix in enumerate(("runtime", "bootstrap-v3", "storage-v3", "runtime-launch-writer"), start=7):
+        name = "saw-saw-alice-" + suffix
+        policy_spec = {"failurePolicy": "Fail", "matchConstraints": {
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "saw-alice"}}}}
+        policy = {"apiVersion": "admissionregistration.k8s.io/v1", "kind": "validatingadmissionpolicy",
+                  "metadata": {"name": name, "uid": f"{index:08d}-0000-4000-8000-000000000000", "generation": 1},
+                  "spec": policy_spec, "status": {"observedGeneration": 1}}
+        policy_binding = {"apiVersion": "admissionregistration.k8s.io/v1", "kind": "validatingadmissionpolicybinding",
+                          "metadata": {"name": name, "uid": f"{index + 10:08d}-0000-4000-8000-000000000000"},
+                          "spec": {"policyName": name, "validationActions": ["Deny"]}}
+        cluster.put(policy)
+        cluster.put(policy_binding)
+        approval["policies"].append({"name": name, "uid": policy["metadata"]["uid"], "generation": 1,
+                                     "sha256": prepare.install.preflight_checks.fingerprint(policy_spec),
+                                     "bindingName": name, "bindingUID": policy_binding["metadata"]["uid"],
+                                     "bindingSHA256": prepare.install.preflight_checks.fingerprint(
+                                         policy_binding["spec"])})
+    config["containerSites"][user["name"]]["confidentialNamespaceSecurity"] = approval
+    return resources, cluster
+
+
+def test_existing_privileged_namespace_requires_and_checks_exact_owner_guards(setup):
+    config, user, runtime = setup
+    resources, cluster = _privileged_namespace_fixture(config, user, runtime)
+    result = prepare.prepare(cluster, config, user, resources)
+    assert result["phase"] == "PreparationChecked"
+    assert cluster.can_i_calls == [("use", "scc/alice-guest", "saw-alice",
+                                    "system:serviceaccount:saw-alice:storage-workspace")]
+    assert all(dry_run for _, dry_run in cluster.creates)
+
+
+@pytest.mark.parametrize("fault", ["missing-approval", "namespace-uid", "scc", "role", "subject",
+                                    "policy-spec", "policy-generation", "binding-action", "permission"])
+def test_privileged_namespace_rejects_missing_or_changed_guard(setup, fault):
+    config, user, runtime = setup
+    resources, cluster = _privileged_namespace_fixture(config, user, runtime)
+    approval = config["containerSites"][user["name"]]["confidentialNamespaceSecurity"]
+    if fault == "missing-approval":
+        del config["containerSites"][user["name"]]["confidentialNamespaceSecurity"]
+    elif fault == "namespace-uid":
+        approval["namespaceUID"] = "77777777-7777-4777-8777-777777777777"
+    elif fault == "scc":
+        cluster.objects[("securitycontextconstraints", "alice-guest", None)]["allowPrivilegedContainer"] = False
+    elif fault == "role":
+        cluster.objects[("role", "saw-confidential-initializer-scc", "saw-alice")]["rules"][0]["verbs"] = ["*"]
+    elif fault == "subject":
+        cluster.objects[("rolebinding", "saw-confidential-initializer-scc", "saw-alice")]["subjects"][0]["name"] = "default"
+    elif fault == "policy-spec":
+        policy = approval["policies"][0]["name"]
+        cluster.objects[("validatingadmissionpolicy", policy, None)]["spec"]["failurePolicy"] = "Ignore"
+    elif fault == "policy-generation":
+        policy = approval["policies"][0]["name"]
+        cluster.objects[("validatingadmissionpolicy", policy, None)]["status"]["observedGeneration"] = 0
+    elif fault == "binding-action":
+        binding = approval["policies"][0]["bindingName"]
+        cluster.objects[("validatingadmissionpolicybinding", binding, None)]["spec"]["validationActions"] = ["Audit"]
+    elif fault == "permission":
+        cluster.can_i = lambda *args: (_ for _ in ()).throw(
+            prepare.Error("ConfidentialPreparationPermissionDenied"))
+    with pytest.raises(prepare.Error):
+        prepare.prepare(cluster, config, user, resources)
     assert cluster.creates == []
 
 

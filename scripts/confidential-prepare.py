@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import uuid
 
 import yaml
 
@@ -94,7 +95,96 @@ def plan(config, user, render):
     return resources
 
 
-def check_existing(desired, observed, user):
+def _valid_uid(value):
+    try:
+        return isinstance(value, str) and str(uuid.UUID(value)) == value
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def _privileged_namespace_approval(site, namespace, observed, cluster):
+    """Require exact SCC and admission approvals for an existing privileged NS."""
+    approval = site.get("confidentialNamespaceSecurity") if isinstance(site, dict) else None
+    required = {"namespaceUID", "serviceAccount", "scc", "role", "roleBinding", "policies"}
+    if (not isinstance(approval, dict) or set(approval) != required
+            or approval.get("namespaceUID") != observed.get("metadata", {}).get("uid")
+            or not _valid_uid(approval.get("namespaceUID"))
+            or approval.get("serviceAccount") != "storage-workspace"):
+        raise Error("ConfidentialPreparationPrivilegedNamespaceRequiresApproval")
+
+    scc_ref, role_ref, binding_ref = (approval.get(key) for key in ("scc", "role", "roleBinding"))
+    refs = (scc_ref, role_ref, binding_ref)
+    if any(not isinstance(ref, dict) or set(ref) != {"name", "uid", "sha256"}
+           or not _valid_uid(ref.get("uid"))
+           or not re.fullmatch(r"[a-f0-9]{64}", str(ref.get("sha256", "")))
+           for ref in refs):
+        raise Error("ConfidentialPreparationPrivilegedNamespaceRequiresApproval")
+    if (role_ref["name"] != "saw-confidential-initializer-scc"
+            or binding_ref["name"] != role_ref["name"]):
+        raise Error("ConfidentialPreparationPrivilegedNamespaceRequiresApproval")
+
+    scc = cluster.get("securitycontextconstraints", scc_ref["name"])
+    role = cluster.get("role", role_ref["name"], namespace)
+    binding = cluster.get("rolebinding", binding_ref["name"], namespace)
+    if not scc or not role or not binding:
+        raise Error("ConfidentialPreparationSecurityBoundaryChanged")
+    scc_content = {key: value for key, value in scc.items()
+                   if key not in {"apiVersion", "kind", "metadata"}}
+    role_binding_content = {"roleRef": binding.get("roleRef"), "subjects": binding.get("subjects")}
+    expected_rule = {"apiGroups": ["security.openshift.io"],
+                     "resources": ["securitycontextconstraints"],
+                     "resourceNames": [scc_ref["name"]], "verbs": ["use"]}
+    expected_subject = {"kind": "ServiceAccount", "name": "storage-workspace", "namespace": namespace}
+    if (scc.get("metadata", {}).get("uid") != scc_ref["uid"]
+            or scc.get("users", []) or scc.get("groups", [])
+            or install.preflight_checks.fingerprint(scc_content) != scc_ref["sha256"]
+            or role.get("metadata", {}).get("uid") != role_ref["uid"]
+            or role.get("rules") != [expected_rule]
+            or install.preflight_checks.fingerprint(role.get("rules")) != role_ref["sha256"]
+            or binding.get("metadata", {}).get("uid") != binding_ref["uid"]
+            or binding.get("roleRef") != {"apiGroup": "rbac.authorization.k8s.io",
+                                          "kind": "Role", "name": role_ref["name"]}
+            or binding.get("subjects") != [expected_subject]
+            or install.preflight_checks.fingerprint(role_binding_content) != binding_ref["sha256"]):
+        raise Error("ConfidentialPreparationSecurityBoundaryChanged")
+    cluster.can_i("use", "scc/" + scc_ref["name"], namespace,
+                  "system:serviceaccount:" + namespace + ":storage-workspace")
+
+    prefix = "saw-" + namespace
+    expected_names = {prefix + "-runtime", prefix + "-bootstrap-v3",
+                      prefix + "-storage-v3", prefix + "-runtime-launch-writer"}
+    policies = approval.get("policies")
+    if (not isinstance(policies, list) or len(policies) != len(expected_names)
+            or {p.get("name") for p in policies if isinstance(p, dict)} != expected_names):
+        raise Error("ConfidentialPreparationPrivilegedNamespaceRequiresApproval")
+    for ref in policies:
+        fields = {"name", "uid", "generation", "sha256", "bindingName", "bindingUID", "bindingSHA256"}
+        if (not isinstance(ref, dict) or set(ref) != fields or not _valid_uid(ref.get("uid"))
+                or not _valid_uid(ref.get("bindingUID"))
+                or type(ref.get("generation")) is not int or ref["generation"] < 1
+                or not re.fullmatch(r"[a-f0-9]{64}", str(ref.get("sha256", "")))
+                or not re.fullmatch(r"[a-f0-9]{64}", str(ref.get("bindingSHA256", "")))
+                or ref.get("bindingName") != ref.get("name")):
+            raise Error("ConfidentialPreparationPrivilegedNamespaceRequiresApproval")
+        policy = cluster.get("validatingadmissionpolicy", ref["name"])
+        policy_binding = cluster.get("validatingadmissionpolicybinding", ref["bindingName"])
+        selector = ((policy or {}).get("spec", {}).get("matchConstraints", {})
+                    .get("namespaceSelector", {}).get("matchLabels", {}))
+        if (not policy or not policy_binding
+                or policy.get("metadata", {}).get("uid") != ref["uid"]
+                or policy.get("metadata", {}).get("generation") != ref["generation"]
+                or policy.get("status", {}).get("observedGeneration") != ref["generation"]
+                or policy.get("spec", {}).get("failurePolicy") != "Fail"
+                or selector.get("kubernetes.io/metadata.name") != namespace
+                or install.preflight_checks.fingerprint(policy.get("spec")) != ref["sha256"]
+                or policy_binding.get("metadata", {}).get("uid") != ref["bindingUID"]
+                or policy_binding.get("spec", {}).get("policyName") != ref["name"]
+                or policy_binding.get("spec", {}).get("validationActions") != ["Deny"]
+                or install.preflight_checks.fingerprint(policy_binding.get("spec")) != ref["bindingSHA256"]):
+            raise Error("ConfidentialPreparationSecurityBoundaryChanged")
+
+
+def check_existing(desired, observed, user, cluster, site):
     """Never adopt a foreign object or change an existing claim."""
     if observed is None:
         return
@@ -105,8 +195,17 @@ def check_existing(desired, observed, user):
             or meta.get("ownerReferences")):
         raise Error("ConfidentialPreparationOwnershipRejected")
     if desired["kind"] == "Namespace":
-        if any(meta.get("labels", {}).get(k) != v for k, v in wanted["labels"].items()):
+        expected_labels = wanted["labels"]
+        expected_enforce = expected_labels.get("pod-security.kubernetes.io/enforce")
+        if any(meta.get("labels", {}).get(k) != v for k, v in expected_labels.items()
+               if k != "pod-security.kubernetes.io/enforce"):
             raise Error("ConfidentialPreparationOwnershipRejected")
+        actual_enforce = meta.get("labels", {}).get("pod-security.kubernetes.io/enforce")
+        if actual_enforce == expected_enforce:
+            return
+        if actual_enforce != "privileged" or expected_enforce != "restricted":
+            raise Error("ConfidentialPreparationOwnershipRejected")
+        _privileged_namespace_approval(site, wanted["name"], observed, cluster)
     elif desired["kind"] == "PersistentVolumeClaim":
         actual = observed.get("spec", {})
         spec = desired["spec"]
@@ -135,6 +234,13 @@ class Cluster:
             elif "denied" in result.stderr.lower(): reason = "ConfidentialPreparationAdmissionDenied"
             raise Error(reason)
         return json.loads(result.stdout) if result.stdout.strip() else None
+
+    def can_i(self, verb, resource, namespace, subject):
+        args = ["oc", "--context", self.context, "--request-timeout=30s", "auth", "can-i",
+                verb, resource, "-n", namespace, "--as=" + subject]
+        result = subprocess.run(args, text=True, capture_output=True, timeout=60)
+        if result.returncode or result.stdout.strip() != "yes":
+            raise Error("ConfidentialPreparationPermissionDenied")
 
     def get(self, kind, name, namespace=None):
         args = ["get", kind, name, "--ignore-not-found", "-o", "json"]
@@ -165,7 +271,7 @@ def prepare(cluster, config, user, resources, apply=False):
         meta = obj["metadata"]
         key = (obj["kind"], meta["name"], meta.get("namespace"))
         observed = cluster.get(*key)
-        check_existing(obj, observed, user)
+        check_existing(obj, observed, user, cluster, site)
         existing[key] = observed
     permissions = {(obj["kind"], obj["metadata"].get("namespace")) for obj in resources}
     for verb in ("create", "get"):
