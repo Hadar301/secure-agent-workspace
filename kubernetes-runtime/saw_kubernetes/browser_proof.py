@@ -46,7 +46,7 @@ def startup(script, binding, identity):
     public = validate(binding, identity)
     if not isinstance(script, str) or script.count(COMMAND) != 1:
         raise BrowserProofError('ConfidentialBrowserProofCommandRejected')
-    replacement = ('exec /usr/local/bin/saw-credential-proxy browser-proof-exec --binding-json '
+    replacement = ('exec /usr/local/bin/saw-browser-proof --binding-json '
         + shlex.quote(attestation.canonical(public))
         + ' --public-config "$OPENCLAW_CONFIG_PATH" -- openclaw gateway run --bind loopback --port 18789')
     return script.replace(COMMAND, replacement)

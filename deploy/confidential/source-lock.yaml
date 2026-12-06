@@ -172,20 +172,20 @@ experimentalStorageLaunch:
     liveQualification: false
     generatorImage: quay.io/openshift_sandboxed_containers/coco-tools@sha256:ad6e652427ca263faf7e1ab089871c35bf62f8822b817db6ffc5a19d2acfbefb
 confidentialBrowserProof:
-  status: source-and-local-runtime-test-only
+  status: source-and-local-image-build-only
   workloadBaseImage: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
   providerResourcesPermitted: false
   files:
   - path: kubernetes-runtime/saw_kubernetes/browser_proof.py
-    sha256: 4de2538ae0ef15dec0b3bdf1cbae03b1029706378caca186f0e13e1716add786
+    sha256: 07ce8ec401b758ac606d0a193e00f5c2763154070dd1ae8bef01e821acc90895
   - path: kubernetes-runtime/saw_kubernetes/trustee_policy.py
     sha256: 3291954450cfd22b6c0fc8e65987de91e7856ef44cce4d2ed02f84239fede631
   - path: charts/openshell-rhdh/files/portal.py
-    sha256: a05c8e124734b2189efc38ff245bafbbcdd87a39dba5c59edacdd49136e51ae4
+    sha256: d0c2078d7aed1349164277a80d2439f7bc27be6b89534d52c07ac921e3e719c4
   - path: charts/saw-users/files/workspace.py
-    sha256: 8fb4710b8e2f10de8bcc4a848cebd4275500034ec5bed3d67d113f9fb6bf73cd
+    sha256: 4de19d5e9e26c629d267e365592cb9fb21fe763210b4946bfc814ffc2f4ff19a
   - path: charts/saw-portal-container/templates/foundation.yaml
-    sha256: 0f37a7eccfb097627b334b04ba834370d061d521d40e30d0aea6ac05dc0c2c21
+    sha256: cbcdd96a738276296c4494c9c5822b08d97a4e51e773cbeb61da1476c153ca19
   - path: charts/saw-portal-container/templates/relay.yaml
     sha256: 06cdeb36524ff460a7774758af40abffd616d0153f09654e3ca0598b683ba906
   - path: charts/saw-workspace-relay/values.yaml
@@ -203,7 +203,7 @@ confidentialBrowserProof:
   - path: credential-proxy/go.sum
     sha256: 28b936a5baa45bf6328134f4ae47a6e60a8a8a0ed4cd02549b2460a447764e8b
   - path: credential-proxy/cmd/saw-credential-proxy/browser.go
-    sha256: 746cae15bfbdf0fa2222a48dad7493542f5773ec80bf62a5093176613c5c1034
+    sha256: b2b6859700426a3c7d9b80b17bbd9b9ea21585f0645b17e834bf1a044bfabcd3
   - path: credential-proxy/cmd/saw-credential-proxy/main.go
     sha256: f9fd99e724f7f9f4732e5e30acc35b7ac8370b8af9424852a56afd851e06f48c
   - path: credential-proxy/Containerfile
@@ -213,7 +213,13 @@ confidentialBrowserProof:
   - path: deploy/confidential/supervisor.Containerfile
     sha256: ca503d6ca4d5b129f79db73f7cf3c993932f48c24072ea208bae47734047170f
   - path: deploy/confidential/workload.Containerfile
-    sha256: 7936d42d3adb8e38588e32a8c07d49f78ca2bdf48f70181b86c5a8c2dbc5ee4e
+    sha256: 236346a7fb8645a29e6470a95db0ed56acc17dce6322270b9ca9ddd7772a47d0
+  - path: credential-proxy/cmd/saw-browser-proof/main.go
+    sha256: 0c6ba286abe897327683d9006fbdaf980875edfd774f81f4c2cfb02e9ccd4412
+  - path: credential-proxy/internal/browserproof/command.go
+    sha256: db97fc78bb8bc332eaafe532166a80159537f963cfaa6d3c268d8f6f3b74f5ed
+  - path: credential-proxy/internal/cdh/cdh.go
+    sha256: 47ad79488fb347ff79f378516b7391c4e65507356502d693f4b5bff05a685a68
   - path: credential-proxy/internal/browserproof/binding.go
     sha256: 0118c72c656c75785cd9fb4731cd539afe6f207c011d26563c9e8cf1db8c32eb
   - path: credential-proxy/internal/browserproof/browser_test.go

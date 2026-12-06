@@ -15,7 +15,7 @@ def test_browser_resource_is_inside_the_enrolled_boundary(ready):
     assert previous!=storage_contract.launch_inputs_digest(without)
     script='prepare-public-config\n'+m.COMMAND+'\n'
     result=m.startup(script,ready['browserProof'],ready['identity'])
-    assert 'browser-proof-exec --binding-json' in result
+    assert 'saw-browser-proof --binding-json' in result
     assert ' --public-config "$OPENCLAW_CONFIG_PATH" -- openclaw gateway run' in result
     assert 'relay-proof' not in result and 'api_key' not in result
     assert result==m.startup(script,ready['browserProof'],ready['identity'])
@@ -50,9 +50,28 @@ def test_browser_source_inventory_stays_unqualified_and_pinned():
     root=Path(__file__).resolve().parents[2]
     lock=yaml.safe_load((root/'deploy/confidential/source-lock.yaml').read_text())
     browser=lock['confidentialBrowserProof']
-    assert browser['status']=='source-and-local-runtime-test-only'
+    assert browser['status']=='source-and-local-image-build-only'
     assert browser['providerResourcesPermitted'] is False
     assert all(value is None for value in lock['qualified'].values())
     assert '@sha256:' in browser['workloadBaseImage']
-    for entry in browser['files']:
-        assert hashlib.sha256((root/entry['path']).read_bytes()).hexdigest()==entry['sha256']
+    files = {entry['path']: entry['sha256'] for entry in browser['files']}
+    required = {
+        'deploy/confidential/workload.Containerfile',
+        'credential-proxy/go.mod',
+        'credential-proxy/go.sum',
+        'credential-proxy/cmd/saw-browser-proof/main.go',
+        'credential-proxy/internal/browserproof/binding.go',
+        'credential-proxy/internal/browserproof/command.go',
+        'credential-proxy/internal/browserproof/loader.mjs',
+        'credential-proxy/internal/browserproof/memory_linux.go',
+        'credential-proxy/internal/browserproof/memory_other.go',
+        'credential-proxy/internal/browserproof/run.go',
+        'credential-proxy/internal/cdh/cdh.go',
+    }
+    assert required <= files.keys()
+    recipe = (root/'deploy/confidential/workload.Containerfile').read_text()
+    assert './cmd/saw-browser-proof' in recipe
+    assert 'cmd/saw-credential-proxy' not in recipe
+    assert 'internal/proxy' not in recipe
+    for path, digest in files.items():
+        assert hashlib.sha256((root/path).read_bytes()).hexdigest()==digest

@@ -5,18 +5,17 @@ qualified.
 
 ## Checkpoint (2026-12-06)
 
-- The pushed feature revision is `311e1c79`. `origin/main` and `upstream/main`
+- The pushed feature revision is `dc7f00d1`. `origin/main` and `upstream/main`
   are both `df5f8851`, which is an ancestor of the feature revision. No merge
   was needed. The current worktree is detached at the feature commit.
 - The focused confidential preparation suite passed 38 tests. The suite
   checks approval of a privileged owner namespace, exact SCC and RBAC scope,
   policy identity and generation, and denial cases. The checker is a local
   preparation tool. Argo does not deploy it.
-- Argo reports `openshell-rhdh` Synced and Healthy at `311e1c79`, the current
-  `feat/aro-confidential-kata` revision. Auto-sync applied it at
-  `2026-12-06T13:40:45Z`; no manual refresh or sync was triggered. The
-  preparation checker remains a local tool and is not part of the running
-  chart.
+- The latest recorded read-only Argo check found `openshell-rhdh` Synced and
+  Healthy at `ac55901f`, before the later documentation-only commits. No
+  manual refresh or sync was triggered. The preparation checker remains a
+  local tool and is not part of the running chart.
 - The owner namespace `saw-hacohen` is present with registration
   `db18e82a3701f9d5`. No Pod or Job is present. The `kata-remote` RuntimeClass
   has the expected handler and the live placement digest
@@ -44,6 +43,22 @@ qualified.
   gate closed. Require a new per-Pod, time-limited launch approval before any
   credential-free VM. Do not submit a real workspace request until guest
   qualification and RHDH readiness pass.
+
+### Browser-proof helper isolation (2026-12-06)
+
+The OpenClaw workload build now compiles a browser-proof-only helper. It no
+longer copies the full credential-proxy binary, which also contains supervisor
+and Secret-proxy commands. The runtime command now calls `saw-browser-proof`.
+The focused Python suite passed 15 tests. The Go proxy, browser-proof, and CDH
+packages passed. A Linux AMD64 binary compiled successfully.
+
+Podman built the local image
+`localhost/saw-confidential-workload:local-20261206-browser-proof` from an
+allowlisted source context and digest-pinned public bases. The image ID is
+`5190381381e4a4fec6e3c82ff6ebfd5753564e9bd12040f50ada86b9c7b8e508`. This
+image is local only. It is not signed, published, deployed, or qualified in a
+guest. No provider credential or cluster resource was used. The browser-proof
+change remains uncommitted in the current worktree.
 
 ## Integration status (2026-12-03)
 
