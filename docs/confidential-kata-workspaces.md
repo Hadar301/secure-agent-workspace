@@ -2975,6 +2975,11 @@ time-limited launch approval before starting that credential-free guest test.
   push. The parent clustergroup render check passed for enabled and disabled
   modes, including single-source and multi-source applications. The focused
   suite passed 92 tests. Argo then synced the foundation without a manual sync.
+- A separate synthetic-only Vault policy, Kubernetes-auth role, and fake test
+  value are now prepared for the bridge check. No real key was used. The
+  synthetic GitOps mapping is not yet applied, so no ExternalSecret or KBS
+  membership has been created. The bridge suite passes 82 tests, and the
+  clustergroup check now covers disabled, configured, and staged bridge states.
 - Reservation `saw-hacohen` still has the three Bound 1 GiB claims. It has no
   initializer Pod or Job. The launch approval ConfigMap contains only its
   shared header and has no per-Pod approval. No provider credential was read,

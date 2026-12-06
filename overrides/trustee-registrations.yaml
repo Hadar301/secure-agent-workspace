@@ -3,6 +3,24 @@
 # See docs/trustee-credential-bridge.md before adding immutable registration IDs.
 trustee:
   credentialBridge:
-    enabled: false
-    installationID: ""
-    registrations: {}
+    # Temporary synthetic integration check. Retire this mapping before using
+    # real owner registrations. It contains no provider credential.
+    enabled: true
+    installationID: 4453b680-e62c-4e3c-a6a2-8453f8f00831
+    egress:
+      apiServerEndpoints:
+        - {cidr: 172.30.0.1/32, port: 443}
+        - {cidr: 10.0.0.7/32, port: 6443}
+        - {cidr: 10.0.0.8/32, port: 6443}
+        - {cidr: 10.0.0.10/32, port: 6443}
+    registrations:
+      66666666-6666-4666-8666-666666666666:
+        owner:
+          login: bridge-test
+          issuer: https://synthetic.example.invalid/realms/saw
+          subject: synthetic-bridge-test
+        resources:
+          inference:
+            guestRole: supervisor
+            property: api_key
+            vaultPath: hub/saw-bridge-test/66666666-6666-4666-8666-666666666666/inference

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render both optional-Trustee states through the real clustergroup chart."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -17,10 +18,13 @@ def helm(*args):
     return [item for item in yaml.safe_load_all(result.stdout) if item]
 
 
-def render_child(source):
+def render_child(source, registration_override=None):
     args = []
     for filename in source["helm"]["valueFiles"]:
-        if filename.startswith("$patternref/"):
+        if (registration_override is not None
+                and filename.endswith("/overrides/trustee-registrations.yaml")):
+            path = registration_override
+        elif filename.startswith("$patternref/"):
             path = ROOT / filename.removeprefix("$patternref/")
         elif filename.startswith("/"):
             path = ROOT / filename.lstrip("/")
@@ -45,6 +49,9 @@ def check(chart, directory):
     (selector / "templates/selection.yaml").write_text(
         'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: selection}\ndata:\n'
         '  path: {{ tpl (index .Values.clusterGroup.sharedValueFiles 0) . | quote }}\n')
+    disabled_registrations = directory / "trustee-registrations-disabled.yaml"
+    disabled_registrations.write_text(
+        "trustee:\n  credentialBridge:\n    enabled: false\n    installationID: \"\"\n    registrations: {}\n")
     base = ["-f", ROOT / "values-global.yaml", "-f", ROOT / "values-prod.yaml"]
     for enabled in ("false", "true"):
         switch = ["--set", "global.confidential.enabled=" + enabled]
@@ -89,11 +96,23 @@ def check(chart, directory):
             assert any(x.endswith("/overrides/trustee-registrations.yaml") for x in source["helm"]["valueFiles"])
             # Render the actual generated child's inputs, including the parent's
             # explicit parameter. This catches a value dropped across app levels.
-            child = render_child(source)
+            configured_child = render_child(source)
+            assert not any(x["kind"] == "Secret" for x in configured_child)
+            bridge_config, = [x for x in configured_child
+                              if x["kind"] == "ConfigMap" and x["metadata"]["name"] == "saw-trustee-bridge"]
+            bridge_config = json.loads(bridge_config["data"]["config.json"])
+            resource_count = len(bridge_config["resources"])
+            assert sum(x["kind"] == "SecretStore" for x in configured_child) == resource_count
+            assert sum(x["kind"] == "ExternalSecret" for x in configured_child) == resource_count
+            cronjob, = [x for x in configured_child if x["kind"] == "CronJob"]
+            assert cronjob["spec"]["suspend"] is (not bridge_config["enabled"])
+
+            child = render_child(source, disabled_registrations)
             assert {x["kind"] for x in child} == {
                 "NetworkPolicy", "TrusteeConfig", "ConfigMap", "ServiceAccount", "Role", "RoleBinding", "CronJob"}
             assert next(x for x in child if x["kind"] == "CronJob")["spec"]["suspend"] is True
             assert next(x for x in child if x["kind"] == "Role")["rules"] == []
+            assert not any(x["kind"] in {"SecretStore", "ExternalSecret"} for x in child)
             # Substitute the administrator's per-application registration file
             # with the checked-in canary fixture, then resolve the actual child
             # values again in both Argo source modes.
@@ -106,11 +125,11 @@ def check(chart, directory):
             app, = [x for x in staging if x["kind"] == "Application" and x["metadata"]["name"] == "saw-trustee"]
             sources = app["spec"].get("sources") or [app["spec"]["source"]]
             staged_source, = [x for x in sources if x.get("path") == "charts/saw-trustee"]
-            staged = render_child(staged_source)
+            staged = render_child(staged_source, disabled_registrations)
             assert sum(x["kind"] == "ExternalSecret" for x in staged) == 3
             assert sum(x["kind"] == "CronJob" for x in staged) == 1
             assert not any(x["kind"] == "Secret" for x in staged)
-    print("Optional Trustee: disabled/enabled parent and child renders passed (single/multi-source).")
+    print("Optional Trustee: disabled, configured, and staged renders passed (single/multi-source).")
 
 
 def main():
