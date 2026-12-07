@@ -115,6 +115,31 @@ file. Their defaults are in `charts/saw-trustee/values.yaml`. All names and
 references are validated; private credential values never belong in these
 files. Use a dedicated namespace for this KBS installation.
 
+### Internal KBS endpoint for peer-pod guests
+
+Do not add the serving-certificate annotation to the operator-owned
+`kbs-service`. The Trustee operator can remove it. Create a separate ClusterIP
+Service that selects only the KBS Pods and carries
+`service.beta.openshift.io/serving-cert-secret-name`. Set the Service name and
+generated TLS Secret name in the cluster-specific application values. Keep the
+current KBS Secret active until the service-ca controller has issued a
+certificate for the new Service DNS name and its public certificate verifies
+against the service CA.
+
+The SAW Trustee chart can then switch `TrusteeConfig` to that generated TLS
+Secret. The KBS HTTPS port remains 8080. Allow ingress only from the approved
+supervisor namespace and supervisor Pod labels. In each confidential workspace,
+allow matching supervisors to egress to KBS on TCP 8080 and to the cluster DNS
+Pods on DNS ports. Add the KBS destination to the supervisor AdminNetworkPolicy
+pass list, or the later deny rule will still block it.
+
+This configuration does not prove that an Azure peer-pod VM can resolve or
+route to the ClusterIP Service. Verify the exact endpoint from a credential-free
+guest before using provider credentials. The public Route hostname will fail
+TLS name verification after KBS switches to a certificate for the internal
+Service name. Keep this change scoped to clusters that use the internal
+endpoint.
+
 ## Install and verify
 
 1. Prepare the public values and existing certificate Secrets above, then

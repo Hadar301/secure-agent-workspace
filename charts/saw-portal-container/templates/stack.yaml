@@ -221,6 +221,12 @@ the identical resolved values instead of its own chart defaults. */}}
 {{- if $confidentialEnabled }}
 {{- $_ := set $policy "supervisorImage" $site.attestation.driver.supervisorImage }}
 {{- $_ := set $policy "supervisorCommand" (concat (list "/usr/local/bin/saw-credential-proxy" "supervise") $policy.supervisorCommand (list "--upstream-proxy" "http://127.0.0.1:3128" "--upstream-proxy-connect-by-hostname" "--upstream-proxy-ca-bundle" "/run/openshell/saw-proxy-ca.pem")) }}
+{{- $trusteePath := dig "references" "trusteeConfig" "path" "" $site.attestation }}
+{{- if not (regexMatch "^/apis/confidentialcontainers.org/v1alpha1/namespaces/[a-z0-9-]+/kbsconfigs/[a-z0-9-]+$" $trusteePath) }}{{ fail "approved Trustee configuration path is invalid" }}{{- end }}
+{{- $trusteeParts := splitList "/" $trusteePath }}
+{{- $trusteeNamespace := index $trusteeParts 5 }}
+{{- $trusteeKbs := dict "name" "trustee-kbs" "to" (list (dict "pods" (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $trusteeNamespace)) "podSelector" (dict "matchLabels" (dict "app" "kbs"))))) "ports" (list (dict "portNumber" (dict "protocol" "TCP" "port" 8080))) }}
+{{- $_ := set $policy.network "egress" (append ($policy.network.egress | default list) $trusteeKbs) }}
 {{- end }}
 {{- $values = toJson $policy }}
 {{- end }}

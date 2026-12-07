@@ -8,6 +8,14 @@ trustee:
   name: saw-trustee
   httpsSecretName: saw-trustee-https
   attestationTokenSecretName: saw-trustee-token
+  internalTLS:
+    enabled: false
+    useForKBS: false
+    serviceName: saw-trustee-internal
+    secretName: saw-trustee-internal-service-tls
+  # Namespace whose approved supervisor Pods may connect to KBS.
+  # Empty keeps the bootstrap deny policy closed.
+  supervisorNamespace: ""
   # Explicitly approved staging records only. This never grants guest access.
   credentialBridge:
     enabled: false

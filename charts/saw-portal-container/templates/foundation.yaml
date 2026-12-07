@@ -62,6 +62,51 @@ metadata: {name: default-deny, namespace: {{ $runtime }}, annotations: {argocd.a
 spec: {podSelector: {}, policyTypes: [Ingress, Egress], ingress: [], egress: []}
 {{- $site := .Values.site | default dict }}
 {{- if dig "attestation" "enabled" false $site }}
+{{- $trusteePath := dig "attestation" "references" "trusteeConfig" "path" "" $site }}
+{{- if not (regexMatch "^/apis/confidentialcontainers.org/v1alpha1/namespaces/[a-z0-9-]+/kbsconfigs/[a-z0-9-]+$" $trusteePath) }}{{ fail "approved Trustee configuration path is invalid" }}{{- end }}
+{{- $trusteeParts := splitList "/" $trusteePath }}
+{{- $trusteeNamespace := index $trusteeParts 5 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: confidential-supervisor-kbs-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      openshell.ai/boundary-role: supervisor
+      openshell.ai/gateway-id: {{ .Values.owner | quote }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $trusteeNamespace | quote }}
+          podSelector:
+            matchLabels:
+              app: kbs
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-dns
+          podSelector:
+            matchLabels:
+              dns.operator.openshift.io/daemonset-dns: default
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+        - protocol: UDP
+          port: 5353
+        - protocol: TCP
+          port: 5353
+{{- end }}
+{{- if dig "attestation" "enabled" false $site }}
 ---
 apiVersion: v1
 kind: ConfigMap

@@ -1,5 +1,9 @@
 {{- if .Values.global.confidential.enabled }}
 {{- $t := .Values.trustee }}
+{{- $internalTLS := $t.internalTLS | default dict }}
+{{- if and $internalTLS.enabled (empty $t.supervisorNamespace) }}{{ fail "internal KBS TLS requires an approved supervisor namespace" }}{{- end }}
+{{- if and (not $internalTLS.enabled) (not (empty $t.supervisorNamespace)) }}{{ fail "supervisor KBS ingress requires internal KBS TLS" }}{{- end }}
+{{- if and $internalTLS.useForKBS (not $internalTLS.enabled) }}{{ fail "internal KBS TLS must be prepared before activation" }}{{- end }}
 # Keep bootstrap KBS inaccessible to workloads until measured, registration-
 # specific authorization and ingress are implemented. The vendor operator owns
 # its generated policies; do not race it by pre-creating those ConfigMaps.
@@ -17,6 +21,50 @@ spec:
       app: kbs
   policyTypes: [Ingress]
   ingress: []
+{{- if $internalTLS.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $internalTLS.serviceName }}
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: {{ $internalTLS.secretName | quote }}
+spec:
+  type: ClusterIP
+  selector:
+    app: kbs
+  ports:
+    - name: https
+      protocol: TCP
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $t.name }}-supervisor-ingress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: kbs
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $t.supervisorNamespace | quote }}
+          podSelector:
+            matchLabels:
+              openshell.ai/boundary-role: supervisor
+              openshell.ai/gateway-id: {{ trimPrefix "saw-" $t.supervisorNamespace | quote }}
+      ports:
+        - protocol: TCP
+          port: 8080
+{{- end }}
+{{- $httpsSecretName := $t.httpsSecretName }}
+{{- if $internalTLS.useForKBS }}{{- $httpsSecretName = $internalTLS.secretName }}{{- end }}
 ---
 apiVersion: confidentialcontainers.org/v1alpha1
 kind: TrusteeConfig
@@ -29,7 +77,7 @@ spec:
   profileType: Restricted
   kbsServiceType: ClusterIP
   httpsSpec:
-    tlsSecretName: {{ $t.httpsSecretName | quote }}
+    tlsSecretName: {{ $httpsSecretName | quote }}
   attestationTokenVerificationSpec:
     tlsSecretName: {{ $t.attestationTokenSecretName | quote }}
 {{- end }}
