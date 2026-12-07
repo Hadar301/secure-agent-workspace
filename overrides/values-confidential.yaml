@@ -40,6 +40,24 @@ clusterGroup:
         - name: global.confidential.enabled
           value: '{{ .Values.global.confidential.enabled }}'
           forceString: false
+        # Prepare a separate internal KBS Service only on the ARO canary.
+        # Keep KBS on its current certificate until the generated service CA
+        # certificate has passed checks.
+        - name: trustee.internalTLS.enabled
+          value: '{{ eq .Values.global.localClusterName "r7qdkbk9" }}'
+          forceString: false
+        - name: trustee.internalTLS.useForKBS
+          value: 'false'
+          forceString: false
+        - name: trustee.internalTLS.serviceName
+          value: saw-trustee-internal
+          forceString: true
+        - name: trustee.internalTLS.secretName
+          value: saw-trustee-internal-service-tls
+          forceString: true
+        - name: trustee.supervisorNamespace
+          value: '{{ if eq .Values.global.localClusterName "r7qdkbk9" }}saw-hacohen{{ end }}'
+          forceString: true
       # Retain the service on disablement until its registrations are retired.
       syncPolicy:
         automated:
