@@ -127,11 +127,13 @@ certificate for the new Service DNS name and its public certificate verifies
 against the service CA.
 
 The SAW Trustee chart can then switch `TrusteeConfig` to that generated TLS
-Secret. The KBS HTTPS port remains 8080. Allow ingress only from the approved
-supervisor namespace and supervisor Pod labels. In each confidential workspace,
-allow matching supervisors to egress to KBS on TCP 8080 and to the cluster DNS
-Pods on DNS ports. Add the KBS destination to the supervisor AdminNetworkPolicy
-pass list, or the later deny rule will still block it.
+Secret. The internal Service exposes HTTPS on port 443 and forwards to the KBS
+pod on port 8080. This lets the approved KBS URL use the standard HTTPS port.
+Allow ingress only from the approved supervisor namespace and supervisor Pod
+labels. In each confidential workspace, allow matching supervisors to egress to
+KBS on TCP 8080 and to the cluster DNS Pods on DNS ports. Add the KBS
+destination to the supervisor AdminNetworkPolicy pass list, or the later deny
+rule will still block it.
 
 This configuration does not prove that an Azure peer-pod VM can resolve or
 route to the ClusterIP Service. Verify the exact endpoint from a credential-free

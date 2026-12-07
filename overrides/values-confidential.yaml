@@ -40,9 +40,8 @@ clusterGroup:
         - name: global.confidential.enabled
           value: '{{ .Values.global.confidential.enabled }}'
           forceString: false
-        # Prepare a separate internal KBS Service only on the ARO canary.
-        # Keep KBS on its current certificate until the generated service CA
-        # certificate has passed checks.
+        # Use the internal KBS Service only on the ARO canary.
+        # The endpoint uses Service CA TLS after its certificate passes checks.
         - name: trustee.internalTLS.enabled
           value: '{{ eq .Values.global.localClusterName "r7qdkbk9" }}'
           forceString: false
