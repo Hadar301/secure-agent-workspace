@@ -47,7 +47,7 @@ clusterGroup:
           value: '{{ eq .Values.global.localClusterName "r7qdkbk9" }}'
           forceString: false
         - name: trustee.internalTLS.useForKBS
-          value: 'false'
+          value: '{{ eq .Values.global.localClusterName "r7qdkbk9" }}'
           forceString: false
         - name: trustee.internalTLS.serviceName
           value: saw-trustee-internal
