@@ -125,6 +125,6 @@ ${add_only} && exit 0
 if (( $# )); then
   # stdin closed: `openshell sandbox exec` in the command would otherwise wait
   # for EOF on the terminal before running anything.
-  exec virtctl_cmd "${ssh_args[@]}" --command "$*" </dev/null
+  virtctl_cmd "${ssh_args[@]}" --command "$*" </dev/null
 fi
-exec virtctl_cmd "${ssh_args[@]}"
+virtctl_cmd "${ssh_args[@]}"
