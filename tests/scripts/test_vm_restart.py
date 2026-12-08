@@ -16,7 +16,9 @@ def restart_env(tmp_path):
     scripts.mkdir()
     shutil.copy2(ROOT / "scripts/openshell-saw-restart.sh", scripts)
     helper = scripts / "openshell-saw-vm-ssh.sh"
-    helper.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nexit "${SSH_EXIT:-0}"\n')
+    helper.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n'
+                      'if [ -n "${SSH_OUTPUT:-}" ]; then printf "%s\\n" "$SSH_OUTPUT" >&2; fi\n'
+                      'exit "${SSH_EXIT:-0}"\n')
     helper.chmod(0o755)
     bindir = tmp_path / "bin"
     bindir.mkdir()
@@ -80,6 +82,15 @@ def test_failed_guest_command_does_not_claim_restart_or_force_it(restart_env, ss
 
 def test_ssh_disconnect_during_poweroff_still_verifies_replacement(restart_env):
     result = run(restart_env, SSH_EXIT="255")
+    assert result.returncode == 0, result.stderr
+    assert "SSH disconnected during poweroff" in result.stderr
+    assert "Replacement VM saw-alice/alice is Running" in result.stdout
+    assert not Path(restart_env[1]["HOST_CALLS"]).exists()
+
+
+def test_virtctl_wrapped_ssh_disconnect_still_verifies_replacement(restart_env):
+    result = run(restart_env, SSH_EXIT="1",
+                 SSH_OUTPUT="Internal error occurred: transport failed\\nexit status 255")
     assert result.returncode == 0, result.stderr
     assert "SSH disconnected during poweroff" in result.stderr
     assert "Replacement VM saw-alice/alice is Running" in result.stdout
