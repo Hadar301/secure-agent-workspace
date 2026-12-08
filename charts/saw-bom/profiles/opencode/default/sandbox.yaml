@@ -36,6 +36,6 @@ spec:
       setup:
         files:
           - path: .config/opencode/saw-setup-test.txt
-            content: revision-1
+            content: revision-2
         before:
           - source: scripts/configure-opencode.sh

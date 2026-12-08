@@ -50,4 +50,4 @@ echo "opencode: saw/$SAW_INFERENCE_MODEL at $SAW_INFERENCE_BASE_URL"
 
 sleep 5
 [ -n "${CUSTOM_INFERENCE_API_KEY:-}" ]
-printf 'revision-1 env-present\n' > "$HOME/.config/opencode/.saw-setup-test"
+printf 'revision-2 env-present\n' > "$HOME/.config/opencode/.saw-setup-test"
