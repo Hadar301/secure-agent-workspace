@@ -244,6 +244,24 @@ def verify_gate_mount(value: Any, expected_volume: str, expected_digest: str | N
     return failures
 
 
+def verify_legacy_prestart(value: Any, expected_policy: str) -> list[str]:
+    """Check cold-start fixture state without requiring a Gateway before boot."""
+    if not isinstance(value, dict) or value.get("scanComplete") is not True:
+        return ["pre-start owner scan is incomplete"]
+    failures: list[str] = []
+    if value.get("completionSentinel") != OWNER_SCAN_SENTINEL:
+        failures.append("pre-start owner scan completion sentinel is missing")
+    if value.get("policy") != expected_policy:
+        failures.append("pre-start Gateway policy does not match the expected policy")
+    if value.get("legacyFilePresent") is not True:
+        failures.append("legacy supervisor fixture was not present before VM boot")
+    if value.get("legacyMarkerPresent") is not False:
+        failures.append("legacy execution marker was not absent before VM boot")
+    if value.get("legacyProcessPresent") is not False:
+        failures.append("a legacy-path process existed before VM boot")
+    return failures
+
+
 def verify_container_startup(pods: Any, expected_policy: str) -> tuple[list[str], list[str]]:
     """Return startup failures and image digests without retaining whole Pod specs."""
     failures: list[str] = []
@@ -1361,13 +1379,7 @@ class LiveRegression:
         failures: list[str] = []
         try:
             before = self.gateway_probe()
-            before_failures = verify_gateway_probe(before, self.expected_policy(), "vm")
-            if before.get("legacyFilePresent") is not True:
-                before_failures.append("legacy supervisor fixture was not present before Gateway restart")
-            if before.get("legacyMarkerPresent") is not False:
-                before_failures.append("legacy execution marker was not absent before Gateway restart")
-            if before.get("legacyProcessPresent") is not False:
-                before_failures.append("a legacy-path process existed before Gateway restart")
+            before_failures = verify_legacy_prestart(before, self.expected_policy())
             self.report["owner_checks"]["legacy_file_before_start"] = before.get("legacyFilePresent")
             self.report["owner_checks"]["legacy_marker_before_start"] = before.get("legacyMarkerPresent")
             self.report["owner_checks"]["legacy_process_before_start"] = before.get("legacyProcessPresent")
