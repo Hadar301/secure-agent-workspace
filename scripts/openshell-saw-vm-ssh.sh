@@ -18,6 +18,7 @@ SAW_NS="${SAW_NS:?SAW_NS is required}"
 VM_NAME="${VM_NAME:?VM_NAME is required}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.generated-ssh-keys/sandbox-ssh}"
 SYNC_TIMEOUT="${SYNC_TIMEOUT:-120}"
+OC_CONTEXT="${OC_CONTEXT:-}"
 # Secret data keys allow [-._a-zA-Z0-9] only.
 KEY_NAME="${KEY_NAME:-$(id -un | tr -c -- '-._a-zA-Z0-9\n' '-')}"
 
@@ -25,13 +26,29 @@ add_only=false
 if [[ "${1:-}" == "--add-key-only" ]]; then add_only=true; shift; fi
 if (( $# == 0 )) && [[ -n "${CMD:-}" ]]; then set -- "${CMD}"; fi
 
+oc_cmd() {
+  if [[ -n "${OC_CONTEXT}" ]]; then
+    command oc --context="${OC_CONTEXT}" "$@"
+  else
+    command oc "$@"
+  fi
+}
+
+virtctl_cmd() {
+  if [[ -n "${OC_CONTEXT}" ]]; then
+    command virtctl --context="${OC_CONTEXT}" "$@"
+  else
+    command virtctl "$@"
+  fi
+}
+
 if [[ ! -f "${SSH_KEY_PATH}.pub" ]]; then
   echo "Error: no public key at ${SSH_KEY_PATH}.pub (make ssh-key-generate, or set SSH_KEY_PATH)" >&2
   exit 1
 fi
 pubkey="$(tr -d '\n' < "${SSH_KEY_PATH}.pub")"
 
-secret="$(oc get vm "${VM_NAME}" -n "${SAW_NS}" \
+secret="$(oc_cmd get vm "${VM_NAME}" -n "${SAW_NS}" \
   -o jsonpath='{.spec.template.spec.accessCredentials[0].sshPublicKey.source.secret.secretName}')"
 if [[ -z "${secret}" ]]; then
   echo "Error: VM ${SAW_NS}/${VM_NAME} has no accessCredentials Secret (chart too old?)" >&2
@@ -40,7 +57,7 @@ fi
 
 synced() {
   local output rc
-  if output="$(oc get vmi "${VM_NAME}" -n "${SAW_NS}" \
+  if output="$(oc_cmd get vmi "${VM_NAME}" -n "${SAW_NS}" \
       -o jsonpath='{.status.conditions[?(@.type=="AccessCredentialsSynchronized")].status}' 2>&1)"; then
     printf '%s' "${output}"
     return 0
@@ -54,7 +71,7 @@ synced() {
   return "${rc}"
 }
 
-secret_data="$(oc get secret "${secret}" -n "${SAW_NS}" -o json)"
+secret_data="$(oc_cmd get secret "${secret}" -n "${SAW_NS}" -o json)"
 current="$(jq -r --arg key "${KEY_NAME}" '.data[$key] // empty' <<<"${secret_data}")"
 if [[ -n "${current}" && "$(printf '%s' "${current}" | base64 -d)" == "${pubkey}" ]]; then
   echo "Key '${KEY_NAME}' already in Secret ${secret}." >&2
@@ -63,7 +80,7 @@ else
   # stringData via a patch file keeps the key out of argv.
   patch="$(mktemp)"; trap 'rm -f "${patch}"' EXIT
   printf '{"stringData":{"%s":"%s"}}' "${KEY_NAME}" "${pubkey}" > "${patch}"
-  oc patch secret "${secret}" -n "${SAW_NS}" --type merge --patch-file "${patch}" >/dev/null
+  oc_cmd patch secret "${secret}" -n "${SAW_NS}" --type merge --patch-file "${patch}" >/dev/null
   # Give KubeVirt a moment to notice the change before trusting the condition.
   sleep 5
 fi
@@ -79,7 +96,7 @@ while :; do
   fi
   if (( $(date +%s) > deadline )); then
     echo "Error: key not synced after ${SYNC_TIMEOUT}s:" >&2
-    oc get vmi "${VM_NAME}" -n "${SAW_NS}" \
+    oc_cmd get vmi "${VM_NAME}" -n "${SAW_NS}" \
       -o jsonpath='{.status.conditions[?(@.type=="AccessCredentialsSynchronized")].message}{"\n"}' >&2
     echo "The VM needs a running qemu-guest-agent and the SELinux boolean virt_qemu_ga_manage_ssh=on." >&2
     exit 1
@@ -94,7 +111,7 @@ ssh_args=(-n "${SAW_NS}" ssh "cloud-user@vm/${VM_NAME}" --identity-file="${SSH_K
 
 # The condition can already be True from an earlier sync (a fresh VM's empty
 # Secret counts as synced), so confirm the key is accepted before going on.
-until virtctl "${ssh_args[@]}" --local-ssh-opts=-oBatchMode=yes \
+until virtctl_cmd "${ssh_args[@]}" --local-ssh-opts=-oBatchMode=yes \
     --local-ssh-opts=-oConnectTimeout=10 --command true </dev/null >/dev/null 2>&1; do
   if (( $(date +%s) > deadline )); then
     echo "Error: the VM does not accept the key yet after ${SYNC_TIMEOUT}s" >&2
@@ -108,6 +125,6 @@ ${add_only} && exit 0
 if (( $# )); then
   # stdin closed: `openshell sandbox exec` in the command would otherwise wait
   # for EOF on the terminal before running anything.
-  exec virtctl "${ssh_args[@]}" --command "$*" </dev/null
+  exec virtctl_cmd "${ssh_args[@]}" --command "$*" </dev/null
 fi
-exec virtctl "${ssh_args[@]}"
+exec virtctl_cmd "${ssh_args[@]}"

@@ -7,14 +7,23 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SAW_NS="${SAW_NS:?SAW_NS is required}"
 VM_NAME="${VM_NAME:?VM_NAME is required}"
 RESTART_TIMEOUT="${RESTART_TIMEOUT:-600}"
+OC_CONTEXT="${OC_CONTEXT:-}"
 [[ "${RESTART_TIMEOUT}" =~ ^[1-9][0-9]*$ ]] || { echo "RESTART_TIMEOUT must be positive seconds" >&2; exit 1; }
 
-strategy="$(oc get vm "${VM_NAME}" -n "${SAW_NS}" -o jsonpath='{.spec.runStrategy}')"
+oc_cmd() {
+  if [[ -n "${OC_CONTEXT}" ]]; then
+    command oc --context="${OC_CONTEXT}" "$@"
+  else
+    command oc "$@"
+  fi
+}
+
+strategy="$(oc_cmd get vm "${VM_NAME}" -n "${SAW_NS}" -o jsonpath='{.spec.runStrategy}')"
 if [[ "${strategy}" != Always ]]; then
   echo "Guest restart requires runStrategy: Always; ${SAW_NS}/${VM_NAME} uses '${strategy}'." >&2
   exit 1
 fi
-snapshot="$(oc get vmi "${VM_NAME}" -n "${SAW_NS}" -o jsonpath='{.metadata.uid}{" "}{.status.phase}')"
+snapshot="$(oc_cmd get vmi "${VM_NAME}" -n "${SAW_NS}" -o jsonpath='{.metadata.uid}{" "}{.status.phase}')"
 read -r old_uid phase <<<"${snapshot}"
 if [[ -z "${old_uid}" || "${phase}" != Running ]]; then
   echo "${SAW_NS}/${VM_NAME} must have a Running instance before restart." >&2
@@ -37,7 +46,7 @@ fi
 echo "Waiting for a replacement VM instance."
 deadline=$((SECONDS + RESTART_TIMEOUT))
 while (( SECONDS < deadline )); do
-  snapshot="$(oc get vmi "${VM_NAME}" -n "${SAW_NS}" --ignore-not-found \
+  snapshot="$(oc_cmd get vmi "${VM_NAME}" -n "${SAW_NS}" --ignore-not-found \
     -o jsonpath='{.metadata.uid}{" "}{.status.phase}')"
   read -r uid phase <<<"${snapshot}"
   if [[ -n "${uid}" && "${uid}" != "${old_uid}" && "${phase}" == Running ]]; then
