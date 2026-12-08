@@ -182,6 +182,23 @@ def test_vm_gateway_requires_a_recorded_parent_chain_to_the_trusted_supervisor()
         live.verify_gateway_probe(result, "off", "vm"))
 
 
+def test_cold_start_legacy_check_allows_no_gateway_before_boot():
+    result = {
+        "scanComplete": True,
+        "completionSentinel": live.OWNER_SCAN_SENTINEL,
+        "policy": "off",
+        "gateways": [],
+        "supervisors": [],
+        "legacyFilePresent": True,
+        "legacyMarkerPresent": False,
+        "legacyProcessPresent": False,
+    }
+    assert live.verify_legacy_prestart(result, "off") == []
+    result["legacyMarkerPresent"] = True
+    assert "legacy execution marker was not absent before VM boot" in (
+        live.verify_legacy_prestart(result, "off"))
+
+
 def test_container_gateway_must_be_the_container_main_process():
     result = {"scanComplete": True, "gateways": [{"pid": 7, "parentPid": 2, "trusted": False}],
               "supervisors": [], "completionSentinel": live.OWNER_SCAN_SENTINEL,
