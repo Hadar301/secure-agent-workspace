@@ -34,11 +34,16 @@ fi
 # before sshd stops. A blocking poweroff races the shutdown: the tunnel drops
 # first, and virtctl reports that as exit status 1, the same as a failed
 # command, so the restart could not tell the two apart.
-if "${SCRIPT_DIR}/openshell-saw-vm-ssh.sh" 'sudo systemctl poweroff --no-block'; then
+if ssh_output="$("${SCRIPT_DIR}/openshell-saw-vm-ssh.sh" 'sudo systemctl poweroff --no-block' 2>&1)"; then
+  if [[ -n "${ssh_output}" ]]; then printf '%s\n' "${ssh_output}" >&2; fi
   echo "Guest poweroff requested."
 else
   ssh_rc=$?
-  if (( ssh_rc != 255 )); then
+  if [[ -n "${ssh_output}" ]]; then printf '%s\n' "${ssh_output}" >&2; fi
+  # virtctl may wrap an SSH 255 disconnect as its own exit status 1.
+  # Accept that only as a possible poweroff disconnect. The replacement VMI
+  # check below still decides whether the restart actually occurred.
+  if (( ssh_rc != 255 )) && [[ "${ssh_output}" != *"exit status 255"* ]]; then
     exit "${ssh_rc}"
   fi
   echo "SSH disconnected during poweroff; checking for a replacement VM instance." >&2
