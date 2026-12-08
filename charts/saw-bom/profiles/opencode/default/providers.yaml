@@ -12,8 +12,3 @@ spec:
       type: custom-inference
       credentialSecret: inference
       credentialSecretKey: api_key
-    # Keyless and read-only: the hosts opencode itself needs (its provider
-    # package from npm, opencode.ai), as in the upstream base image's policy.
-    - name: opencode
-      type: opencode
-      credentialFree: true

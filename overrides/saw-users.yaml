@@ -15,7 +15,16 @@
 #       inference.model: <public model name>
 #     values:
 #       deployment: {mode: container}
-users: []
+users:
+  - name: codex197
+    profiles: [opencode]
+    vaultPrefix: secret/data/hub/saw-codex197
+    webSearch:
+      enabled: false
+    pruneOnRemove: true
+    values:
+      egress:
+        extraAllow: [integrate.api.nvidia.com]
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the hostname in overrides/governance-profiles/custom-inference.yaml.
