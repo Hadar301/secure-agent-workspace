@@ -47,6 +47,7 @@ def test_control_jobs_disable_all_tools_and_system_events_use_main_session():
         {"response_marker": marker}, "/tmp/fixture.js", "main")
     assert event[event.index("--tools") + 1] == ""
     assert event[event.index("--session") + 1] == "main"
+    assert "--no-deliver" not in event
 
 
 def test_cli_validation_requires_the_approved_cluster_and_prior_gateway_report(tmp_path):
