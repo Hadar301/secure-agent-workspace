@@ -121,7 +121,7 @@ endif
         keycloak-passwords keycloak-harden keycloak-session-max keycloak-add-users keycloak-add-user keycloak-password keycloak-reset-password keycloak-user-info saw-init \
         login whoami logout saw-create saw-configure saw-list saw-logs saw-status \
         saw-restart saw-restart-pending saw-vm-ssh saw-ssh saw-tui saw-gui saw-delete \
-        sandbox-pre-delete quickstart-delete status test test-deployment test-dependencies test-pattern-e2e test-pattern-e2e-install test-pattern-e2e-live test-pattern-e2e-cleanup test-harness-e2e e2e-workspace lint \
+        sandbox-pre-delete quickstart-delete status test test-deployment test-dependencies test-pattern-e2e test-pattern-e2e-install test-pattern-e2e-live test-pattern-e2e-cleanup test-host-automations-live test-harness-e2e e2e-workspace lint \
         governance-profile-list governance-profile-add governance-profile-remove \
         governance-profile-create governance-deploy governance-delete governance-demo portal-vault-setup sandbox-ui \
         pre-uninstall uninstall \
@@ -575,6 +575,36 @@ test-pattern-e2e-live: ## Run live behavior checks on the installed E2E deployme
 
 test-pattern-e2e-cleanup: ## Clean an E2E run when ready (set CI_RECOVERY_RUN_ID)
 	@uv run --locked scripts/ci/pattern_e2e.py cleanup
+
+test-host-automations-live: ## Run one recorded APPENG-7194 case against a provisioned test sandbox
+	@test -n "$(TEST_CLUSTER_CONTEXT)" || { echo "Set TEST_CLUSTER_CONTEXT to an explicit admin context." >&2; exit 2; }
+	@test -n "$(HOST_AUTOMATION_BACKEND)" || { echo "Set HOST_AUTOMATION_BACKEND=vm or container." >&2; exit 2; }
+	@test -n "$(HOST_AUTOMATION_GATEWAY)" || { echo "Set HOST_AUTOMATION_GATEWAY." >&2; exit 2; }
+	@test -n "$(HOST_AUTOMATION_WORKSPACE)" || { echo "Set HOST_AUTOMATION_WORKSPACE=a7194-vm or a7194-ct." >&2; exit 2; }
+	@test -n "$(HOST_AUTOMATION_SANDBOX)" || { echo "Set HOST_AUTOMATION_SANDBOX." >&2; exit 2; }
+	@test -n "$(HOST_AUTOMATION_PHASE)" || { echo "Set HOST_AUTOMATION_PHASE." >&2; exit 2; }
+	@test -n "$(HOST_AUTOMATION_CASE)" || { echo "Set HOST_AUTOMATION_CASE." >&2; exit 2; }
+	@test -n "$(HOST_AUTOMATION_REPORT_DIR)" || { echo "Set HOST_AUTOMATION_REPORT_DIR." >&2; exit 2; }
+	@uv run --locked python scripts/ci/host_automation_regression.py \
+		--context "$(TEST_CLUSTER_CONTEXT)" \
+		--backend "$(HOST_AUTOMATION_BACKEND)" \
+		--gateway "$(HOST_AUTOMATION_GATEWAY)" \
+		--workspace "$(HOST_AUTOMATION_WORKSPACE)" \
+		--sandbox "$(HOST_AUTOMATION_SANDBOX)" \
+		--phase "$(HOST_AUTOMATION_PHASE)" \
+		--case "$(HOST_AUTOMATION_CASE)" \
+		--report-dir "$(HOST_AUTOMATION_REPORT_DIR)" \
+		--client "$(or $(HOST_AUTOMATION_CLIENT),cli)" \
+		$(if $(HOST_AUTOMATION_SESSION),--session "$(HOST_AUTOMATION_SESSION)") \
+		$(if $(HOST_AUTOMATION_PREVIOUS_REPORT),--previous-report "$(HOST_AUTOMATION_PREVIOUS_REPORT)") \
+		$(if $(HOST_AUTOMATION_JOB_ID),--job-id "$(HOST_AUTOMATION_JOB_ID)") \
+		$(if $(HOST_AUTOMATION_CANARY_PATH),--canary-path "$(HOST_AUTOMATION_CANARY_PATH)") \
+		$(if $(HOST_AUTOMATION_NAMESPACE),--namespace "$(HOST_AUTOMATION_NAMESPACE)") \
+		$(if $(HOST_AUTOMATION_OWNER),--owner "$(HOST_AUTOMATION_OWNER)") \
+		$(if $(HOST_AUTOMATION_OWNER_SUBJECT),--owner-subject "$(HOST_AUTOMATION_OWNER_SUBJECT)") \
+		$(if $(HOST_AUTOMATION_EXPECTED_GATE_DIGEST),--expected-gate-digest "$(HOST_AUTOMATION_EXPECTED_GATE_DIGEST)") \
+		$(if $(HOST_AUTOMATION_EXPECTED_POLICY),--expected-policy "$(HOST_AUTOMATION_EXPECTED_POLICY)") \
+		$(if $(filter true,$(HOST_AUTOMATION_PRESERVE_JOB)),--preserve-job)
 
 .PHONY: lint-static lint-interface
 lint: lint-static lint-interface ## Lint charts, shell syntax, and the Make interface

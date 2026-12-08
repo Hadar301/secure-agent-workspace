@@ -1,0 +1,316 @@
+"""False-pass checks for the APPENG-7194 live evidence runner."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.ci import host_automation_regression as live  # noqa: E402
+
+
+def test_authentication_error_is_not_the_exact_kill_switch_refusal():
+    assert not live.exact_kill_switch_refusal("unauthorized: token expired")
+    assert live.exact_kill_switch_refusal(
+        "invalid cron.add params: Automation jobs that execute on the Gateway host are disabled by "
+        "OPENCLAW_DISABLE_CRON_HOST_EXECUTION")
+    assert not live.exact_kill_switch_refusal(
+        "Automation jobs that execute on the Gateway host are disabled by "
+        "OPENCLAW_DISABLE_CRON_HOST_EXECUTION")
+
+
+def test_control_runs_require_exact_success_and_the_unique_marker():
+    assert live.completed_run_contains_marker(
+        '{"completionStatus":"succeeded","result":"A7194_RESPONSE_unique"}',
+        "A7194_RESPONSE_unique")
+    assert not live.completed_run_contains_marker(
+        '{"completionStatus":"failed","status":"succeeded","result":"A7194_RESPONSE_unique"}',
+        "A7194_RESPONSE_unique")
+    assert not live.completed_run_contains_marker(
+        '{"completionStatus":"succeeded","result":"A7194_RESPONSE_other"}',
+        "A7194_RESPONSE_unique")
+
+
+def test_control_jobs_disable_all_tools_and_system_events_use_main_session():
+    marker = "A7194_RESPONSE_unique"
+    agent = live.create_case_command(
+        "agent-turn", "a7194-vm-default-agent-123456abcdef",
+        {"response_marker": marker}, "/tmp/fixture.js", "named")
+    assert agent[agent.index("--tools") + 1] == ""
+    assert agent[agent.index("--session") + 1] == "session:appeng-123456abcdef"
+    event = live.create_case_command(
+        "system-event", "a7194-vm-default-system-123456abcdef",
+        {"response_marker": marker}, "/tmp/fixture.js", "main")
+    assert event[event.index("--tools") + 1] == ""
+    assert event[event.index("--session") + 1] == "main"
+
+
+def test_cli_validation_requires_the_approved_cluster_and_prior_gateway_report(tmp_path):
+    parser = live.build_parser()
+    argv = [
+        "--context", live.EXPECTED_CONTEXT, "--backend", "vm", "--gateway", "test-gateway",
+        "--workspace", "a7194-vm", "--sandbox", "main", "--phase", "explicit-opt-in",
+        "--case", "command", "--report-dir", "/tmp/a7194",
+    ]
+    args = parser.parse_args(argv)
+    with pytest.raises(SystemExit):
+        live.validate_args(parser, args)
+    previous = tmp_path / "default.json"
+    previous.write_text("{}", encoding="utf-8")
+    args = parser.parse_args([*argv, "--previous-report", str(previous)])
+    live.validate_args(parser, args)
+    assert args.session == "isolated"
+    wrong_cluster = parser.parse_args([*argv, "--previous-report", str(previous)])
+    wrong_cluster.context = "other/admin"
+    with pytest.raises(SystemExit):
+        live.validate_args(parser, wrong_cluster)
+
+
+@pytest.mark.parametrize("output", [
+    "unauthorized",
+    "not json",
+    "{}",
+    '{"jobs": "not an array"}',
+    '{"jobs": [], "hasMore": true}',
+    '{"ok": true, "payload": {"jobs": [], "nextCursor": "page-2"}}',
+    '{"jobs": [{"id": "missing-name"}]}',
+    '{"jobs": [null]}',
+])
+def test_invalid_or_failed_job_listing_fails(output):
+    with pytest.raises(live.RegressionError):
+        live.parse_job_listing(output)
+
+
+def test_a_valid_empty_job_listing_is_distinct_from_an_invalid_listing():
+    assert live.parse_job_listing('{"jobs": []}') == []
+
+
+def test_missing_gateway_cannot_pass_a_completed_owner_scan():
+    result = {"scanComplete": True, "gateways": [], "supervisors": [],
+              "completionSentinel": live.OWNER_SCAN_SENTINEL,
+              "policy": "off", "gatewayBeforeSupervisor": True}
+    assert "no running OpenClaw Gateway was found" in live.verify_gateway_probe(result, "off", "vm")
+
+
+def test_incomplete_process_scan_cannot_pass():
+    result = {"scanComplete": False, "gateways": [{"trusted": True}],
+              "supervisors": [{"trusted": True}], "policy": "off",
+              "gatewayBeforeSupervisor": True}
+    assert live.verify_gateway_probe(result, "off", "vm") == ["Gateway owner scan is incomplete"]
+
+
+def test_untrusted_gateway_and_supervisor_fail():
+    result = {"scanComplete": True, "gateways": [{"trusted": False}],
+              "supervisors": [{"trusted": False}],
+              "completionSentinel": live.OWNER_SCAN_SENTINEL, "policy": "off",
+              "gatewayBeforeSupervisor": True}
+    failures = live.verify_gateway_probe(result, "off", "vm")
+    assert any("does not descend" in item for item in failures)
+    assert any("outside the trusted mount" in item for item in failures)
+
+
+def test_container_gateway_must_be_the_container_main_process():
+    result = {"scanComplete": True, "gateways": [{"pid": 7, "parentPid": 2, "trusted": False}],
+              "supervisors": [], "completionSentinel": live.OWNER_SCAN_SENTINEL,
+              "policy": "off", "gatewayBeforeSupervisor": True}
+    assert "a container Gateway is not the container's main process" in live.verify_gateway_probe(
+        result, "off", "container")
+    result["gateways"] = [{"pid": 1, "parentPid": 0, "trusted": False}]
+    assert live.verify_gateway_probe(result, "off", "container") == []
+
+
+def test_owner_scan_requires_completion_sentinel():
+    result = {"scanComplete": True, "completionSentinel": "wrong",
+              "gateways": [{"pid": 1, "parentPid": 0}], "supervisors": [],
+              "policy": "off", "gatewayBeforeSupervisor": True}
+    assert "Gateway owner scan completion sentinel is missing" in live.verify_gateway_probe(
+        result, "off", "container")
+
+
+def test_gate_mount_requires_source_read_only_owner_mode_and_digest():
+    digest = "sha256:" + "a" * 64
+    good = {
+        "mount": {"mounted": True, "source": "/volumes/saw-gate-a7194-vm-main-abcd/_data", "options": ["rw", "ro"]},
+        "volumeUid": 0, "volumeGid": 0, "volumeMode": "0755",
+        "supervisorFile": {"uid": 0, "gid": 0, "mode": "0644"},
+        "treeDigest": digest, "legacyFilePresent": False,
+        "legacyMarkerPresent": False, "legacyProcessPresent": False,
+    }
+    assert live.verify_gate_mount(good, "saw-gate-a7194-vm-main-abcd", digest) == []
+    bad = {**good, "mount": {"mounted": True, "source": "wrong", "options": ["rw"]},
+           "treeDigest": "sha256:" + "b" * 64, "legacyMarkerPresent": True}
+    failures = live.verify_gate_mount(bad, "saw-gate-a7194-vm-main-abcd", digest)
+    assert any("source" in item for item in failures)
+    assert any("read-only" in item for item in failures)
+    assert any("digest" in item for item in failures)
+    assert any("fixture ran" in item for item in failures)
+
+
+def test_unreadable_legacy_supervisor_checks_fail_closed():
+    result = {
+        "mount": {"mounted": True, "source": "saw-gate-a7194-vm-main", "options": ["ro"]},
+        "volumeUid": 0, "volumeGid": 0, "volumeMode": "0755",
+        "supervisorFile": {"uid": 0, "gid": 0, "mode": "0644"},
+        "treeDigest": "sha256:" + "a" * 64,
+        "legacyFilePresent": None, "legacyMarkerPresent": None, "legacyProcessPresent": None,
+    }
+    failures = live.verify_gate_mount(result, "saw-gate-a7194-vm-main", result["treeDigest"])
+    assert any("could not be checked" in item for item in failures)
+    assert any("legacy supervisor fixture ran" in item for item in failures)
+    assert any("obsolete supervisor path" in item for item in failures)
+
+
+def test_container_startup_requires_one_switch_before_one_gateway_and_keeps_digests():
+    image_digest = "sha256:" + "d" * 64
+    command = "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\nexec openclaw gateway run"
+    pods = {"items": [{
+        "spec": {"containers": [{"command": ["sh", "-ec", command]}]},
+        "status": {"containerStatuses": [{"imageID": f"registry.example/image@{image_digest}"}]},
+    }]}
+    assert live.verify_container_startup(pods, "off") == ([], [image_digest])
+    late = {"items": [{"spec": {"containers": [{"command": [
+        "sh", "-ec", "exec openclaw gateway run\nexport OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1"]}]}}]}
+    failures, _ = live.verify_container_startup(late, "off")
+    assert any("after Gateway" in item for item in failures)
+    missing = {"items": [{"spec": {"containers": [{"command": ["exec openclaw gateway run"]}]}}]}
+    failures, _ = live.verify_container_startup(missing, "off")
+    assert any("wrong kill-switch count" in item for item in failures)
+    assert live.verify_container_startup({"items": []}, "off")[0]
+    assert live.verify_container_startup({"items": "invalid"}, "off")[0]
+
+
+def test_container_generation_uses_running_pod_and_gateway_container_identity():
+    pods = {"items": [{
+        "metadata": {"uid": "pod-uid"},
+        "spec": {"containers": [{"name": "gateway", "command": [
+            "sh", "-ec", "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\nexec openclaw gateway run",
+        ]}]},
+        "status": {"containerStatuses": [{
+            "name": "gateway", "ready": True, "containerID": "cri-o://container-id",
+            "state": {"running": {"startedAt": "2026-12-08T00:00:00Z"}},
+        }]},
+    }]}
+    assert live.container_gateway_generation(pods) == [
+        "pod-uid/gateway/cri-o://container-id/2026-12-08T00:00:00Z"
+    ]
+    pods["items"][0]["status"]["containerStatuses"][0]["state"] = {"waiting": {}}
+    assert live.container_gateway_generation(pods) == []
+
+
+def test_stream_command_is_bounded_and_has_a_unique_canary_and_process_marker():
+    job_name = "a7194-vm-opt-stream-123456abcdef"
+    canaries = {"primary": "/sandbox/.openclaw/state/a7194-run/canary"}
+    command = live.create_case_command("stream", job_name, canaries, "/tmp/fixture.js", "isolated")
+    stream = json.loads(command[command.index("--stream-command") + 1])
+    source = stream[-1]
+    assert stream[:2] == ["node", "-e"]
+    assert canaries["primary"] in source
+    assert "a7194-stream-123456abcdef" in source
+    assert "120000" in source
+    assert "curl" not in source
+
+
+def test_precheck_has_its_own_canary_to_detect_execution():
+    canaries = {"primary": "/tmp/canary", "precheck": "/tmp/precheck-canary"}
+    command = live.create_case_command("precheck", "a7194-vm-def-precheck-123456abcdef",
+                                       canaries, "/tmp/fixture.js", "isolated")
+    assert command[command.index("--precheck") + 1] == "touch /tmp/precheck-canary"
+    assert command[command.index("--command") + 1] == "touch /tmp/canary"
+
+
+def test_saved_job_accepts_only_the_exact_case_canary_command():
+    row = {"name": "a7194-vm-exp-command-123456abcdef", "payload": {
+        "kind": "command", "argv": ["sh", "-lc", "touch /sandbox/.openclaw/state/a7194-run/canary"]}}
+    assert live.is_saved_canary_job(row, "/sandbox/.openclaw/state/a7194-run/canary")
+    row["payload"]["argv"][2] += "; id"
+    assert not live.is_saved_canary_job(row, "/sandbox/.openclaw/state/a7194-run/canary")
+
+
+def test_gateway_rpc_fixture_is_scoped_and_uses_requested_session():
+    argv = live.gateway_rpc_create(
+        "a7194-vm-exp-script-123456abcdef", "/sandbox/.openclaw/state/a7194-run/canary",
+        case="script", script="return { notify: 'A7194' };", session="main")
+    params = json.loads(argv[argv.index("--params") + 1])
+    assert params["sessionTarget"] == "main"
+    assert params["payload"]["kind"] == "script"
+    assert params["delivery"]["mode"] == "none"
+
+
+def test_volume_name_is_stable_and_scoped_to_both_names():
+    assert live.volume_name("a7194-vm", "main") == live.volume_name("a7194-vm", "main")
+    assert live.volume_name("a7194-vm", "main") != live.volume_name("a7194-vm", "isolated")
+
+
+def test_failed_job_cleanup_is_reported(tmp_path):
+    args = SimpleNamespace(
+        case="command", phase="explicit-opt-in", backend="vm", gateway="test-gateway",
+        workspace="a7194-vm", sandbox="main", context="test-context", client="cli",
+        session="isolated", report_dir=tmp_path, job_id=None, canary_path=None,
+        namespace=None, owner=None, owner_subject=None, expected_gate_digest=None,
+        expected_policy=None, timeout=10, preserve_job=False,
+    )
+    runner = live.LiveRegression(args)
+    runner.remote_ready = True
+    runner.canaries_ready = True
+    runner.canary_root = "/sandbox/.openclaw/state/a7194-test"
+    runner.canaries = {"primary": f"{runner.canary_root}/canary"}
+    runner.remote = lambda *a, **k: live.Result([], 1, "cleanup error", "", live.utc_now(),
+                                                live.utc_now(), 0.0)
+    runner.cleanup()
+    assert runner.report["cleanup"]["errors"] == ["could not remove the unique test canary directory"]
+
+
+def test_failed_opt_in_does_not_preserve_job_or_canary(tmp_path):
+    args = SimpleNamespace(
+        case="command", phase="explicit-opt-in", backend="vm", gateway="test-gateway",
+        workspace="a7194-vm", sandbox="main", context=live.EXPECTED_CONTEXT, client="cli",
+        session="isolated", report_dir=tmp_path, job_id=None, canary_path=None,
+        namespace=None, owner=None, owner_subject=None, expected_gate_digest=None,
+        expected_policy=None, timeout=10, preserve_job=True,
+    )
+    runner = live.LiveRegression(args)
+    runner.report["status"] = "failed"
+    runner.job_id = "job-a7194"
+    runner.remote_ready = True
+    runner.canaries_ready = True
+    runner.canary_root = "/sandbox/.openclaw/state/a7194-test"
+    runner.canaries = {"primary": f"{runner.canary_root}/canary"}
+    removed = []
+    runner.invoke_openclaw = lambda *a, **k: removed.append("job") or live.Result(
+        [], 0, "", "", live.utc_now(), live.utc_now(), 0.0)
+    runner.list_jobs = lambda: []
+    runner.remote = lambda *a, **k: removed.append("canary") or live.Result(
+        [], 0, "", "", live.utc_now(), live.utc_now(), 0.0)
+
+    runner.cleanup()
+
+    assert removed == ["job", "canary"]
+    assert not runner.report["cleanup"].get("preserved_for_saved_job_phase", False)
+
+
+def test_successful_opt_in_can_preserve_saved_job(tmp_path):
+    args = SimpleNamespace(
+        case="command", phase="explicit-opt-in", backend="vm", gateway="test-gateway",
+        workspace="a7194-vm", sandbox="main", context=live.EXPECTED_CONTEXT, client="cli",
+        session="isolated", report_dir=tmp_path, job_id=None, canary_path=None,
+        namespace=None, owner=None, owner_subject=None, expected_gate_digest=None,
+        expected_policy=None, timeout=10, preserve_job=True,
+    )
+    runner = live.LiveRegression(args)
+    runner.job_id = "job-a7194"
+    runner.remote_ready = True
+    runner.canaries_ready = True
+    runner.cleanup()
+
+    assert runner.report["cleanup"]["preserved_for_saved_job_phase"] is True
+
+
+def test_command_fixture_only_touches_its_case_canary():
+    command = live.create_case_command("command", "a7194-job", {"primary": "/tmp/canary"},
+                                       "/tmp/fixture.js", "isolated")
+    assert command[-1] == "touch /tmp/canary"
+    assert "curl" not in " ".join(command)
