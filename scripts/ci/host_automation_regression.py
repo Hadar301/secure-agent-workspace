@@ -531,7 +531,7 @@ def create_case_command(case: str, job_name: str, canaries: dict[str, str], scri
     elif case == "system-event":
         marker = canaries["response_marker"]
         command += ["--system-event", f"Reply with exactly this marker and no other text: {marker}",
-                    "--session", "main", "--tools", "", "--no-deliver"]
+                    "--session", "main", "--tools", ""]
     return command
 
 
