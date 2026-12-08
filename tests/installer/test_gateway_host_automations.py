@@ -40,6 +40,7 @@ def with_opt_in(ab, value, strict=False):
 def test_the_supervisor_sets_the_kill_switch_before_it_starts_the_gateway(ab):
     lines = ab.gateway_supervisor_script().splitlines()
     run = next(i for i, line in enumerate(lines) if "openclaw gateway run" in line)
+    assert lines.count(f"export {KILL_SWITCH}") == 1
     assert lines.index(f"export {KILL_SWITCH}") < run
 
 
