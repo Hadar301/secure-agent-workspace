@@ -37,6 +37,21 @@ def test_a_trusted_profile_can_opt_in(source):
     assert "exec openclaw gateway run" in script
 
 
+def test_revoking_opt_in_recompiles_one_switch_before_gateway_launch(source):
+    agent(source)
+    sandbox(source, lambda s: s.update(allowHostExecutedAutomations=True))
+    enabled = compile_profile(*source)["workspaces"][0]["sandboxes"][0]["spec"]["command"][2]
+    assert "OPENCLAW_DISABLE_CRON_HOST_EXECUTION" not in enabled
+
+    sandbox(source, lambda s: s.update(allowHostExecutedAutomations=False))
+    revoked = compile_profile(*source)["workspaces"][0]["sandboxes"][0]["spec"]["command"][2]
+    lines = revoked.splitlines()
+    launches = [i for i, line in enumerate(lines) if line.startswith("exec openclaw gateway run")]
+    assert len(launches) == 1
+    assert lines.count(KILL_SWITCH) == 1
+    assert lines.index(KILL_SWITCH) < launches[0]
+
+
 @pytest.mark.parametrize("value", ["true", "yes", 1])
 def test_a_non_boolean_opt_in_is_refused(source, value):
     """Strict profile validation refuses it (the compiler does not echo
