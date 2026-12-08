@@ -176,8 +176,13 @@ def verify_gateway_probe(value: Any, expected_policy: str, backend: str = "vm") 
     supervisors = value.get("supervisors")
     if not isinstance(gateways, list) or not gateways:
         failures.append("no running OpenClaw Gateway was found")
-    elif backend == "vm" and any(not isinstance(row, dict) or row.get("trusted") is not True for row in gateways):
-        failures.append("a Gateway does not descend from the trusted supervisor")
+    elif backend == "vm":
+        if any(not isinstance(row, dict) or row.get("trusted") is not True for row in gateways):
+            failures.append("a Gateway does not descend from the trusted supervisor")
+        if any(not isinstance(row, dict) or not isinstance(row.get("parentChain"), list)
+               or not any(isinstance(parent, dict) and parent.get("trustedSupervisor") is True
+                          for parent in row["parentChain"]) for row in gateways):
+            failures.append("Gateway parent PID chain does not identify the trusted supervisor")
     elif backend == "container" and any(
             not isinstance(row, dict) or (row.get("pid") != 1 and row.get("parentPid") != 1)
             for row in gateways):
@@ -423,9 +428,11 @@ const startTicks=(pid)=>{try{const s=fs.readFileSync(`/proc/${pid}/stat`,"utf8")
 const proc=fs.readdirSync("/proc").filter(x=>/^\d+$/.test(x));
 const gateways=[], supervisors=[];
 for(const p of proc){const c=cmd(p);if(!c||c.includes("sh -c ")||c.includes("node -e "))continue;
- if(c.includes("openclaw gateway run")||c.includes("openclaw-gateway")){let q=Number(p),trusted=false;
-  let parent=ppid(String(q));for(let i=0;i<12&&parent>1;i++){q=parent;if(cmd(String(q)).includes(sup)){trusted=true;break;}parent=ppid(String(q));}
-  gateways.push({pid:Number(p),trusted,parentPid:ppid(p),startTicks:startTicks(p)});}
+ if(c.includes("openclaw gateway run")||c.includes("openclaw-gateway")){let trusted=false,parent=ppid(p),parentChain=[];
+  for(let i=0;i<12&&parent>1;i++){const parentCmd=cmd(String(parent)),trustedSupervisor=parentCmd.includes(sup);
+   parentChain.push({pid:parent,parentPid:ppid(String(parent)),trustedSupervisor});
+   if(trustedSupervisor){trusted=true;break;}parent=ppid(String(parent));}
+  gateways.push({pid:Number(p),trusted,parentPid:ppid(p),startTicks:startTicks(p),parentChain});}
  if(c.includes("saw-gateway-supervise.sh")) supervisors.push({pid:Number(p),trusted:c.includes(sup)});
 }
 let script=read(sup);let body=script?script.toString():"";
@@ -472,6 +479,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--owner", help="Workspace owner; used only for digest validation")
     parser.add_argument("--owner-subject", help="Owner subject; omitted from evidence")
     parser.add_argument("--expected-gate-digest", help="Expected source/profile tree digest for owner checks")
+    parser.add_argument("--runtime-image-digest", action="append", default=[],
+                        help="Host-observed immutable image digest; repeat for each VM image")
     parser.add_argument("--expected-policy", choices=("off", "on"),
                         help="Current policy in owner-inspection phase")
     parser.add_argument("--previous-report", type=Path,
@@ -584,7 +593,9 @@ class LiveRegression:
             "client": args.client,
             "session": args.session if args.case in {"script", "agent-turn", "system-event"} else "not-applicable",
             "source_commit": self.git_commit(), "commands": [], "job_ids": [],
-            "canaries": {}, "versions": {}, "image_digests": [], "owner_checks": {},
+            "canaries": {}, "versions": {},
+            "image_digests": sorted(set(getattr(args, "runtime_image_digest", []))),
+            "owner_checks": {},
             "cleanup": {"attempted": False, "errors": []}, "errors": [],
         }
         self.secret_values = [
@@ -1225,6 +1236,9 @@ class LiveRegression:
             self.report["image_digests"] = digests
             failures = process_failures + mount_failures + startup_failures
         else:
+            if self.report.get("image_digests"):
+                self.report["owner_checks"]["runtime_image_digest_source"] = (
+                    "host Podman inspect supplied by owner")
             failures = process_failures + mount_failures
             if not self.report.get("image_digests"):
                 failures.append("no immutable VM image digest was recorded")
@@ -1417,6 +1431,9 @@ class LiveRegression:
 def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.timeout < 1:
         parser.error("--timeout must be greater than zero")
+    if any(not re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+           for value in args.runtime_image_digest):
+        parser.error("--runtime-image-digest must use sha256:<64 lowercase hex>")
     if args.context != EXPECTED_CONTEXT:
         parser.error(f"--context must target the approved APPENG-7194 cluster: {EXPECTED_CONTEXT}")
     requested_session = args.session
@@ -1444,6 +1461,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--case owner-checks requires --phase owner-inspection")
     if args.phase == "owner-inspection" and not args.expected_policy:
         parser.error("owner-inspection requires --expected-policy off|on")
+    if args.backend == "container" and args.runtime_image_digest:
+        parser.error("--runtime-image-digest is for host-observed VM images")
     if (args.phase == "owner-inspection" and not args.expected_gate_digest
             and (not args.owner or not args.owner_subject)):
         parser.error("owner-inspection needs --owner and --owner-subject or --expected-gate-digest")
