@@ -52,8 +52,8 @@ def test_control_jobs_disable_all_tools_and_system_events_use_main_session():
 def test_cli_validation_requires_the_approved_cluster_and_prior_gateway_report(tmp_path):
     parser = live.build_parser()
     argv = [
-        "--context", live.EXPECTED_CONTEXT, "--backend", "vm", "--gateway", "test-gateway",
-        "--workspace", "a7194-vm", "--sandbox", "main", "--phase", "explicit-opt-in",
+        "--context", live.EXPECTED_CONTEXT, "--backend", "vm", "--gateway", "a7194-vm",
+        "--workspace", "default", "--sandbox", "main", "--phase", "explicit-opt-in",
         "--case", "command", "--report-dir", "/tmp/a7194",
     ]
     args = parser.parse_args(argv)
@@ -64,10 +64,30 @@ def test_cli_validation_requires_the_approved_cluster_and_prior_gateway_report(t
     args = parser.parse_args([*argv, "--previous-report", str(previous)])
     live.validate_args(parser, args)
     assert args.session == "isolated"
+    assert args.namespace == "saw-a7194-vm"
     wrong_cluster = parser.parse_args([*argv, "--previous-report", str(previous)])
     wrong_cluster.context = "other/admin"
     with pytest.raises(SystemExit):
         live.validate_args(parser, wrong_cluster)
+
+
+def test_portal_registration_maps_to_the_profile_default_workspace():
+    parser = live.build_parser()
+    args = parser.parse_args([
+        "--context", live.EXPECTED_CONTEXT, "--backend", "vm", "--gateway", "a7194-vm",
+        "--workspace", "default", "--sandbox", "notebook", "--phase", "default-policy",
+        "--case", "command", "--report-dir", "/tmp/a7194",
+    ])
+    live.validate_args(parser, args)
+    assert args.namespace == "saw-a7194-vm"
+
+    wrong_gateway = parser.parse_args([
+        "--context", live.EXPECTED_CONTEXT, "--backend", "vm", "--gateway", "a7194-ct",
+        "--workspace", "default", "--sandbox", "notebook", "--phase", "default-policy",
+        "--case", "command", "--report-dir", "/tmp/a7194",
+    ])
+    with pytest.raises(SystemExit):
+        live.validate_args(parser, wrong_gateway)
 
 
 @pytest.mark.parametrize("output", [
