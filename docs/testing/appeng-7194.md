@@ -136,13 +136,18 @@ Run one case per target invocation. Example:
 make test-host-automations-live \
   TEST_CLUSTER_CONTEXT="$TEST_CLUSTER_CONTEXT" \
   HOST_AUTOMATION_BACKEND=vm \
-  HOST_AUTOMATION_GATEWAY='<gateway-on-the-target-cluster>' \
-  HOST_AUTOMATION_WORKSPACE=a7194-vm \
+  HOST_AUTOMATION_GATEWAY=a7194-vm \
+  HOST_AUTOMATION_WORKSPACE=default \
   HOST_AUTOMATION_SANDBOX='<dedicated-sandbox>' \
   HOST_AUTOMATION_PHASE=default-policy \
   HOST_AUTOMATION_CASE=command \
   HOST_AUTOMATION_REPORT_DIR=docs/testing
 ~~~
+
+RHDH registers this VM as `a7194-vm` in namespace `saw-a7194-vm`. The
+`data-science` profile uses OpenShell's built-in `default` workspace. The
+runner checks the registration and namespace separately from the OpenShell
+workspace name.
 
 For explicit-opt-in and revoked-opt-in, pass the prior phase's passed JSON
 report with HOST_AUTOMATION_PREVIOUS_REPORT. The report must show a different

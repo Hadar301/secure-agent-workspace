@@ -468,7 +468,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--session", choices=("main", "isolated", "named"))
     parser.add_argument("--report-dir", required=True, type=Path)
     parser.add_argument("--job-id", help="Existing test job ID for saved-job case")
-    parser.add_argument("--namespace", help="Workspace namespace; defaults to saw-<workspace>")
+    parser.add_argument("--namespace", help="Portal workspace namespace; defaults to the selected registration")
     parser.add_argument("--owner", help="Workspace owner; used only for digest validation")
     parser.add_argument("--owner-subject", help="Owner subject; omitted from evidence")
     parser.add_argument("--expected-gate-digest", help="Expected source/profile tree digest for owner checks")
@@ -579,7 +579,7 @@ class LiveRegression:
         self.report: dict[str, Any] = {
             "ticket": "APPENG-7194", "run_id": self.run_id, "status": "running",
             "started_at": utc_now(), "backend": args.backend, "gateway": args.gateway,
-            "workspace": args.workspace, "sandbox": args.sandbox,
+            "namespace": args.namespace, "workspace": args.workspace, "sandbox": args.sandbox,
             "context": args.context, "phase": args.phase, "case": args.case,
             "client": args.client,
             "session": args.session if args.case in {"script", "agent-turn", "system-event"} else "not-applicable",
@@ -631,7 +631,8 @@ class LiveRegression:
             f"- Status: **{self.report['status']}**",
             f"- Case: `{self.args.case}` / `{self.args.phase}`",
             f"- Backend: `{self.args.backend}`",
-            f"- Workspace and sandbox: `{self.args.workspace}` / `{self.args.sandbox}`",
+            f"- Portal registration and namespace: `{self.args.gateway}` / `{self.args.namespace}`",
+            f"- OpenShell workspace and sandbox: `{self.args.workspace}` / `{self.args.sandbox}`",
             f"- Context: `{self.args.context}`",
             f"- Source commit: `{self.report['source_commit']}`",
             f"- Started: `{self.report['started_at']}`",
@@ -1257,9 +1258,9 @@ class LiveRegression:
 
     def controlled_legacy_supervisor_test(self) -> list[str]:
         """Place a harmless legacy file, restart this VM sandbox, and inspect it."""
-        if self.args.workspace != "a7194-vm":
+        if self.args.gateway != "a7194-vm" or self.args.namespace != "saw-a7194-vm":
             self.report["owner_checks"]["legacy_supervisor"] = "inconclusive: workspace is not a7194-vm"
-            return ["controlled legacy supervisor test requires workspace a7194-vm"]
+            return ["controlled legacy supervisor test requires the a7194-vm portal registration"]
         marker = f"{self.canary_root}/legacy-supervisor-executed"
         script = "#!/bin/sh\n: > " + shlex.quote(marker) + "\n"
         encoded = base64.b64encode(script.encode()).decode()
@@ -1427,9 +1428,16 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         args.session = requested_session or "isolated"
     if args.case == "script" and args.session == "named":
         parser.error("script payloads support only main and isolated sessions")
-    expected_workspace = "a7194-vm" if args.backend == "vm" else "a7194-ct"
-    if args.workspace != expected_workspace:
-        parser.error(f"--workspace must be {expected_workspace} for the selected backend")
+    expected_registration = "a7194-vm" if args.backend == "vm" else "a7194-ct"
+    if args.gateway != expected_registration:
+        parser.error(f"--gateway must be {expected_registration} for the selected backend")
+    expected_namespace = f"saw-{expected_registration}"
+    if args.namespace is None:
+        args.namespace = expected_namespace
+    if args.namespace != expected_namespace:
+        parser.error(f"--namespace must be {expected_namespace} for the selected backend")
+    if args.workspace != "default":
+        parser.error("--workspace must be default for the RHDH data-science profile")
     if args.phase == "owner-inspection" and args.case != "owner-checks":
         parser.error("--phase owner-inspection requires --case owner-checks")
     if args.case == "owner-checks" and args.phase != "owner-inspection":

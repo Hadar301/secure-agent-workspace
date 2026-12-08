@@ -579,7 +579,7 @@ test-host-automations-live: ## Run one recorded APPENG-7194 case against a provi
 	@test -n "$(TEST_CLUSTER_CONTEXT)" || { echo "Set TEST_CLUSTER_CONTEXT to an explicit admin context." >&2; exit 2; }
 	@test -n "$(HOST_AUTOMATION_BACKEND)" || { echo "Set HOST_AUTOMATION_BACKEND=vm or container." >&2; exit 2; }
 	@test -n "$(HOST_AUTOMATION_GATEWAY)" || { echo "Set HOST_AUTOMATION_GATEWAY." >&2; exit 2; }
-	@test -n "$(HOST_AUTOMATION_WORKSPACE)" || { echo "Set HOST_AUTOMATION_WORKSPACE=a7194-vm or a7194-ct." >&2; exit 2; }
+	@test -n "$(HOST_AUTOMATION_WORKSPACE)" || { echo "Set HOST_AUTOMATION_WORKSPACE=default for the RHDH data-science profile." >&2; exit 2; }
 	@test -n "$(HOST_AUTOMATION_SANDBOX)" || { echo "Set HOST_AUTOMATION_SANDBOX." >&2; exit 2; }
 	@test -n "$(HOST_AUTOMATION_PHASE)" || { echo "Set HOST_AUTOMATION_PHASE." >&2; exit 2; }
 	@test -n "$(HOST_AUTOMATION_CASE)" || { echo "Set HOST_AUTOMATION_CASE." >&2; exit 2; }
