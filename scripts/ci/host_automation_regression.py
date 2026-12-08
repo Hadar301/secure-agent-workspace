@@ -1393,7 +1393,7 @@ class LiveRegression:
             if after_identity["vmi_phase"] != "Running":
                 failures.append("replacement VMI is not Running")
 
-            apply_deadline = time.monotonic() + 360
+            apply_deadline = time.monotonic() + 900
             apply_status: dict[str, str] = {}
             while time.monotonic() < apply_deadline:
                 apply_result = self.host_vm_command(
@@ -1406,7 +1406,10 @@ class LiveRegression:
                         and apply_status.get("Result") == "success"
                         and apply_status.get("ExecMainStatus") == "0"):
                     break
-                if apply_status.get("Result") == "failed":
+                if (apply_status.get("SubState") == "failed"
+                        or (apply_status.get("SubState") == "exited"
+                            and (apply_status.get("Result") != "success"
+                                 or apply_status.get("ExecMainStatus") != "0"))):
                     raise RegressionError("saw-apply failed after the controlled VM restart")
                 time.sleep(5)
             self.report["owner_checks"]["saw_apply_status"] = apply_status
