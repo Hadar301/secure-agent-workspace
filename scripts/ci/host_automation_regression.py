@@ -24,7 +24,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -158,6 +158,10 @@ def image_digests(value: Any) -> list[str]:
         for child in value:
             found.update(image_digests(child))
     return sorted(found)
+
+
+def merge_image_digests(*groups: Sequence[str]) -> list[str]:
+    return sorted({digest for group in groups for digest in group})
 
 
 def volume_name(workspace: str, sandbox: str) -> str:
@@ -339,14 +343,15 @@ class Recorder:
         self.persist = persist
         self.secret_values = tuple(secret_values)
 
-    def call(self, argv: Sequence[str], *, timeout: int = 60, hidden_output: bool = False) -> Result:
+    def call(self, argv: Sequence[str], *, timeout: int = 60, hidden_output: bool = False,
+             env: Mapping[str, str] | None = None) -> Result:
         started_at = utc_now()
         tick = time.monotonic()
         args = [str(part) for part in argv]
         try:
             process = subprocess.Popen(
                 args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, text=True, start_new_session=(os.name == "posix"),
+                stderr=subprocess.PIPE, text=True, start_new_session=(os.name == "posix"), env=env,
             )
         except OSError as exc:
             safe_argv = [redact(arg, self.secret_values) for arg in args]
@@ -699,6 +704,8 @@ class LiveRegression:
         changed = self.recorder.call([
             "git", "status", "--porcelain", "--", "Makefile-quickstart",
             "scripts/ci/host_automation_regression.py",
+            "scripts/openshell-saw-restart.sh",
+            "scripts/openshell-saw-vm-ssh.sh",
             "tests/scripts/test_host_automation_regression.py",
             "tests/installer/test_gateway_host_automations.py",
             "tests/kubernetes_runtime/test_host_automations.py",
@@ -732,7 +739,8 @@ class LiveRegression:
                 sandbox_data = json.loads(metadata.stdout)
             except json.JSONDecodeError as exc:
                 raise RegressionError("OpenShell sandbox metadata is invalid JSON") from exc
-            self.report["image_digests"] = image_digests(sandbox_data)
+            self.report["image_digests"] = merge_image_digests(
+                self.report["image_digests"], image_digests(sandbox_data))
             self.report["runtime_image_digest_evidence"] = (
                 "recorded" if self.report["image_digests"] else "no immutable digest exposed by sandbox metadata")
         claw = self.remote("export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state "
@@ -783,6 +791,64 @@ class LiveRegression:
             raise RegressionError("owner inspection did not return an object")
         value["expectedVolume"] = volume_name(self.args.workspace, self.args.sandbox)
         return value
+
+    def vm_runtime_identity(self) -> dict[str, str]:
+        vm_result = self.oc("get", "vm", self.args.gateway, "-n", self.args.namespace,
+                            "-o", "json", hidden_output=True)
+        require_exit(vm_result, "test VM identity inspection")
+        try:
+            vm = json.loads(vm_result.stdout)
+        except json.JSONDecodeError as exc:
+            raise RegressionError("test VM identity JSON is invalid") from exc
+        vm_uid = vm.get("metadata", {}).get("uid") if isinstance(vm, dict) else None
+        volumes = vm.get("spec", {}).get("template", {}).get("spec", {}).get("volumes", [])
+        data_volume_names = [row.get("dataVolume", {}).get("name") for row in volumes
+                             if isinstance(row, dict) and isinstance(row.get("dataVolume"), dict)]
+        if not isinstance(vm_uid, str) or len(data_volume_names) != 1:
+            raise RegressionError("test VM or root DataVolume identity is incomplete")
+        data_volume_name = data_volume_names[0]
+        dv_result = self.oc("get", "datavolume", data_volume_name, "-n", self.args.namespace,
+                            "-o", "json", hidden_output=True)
+        require_exit(dv_result, "test VM root DataVolume inspection")
+        try:
+            data_volume = json.loads(dv_result.stdout)
+        except json.JSONDecodeError as exc:
+            raise RegressionError("test VM DataVolume JSON is invalid") from exc
+        pvc_name = data_volume.get("status", {}).get("claimName") if isinstance(data_volume, dict) else None
+        if not isinstance(pvc_name, str) or not pvc_name:
+            raise RegressionError("test VM root DataVolume has no bound PVC")
+        pvc_result = self.oc("get", "pvc", pvc_name, "-n", self.args.namespace,
+                             "-o", "json", hidden_output=True)
+        require_exit(pvc_result, "test VM root PVC inspection")
+        try:
+            pvc = json.loads(pvc_result.stdout)
+        except json.JSONDecodeError as exc:
+            raise RegressionError("test VM root PVC JSON is invalid") from exc
+        pvc_uid = pvc.get("metadata", {}).get("uid") if isinstance(pvc, dict) else None
+        vmi_result = self.oc("get", "vmi", self.args.gateway, "-n", self.args.namespace,
+                             "-o", "json", hidden_output=True)
+        require_exit(vmi_result, "test VM instance inspection")
+        try:
+            vmi = json.loads(vmi_result.stdout)
+        except json.JSONDecodeError as exc:
+            raise RegressionError("test VM instance JSON is invalid") from exc
+        vmi_uid = vmi.get("metadata", {}).get("uid") if isinstance(vmi, dict) else None
+        phase = vmi.get("status", {}).get("phase") if isinstance(vmi, dict) else None
+        if not all(isinstance(value, str) and value for value in (pvc_uid, vmi_uid, phase)):
+            raise RegressionError("test VM instance or root PVC identity is incomplete")
+        return {"vm_uid": vm_uid, "vmi_uid": vmi_uid, "pvc_name": pvc_name,
+                "pvc_uid": pvc_uid, "vmi_phase": phase}
+
+    def host_vm_environment(self) -> dict[str, str]:
+        env = {key: os.environ[key] for key in ("PATH", "HOME", "KUBECONFIG", "SSH_KEY_PATH")
+               if key in os.environ}
+        env.update({"SAW_NS": self.args.namespace, "VM_NAME": self.args.gateway,
+                    "OC_CONTEXT": self.args.context})
+        return env
+
+    def host_vm_command(self, command: str, *, timeout: int = 120) -> Result:
+        return self.recorder.call([str(ROOT / "scripts/openshell-saw-vm-ssh.sh"), command],
+                                  timeout=timeout, env=self.host_vm_environment())
 
     def verify_current_gateway(self) -> dict[str, Any]:
         probe = self.gateway_probe()
@@ -1208,6 +1274,9 @@ class LiveRegression:
         if self.args.case != "owner-checks":
             raise RegressionError("owner-inspection phase requires --case owner-checks")
         expected_digest = self.expected_gate_digest()
+        legacy_failures: list[str] = []
+        if self.args.backend == "vm":
+            legacy_failures = self.controlled_legacy_supervisor_test(expected_digest)
         probe = self.gateway_probe()
         process_failures = verify_gateway_probe(probe, self.expected_policy(), self.args.backend)
         mount_failures = verify_gate_mount(probe, volume_name(self.args.workspace, self.args.sandbox),
@@ -1239,10 +1308,9 @@ class LiveRegression:
             if self.report.get("image_digests"):
                 self.report["owner_checks"]["runtime_image_digest_source"] = (
                     "host Podman inspect supplied by owner")
-            failures = process_failures + mount_failures
+            failures = process_failures + mount_failures + legacy_failures
             if not self.report.get("image_digests"):
                 failures.append("no immutable VM image digest was recorded")
-            failures += self.controlled_legacy_supervisor_test()
         if failures:
             raise RegressionError("owner-side checks failed: " + "; ".join(failures))
 
@@ -1270,8 +1338,8 @@ class LiveRegression:
         self.report["owner_checks"]["expected_digest_source"] = "local source and test profile"
         return digest
 
-    def controlled_legacy_supervisor_test(self) -> list[str]:
-        """Place a harmless legacy file, restart this VM sandbox, and inspect it."""
+    def controlled_legacy_supervisor_test(self, expected_digest: str) -> list[str]:
+        """Place a harmless legacy file, reboot this VM, and inspect the new launch."""
         if self.args.gateway != "a7194-vm" or self.args.namespace != "saw-a7194-vm":
             self.report["owner_checks"]["legacy_supervisor"] = "inconclusive: workspace is not a7194-vm"
             return ["controlled legacy supervisor test requires the a7194-vm portal registration"]
@@ -1290,8 +1358,6 @@ class LiveRegression:
         self.report["owner_checks"]["legacy_control_interval_started_at"] = utc_now()
         self.report["owner_checks"]["legacy_fixture_sha256"] = hashlib.sha256(script.encode()).hexdigest()
         self.persist()
-        stop_ok = False
-        start_ok = False
         failures: list[str] = []
         try:
             before = self.gateway_probe()
@@ -1305,24 +1371,75 @@ class LiveRegression:
             self.report["owner_checks"]["legacy_file_before_start"] = before.get("legacyFilePresent")
             self.report["owner_checks"]["legacy_marker_before_start"] = before.get("legacyMarkerPresent")
             self.report["owner_checks"]["legacy_process_before_start"] = before.get("legacyProcessPresent")
+            before_identity = self.vm_runtime_identity()
+            self.report["owner_checks"]["vm_identity_before_restart"] = before_identity
             self.persist()
             if before_failures:
                 failures.extend(before_failures)
                 raise RegressionError("legacy supervisor pre-start evidence failed")
-            stopped = self.recorder.call([*self.openshell, "sandbox", "stop", self.args.sandbox],
-                                         timeout=self.args.timeout)
-            require_exit(stopped, "stop dedicated VM test sandbox")
-            stop_ok = True
-            self.report["owner_checks"]["legacy_sandbox_stop_exit"] = stopped.returncode
-            started = self.recorder.call([*self.openshell, "sandbox", "start", self.args.sandbox],
-                                         timeout=max(self.args.timeout, 180))
-            require_exit(started, "start dedicated VM test sandbox")
-            start_ok = True
-            self.report["owner_checks"]["legacy_sandbox_start_exit"] = started.returncode
-            after = self.gateway_probe()
-            failures.extend(verify_gateway_probe(after, self.expected_policy(), "vm"))
-            failures.extend(verify_gate_mount(after, volume_name(self.args.workspace, self.args.sandbox),
-                                              self.report["owner_checks"]["expected_gate_digest"]))
+            restarted = self.recorder.call(
+                [str(ROOT / "scripts/openshell-saw-restart.sh")],
+                timeout=max(self.args.timeout, 600), env=self.host_vm_environment())
+            require_exit(restarted, "controlled test VM restart")
+            self.report["owner_checks"]["controlled_vm_restart"] = "pass"
+            after_identity = self.vm_runtime_identity()
+            self.report["owner_checks"]["vm_identity_after_restart"] = after_identity
+            if after_identity["vm_uid"] != before_identity["vm_uid"]:
+                failures.append("VM object UID changed during the controlled restart")
+            if after_identity["pvc_uid"] != before_identity["pvc_uid"]:
+                failures.append("VM root PVC UID changed during the controlled restart")
+            if after_identity["vmi_uid"] == before_identity["vmi_uid"]:
+                failures.append("controlled restart did not create a new VMI")
+            if after_identity["vmi_phase"] != "Running":
+                failures.append("replacement VMI is not Running")
+
+            apply_deadline = time.monotonic() + 360
+            apply_status: dict[str, str] = {}
+            while time.monotonic() < apply_deadline:
+                apply_result = self.host_vm_command(
+                    "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result "
+                    "-p ExecMainStatus saw-apply.service", timeout=120)
+                require_exit(apply_result, "saw-apply status inspection")
+                apply_status = dict(line.split("=", 1) for line in apply_result.stdout.splitlines()
+                                    if "=" in line)
+                if (apply_status.get("SubState") == "exited"
+                        and apply_status.get("Result") == "success"
+                        and apply_status.get("ExecMainStatus") == "0"):
+                    break
+                if apply_status.get("Result") == "failed":
+                    raise RegressionError("saw-apply failed after the controlled VM restart")
+                time.sleep(5)
+            self.report["owner_checks"]["saw_apply_status"] = apply_status
+            if (apply_status.get("SubState") != "exited"
+                    or apply_status.get("Result") != "success"
+                    or apply_status.get("ExecMainStatus") != "0"):
+                raise RegressionError("saw-apply did not complete successfully after VM restart")
+
+            after: dict[str, Any] | None = None
+            after_failures: list[str] = []
+            probe_deadline = time.monotonic() + 180
+            while time.monotonic() < probe_deadline:
+                try:
+                    candidate = self.gateway_probe()
+                    candidate_failures = verify_gateway_probe(candidate, self.expected_policy(), "vm")
+                    candidate_failures += verify_gate_mount(
+                        candidate, volume_name(self.args.workspace, self.args.sandbox), expected_digest)
+                    if candidate.get("legacyFilePresent") is not False:
+                        candidate_failures.append("legacy supervisor file was not removed before Gateway launch")
+                    if candidate.get("legacyMarkerPresent") is not False:
+                        candidate_failures.append("legacy supervisor fixture executed during the controlled launch")
+                    if candidate.get("legacyProcessPresent") is not False:
+                        candidate_failures.append("a process launched from the obsolete writable path")
+                    if not candidate_failures:
+                        after = candidate
+                        break
+                    after_failures = candidate_failures
+                except (RegressionError, OSError, subprocess.SubprocessError) as exc:
+                    after_failures = [f"owner probe failed: {type(exc).__name__}"]
+                time.sleep(5)
+            if after is None:
+                failures.extend(after_failures or ["post-restart owner scan did not complete"])
+                raise RegressionError("post-restart owner checks did not pass")
             if after.get("legacyFilePresent") is not False:
                 failures.append("legacy supervisor file was not removed before Gateway launch")
             if after.get("legacyMarkerPresent") is not False:
@@ -1333,13 +1450,8 @@ class LiveRegression:
             self.report["owner_checks"]["legacy_marker_after_start"] = after.get("legacyMarkerPresent")
             self.report["owner_checks"]["legacy_process_after_start"] = after.get("legacyProcessPresent")
         except (RegressionError, OSError, subprocess.SubprocessError) as exc:
-            failures.append(f"controlled legacy supervisor test failed: {type(exc).__name__}")
+            failures.append(f"controlled legacy supervisor test failed: {type(exc).__name__}: {exc}")
         finally:
-            if stop_ok and not start_ok:
-                recovery = self.recorder.call(
-                    [*self.openshell, "sandbox", "start", self.args.sandbox], timeout=max(self.args.timeout, 180))
-                if recovery.returncode != 0:
-                    self.report["cleanup"]["errors"].append("could not restart the test sandbox after legacy check")
             cleanup = self.remote(
                 f"set -eu; rm -f {legacy} {marker_q}; rmdir {root_q}", allow_failure=True, timeout=20)
             if cleanup.returncode != 0:
