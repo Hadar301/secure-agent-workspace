@@ -91,6 +91,32 @@ def test_portal_registration_maps_to_the_profile_default_workspace():
         live.validate_args(parser, wrong_gateway)
 
 
+def test_host_observed_vm_image_digests_are_validated_and_container_digests_are_rejected():
+    parser = live.build_parser()
+    base = [
+        "--context", live.EXPECTED_CONTEXT, "--backend", "vm", "--gateway", "a7194-vm",
+        "--workspace", "default", "--sandbox", "notebook", "--phase", "default-policy",
+        "--case", "command", "--report-dir", "/tmp/a7194",
+    ]
+    valid = "sha256:" + "a" * 64
+    args = parser.parse_args([*base, "--runtime-image-digest", valid])
+    live.validate_args(parser, args)
+    assert args.runtime_image_digest == [valid]
+
+    invalid = parser.parse_args([*base, "--runtime-image-digest", "latest"])
+    with pytest.raises(SystemExit):
+        live.validate_args(parser, invalid)
+
+    container = parser.parse_args([
+        "--context", live.EXPECTED_CONTEXT, "--backend", "container", "--gateway", "a7194-ct",
+        "--workspace", "default", "--sandbox", "main", "--phase", "default-policy",
+        "--case", "command", "--report-dir", "/tmp/a7194",
+        "--runtime-image-digest", valid,
+    ])
+    with pytest.raises(SystemExit):
+        live.validate_args(parser, container)
+
+
 @pytest.mark.parametrize("output", [
     "unauthorized",
     "not json",
@@ -132,6 +158,22 @@ def test_untrusted_gateway_and_supervisor_fail():
     failures = live.verify_gateway_probe(result, "off", "vm")
     assert any("does not descend" in item for item in failures)
     assert any("outside the trusted mount" in item for item in failures)
+
+
+def test_vm_gateway_requires_a_recorded_parent_chain_to_the_trusted_supervisor():
+    result = {
+        "scanComplete": True,
+        "gateways": [{"pid": 10, "trusted": True, "parentChain": [
+            {"pid": 9, "parentPid": 1, "trustedSupervisor": True},
+        ]}],
+        "supervisors": [{"pid": 9, "trusted": True}],
+        "completionSentinel": live.OWNER_SCAN_SENTINEL,
+        "policy": "off", "gatewayBeforeSupervisor": True,
+    }
+    assert live.verify_gateway_probe(result, "off", "vm") == []
+    result["gateways"][0].pop("parentChain")
+    assert "Gateway parent PID chain does not identify the trusted supervisor" in (
+        live.verify_gateway_probe(result, "off", "vm"))
 
 
 def test_container_gateway_must_be_the_container_main_process():
