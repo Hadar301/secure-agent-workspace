@@ -117,6 +117,12 @@ def test_host_observed_vm_image_digests_are_validated_and_container_digests_are_
         live.validate_args(parser, container)
 
 
+def test_host_and_sandbox_image_digests_are_merged_without_duplicates():
+    host = ["sha256:" + "a" * 64, "sha256:" + "b" * 64]
+    sandbox = ["sha256:" + "b" * 64, "sha256:" + "c" * 64]
+    assert live.merge_image_digests(host, sandbox) == sorted({*host, *sandbox})
+
+
 @pytest.mark.parametrize("output", [
     "unauthorized",
     "not json",
