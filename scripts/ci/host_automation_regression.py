@@ -1184,8 +1184,25 @@ class LiveRegression:
             except json.JSONDecodeError as exc:
                 raise RegressionError("Gateway RPC cron.run returned invalid JSON") from exc
             payload = response.get("payload", {}) if isinstance(response, dict) else {}
-            run_id = payload.get("runId") if isinstance(payload, dict) else None
-            record = payload if isinstance(payload, dict) and payload.get("completionStatus") else None
+            run_id = None
+            record = None
+            if isinstance(response, dict):
+                if isinstance(payload, dict) and isinstance(payload.get("runId"), str):
+                    run_id = payload["runId"]
+                elif isinstance(response.get("runId"), str):
+                    run_id = response["runId"]
+                run_candidates = [
+                    payload.get("run") if isinstance(payload, dict) else None,
+                    payload,
+                    response.get("run"),
+                    response,
+                ]
+                for candidate in run_candidates:
+                    if (isinstance(candidate, dict) and candidate.get("completionStatus")
+                            and (run_id is None or candidate.get("runId") == run_id)):
+                        record = candidate
+                        run_id = candidate.get("runId", run_id)
+                        break
             deadline = time.monotonic() + wait
             while record is None and isinstance(run_id, str) and time.monotonic() < deadline:
                 history = self.rpc_call("cron.runs", {"id": self.job_id, "runId": run_id},
@@ -1202,6 +1219,8 @@ class LiveRegression:
                     record = None
             if record is None:
                 raise RegressionError("Gateway RPC run did not reach a terminal state before timeout")
+            if record.get("jobId") is not None and record["jobId"] != self.job_id:
+                raise RegressionError("Gateway RPC returned a run record for a different job")
             result.stdout = json.dumps(record, sort_keys=True)
             if record.get("completionStatus") != "succeeded":
                 result.returncode = 1
