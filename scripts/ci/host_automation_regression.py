@@ -601,6 +601,18 @@ def is_saved_canary_job(row: dict[str, Any], canary_path: str) -> bool:
     return argv == ["sh", "-lc", f"touch {canary_path}"]
 
 
+def expected_enabled_canaries(case: str, canaries: Mapping[str, str]) -> dict[str, bool]:
+    """Return the canaries that a valid opt-in fixture must create."""
+    expected = {key: False for key in canaries if key != "response_marker"}
+    if case in {"command", "script", "stream", "on-exit", "precheck"}:
+        expected["primary"] = True
+    if case in {"trigger", "condition"}:
+        expected["trigger"] = True
+    if case in {"trigger", "stream", "on-exit"}:
+        expected["payload"] = True
+    return expected
+
+
 class LiveRegression:
     def __init__(self, args: argparse.Namespace):
         self.args = args
@@ -1243,14 +1255,7 @@ class LiveRegression:
             self.run_job(wait=60)
         else:
             raise InconclusiveCase(f"no execution adapter exists for {case}")
-        expected = {key: key in ("primary", "trigger") for key in self.canaries}
-        if case in {"stream", "on-exit"}:
-            expected["payload"] = True
-        if case == "trigger":
-            expected["payload"] = True
-        if case == "condition":
-            expected["payload"] = False
-        self.check_canaries(expected=expected)
+        self.check_canaries(expected=expected_enabled_canaries(case, self.canaries))
 
     def wait_for_canary(self, path: str, *, timeout: int) -> None:
         deadline = time.monotonic() + timeout
