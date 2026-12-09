@@ -36,6 +36,7 @@ SWITCH_LINE = "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1"
 EXPECTED_CONTEXT = "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin"
 GATE_MOUNT = "/sandbox/.saw/trusted"
 LEGACY_SUPERVISOR = "/sandbox/.openclaw/state/saw-gateway-supervise.sh"
+OPENCLAW_WORKSPACE = "/sandbox/.openclaw/workspace"
 OWNER_SCAN_SENTINEL = "A7194_OWNER_SCAN_COMPLETE"
 MAX_CAPTURE = 24_000
 SENSITIVE_ASSIGNMENT = re.compile(
@@ -565,8 +566,8 @@ def create_case_command(case: str, job_name: str, canaries: dict[str, str], scri
         command += ["--system-event", f"Reply with exactly this marker and no other text: {marker}",
                     "--session", "main", "--tools", ""]
     if case in {"script", "trigger", "condition", "stream", "on-exit"}:
-        # These fixtures use only the local shell tool to touch their canary.
-        command += ["--tools", "exec"]
+        # The workspace write tool is allowed by the SAW gate; shell exec is denied.
+        command += ["--tools", "write"]
     if "--no-deliver" not in command:
         command.append("--no-deliver")
     return command
@@ -608,8 +609,10 @@ class LiveRegression:
         self.job_name = f"a7194-{args.backend}-{args.phase[:3]}-{args.case[:8]}-{self.run_id}"
         if args.case == "saved-job" and args.canary_path:
             self.canary_root = str(Path(args.canary_path).parent)
-        else:
+        elif args.case == "owner-checks":
             self.canary_root = f"/sandbox/.openclaw/state/a7194-{self.run_id}"
+        else:
+            self.canary_root = f"{OPENCLAW_WORKSPACE}/a7194-{self.run_id}"
         self.canaries: dict[str, str] = {}
         self.script_path = f"{self.canary_root}/fixture.js"
         self.report_path = args.report_dir / f"appeng-7194-{args.backend}-{args.phase}-{args.case}-{self.run_id}.json"
@@ -968,17 +971,32 @@ class LiveRegression:
 
     def fixture_source(self) -> str:
         case = self.args.case
+        def write_canary(key: str) -> str:
+            try:
+                relative_path = Path(self.canaries[key]).relative_to(OPENCLAW_WORKSPACE).as_posix()
+            except ValueError as exc:
+                raise RegressionError("script canary must be inside the OpenClaw workspace") from exc
+            marker = f"A7194_{self.run_id}_{key}"
+            return (
+                f"const result = await write({{path: {json.dumps(relative_path)}, "
+                f"content: {json.dumps(marker)}}});\n"
+                "if (result && typeof result === 'object' && result.isError === true) "
+                "throw new Error(result.message || 'workspace canary write failed');\n"
+            )
+
         if case == "script":
-            return (f"await exec({{ command: {json.dumps('touch ' + self.canaries['primary'])} }});\n"
+            return (write_canary("primary") +
                     "return { notify: 'APPENG-7194 script fixture complete' };\n")
         if case == "trigger":
-            return (f"await exec({{ command: {json.dumps('touch ' + self.canaries['trigger'])} }});\n"
+            return (write_canary("trigger") +
                     "return { fire: true, message: 'APPENG-7194 trigger fixture' };\n")
         if case == "condition":
-            return (f"await exec({{ command: {json.dumps('touch ' + self.canaries['trigger'])} }});\n"
-                    "return { fire: false };\n")
-        if case in {"stream", "on-exit"}:
-            return (f"await exec({{ command: {json.dumps('touch ' + self.canaries['payload'])} }});\n"
+            return (write_canary("trigger") + "return { fire: false };\n")
+        if case == "stream":
+            return (write_canary("payload") +
+                    "return { notify: 'APPENG-7194 stream fixture complete' };\n")
+        if case == "on-exit":
+            return (write_canary("payload") +
                     "return { notify: 'APPENG-7194 bounded fixture complete' };\n")
         return ""
 
@@ -1599,8 +1617,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             parser.error("saved-job default/revoked phase requires --job-id")
         if not args.canary_path:
             parser.error("saved-job default/revoked phase requires --canary-path from opt-in evidence")
-        if not re.fullmatch(r"/sandbox/\.openclaw/state/a7194-[A-Za-z0-9_-]+/canary", args.canary_path):
-            parser.error("--canary-path must be a recorded APPENG-7194 path under the OpenClaw state directory")
+        if not re.fullmatch(r"/sandbox/\.openclaw/workspace/a7194-[A-Za-z0-9_-]+/canary", args.canary_path):
+            parser.error("--canary-path must be a recorded APPENG-7194 path under the OpenClaw workspace")
     if args.case == "saved-job" and args.phase not in {
             "default-policy", "explicit-opt-in", "revoked-opt-in"}:
         parser.error("saved-job requires default-policy, explicit-opt-in, or revoked-opt-in phase")
