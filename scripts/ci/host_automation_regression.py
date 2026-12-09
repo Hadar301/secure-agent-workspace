@@ -568,7 +568,7 @@ def create_case_command(case: str, job_name: str, canaries: dict[str, str], scri
     if case in {"script", "trigger", "condition", "stream", "on-exit"}:
         # The workspace write tool is allowed by the SAW gate; shell exec is denied.
         command += ["--tools", "write"]
-    if "--no-deliver" not in command:
+    if "--no-deliver" not in command and case != "system-event":
         command.append("--no-deliver")
     return command
 

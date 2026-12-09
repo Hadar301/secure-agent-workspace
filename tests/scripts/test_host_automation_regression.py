@@ -47,7 +47,7 @@ def test_control_jobs_disable_all_tools_and_system_events_use_main_session():
         {"response_marker": marker}, "/tmp/fixture.js", "main")
     assert event[event.index("--tools") + 1] == ""
     assert event[event.index("--session") + 1] == "main"
-    assert event.count("--no-deliver") == 1
+    assert event.count("--no-deliver") == 0
 
 
 @pytest.mark.parametrize("case", [
@@ -63,7 +63,7 @@ def test_live_cli_jobs_disable_channel_delivery(case):
             "precheck": "/sandbox/.openclaw/workspace/a7194-run/precheck-canary",
             "response_marker": "A7194_RESPONSE_unique",
         }, "/sandbox/.openclaw/workspace/a7194-run/fixture.js", "isolated")
-    assert command.count("--no-deliver") == 1
+    assert command.count("--no-deliver") == (0 if case == "system-event" else 1)
 
 
 @pytest.mark.parametrize("case", ["script", "trigger", "condition", "stream", "on-exit"])
