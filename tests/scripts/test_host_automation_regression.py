@@ -376,6 +376,19 @@ def test_execution_fixtures_leave_success_checks_to_the_outer_canary_probe(case,
     assert "r.exitCode" not in source
 
 
+@pytest.mark.parametrize(("case", "expected"), [
+    ("script", {"primary": True, "trigger": False, "payload": False}),
+    ("trigger", {"primary": False, "trigger": True, "payload": True}),
+    ("condition", {"primary": False, "trigger": True, "payload": False}),
+    ("stream", {"primary": True, "trigger": False, "payload": True}),
+    ("on-exit", {"primary": True, "trigger": False, "payload": True}),
+])
+def test_enabled_canary_expectations_match_each_fixture_path(case, expected):
+    assert live.expected_enabled_canaries(case, {
+        "primary": "/tmp/primary", "trigger": "/tmp/trigger", "payload": "/tmp/payload",
+    }) == expected
+
+
 def test_precheck_has_its_own_canary_to_detect_execution():
     canaries = {"primary": "/tmp/canary", "precheck": "/tmp/precheck-canary"}
     command = live.create_case_command("precheck", "a7194-vm-def-precheck-123456abcdef",
