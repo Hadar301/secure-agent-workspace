@@ -78,7 +78,7 @@ Pattern install workflow. These choices follow the test plan.
 | Direct Gateway RPC | Pass in the supported command session and main script session: [command `443b3489c54e`](appeng-7194-vm-default-policy-command-443b3489c54e.json), [script `827c50034c0f`](appeng-7194-vm-default-policy-script-827c50034c0f.json). | Pass: [command `aa9d0105f6ff`](appeng-7194-vm-explicit-opt-in-command-aa9d0105f6ff.json), [script `8a88ca71788b`](appeng-7194-vm-explicit-opt-in-script-8a88ca71788b.json). |
 | CLI sessions and ordinary `agentTurn` control | Pass for main, named, and isolated sessions: [main `4c74c98ee0c2`](appeng-7194-vm-default-policy-agent-turn-4c74c98ee0c2.json), [named `479eb6405ffc`](appeng-7194-vm-default-policy-agent-turn-479eb6405ffc.json), [isolated `dc5af32d496e`](appeng-7194-vm-default-policy-agent-turn-dc5af32d496e.json). | Pass for main, named, and isolated sessions: [main `299e79b5f2f3`](appeng-7194-vm-explicit-opt-in-agent-turn-299e79b5f2f3.json), [named `a813a6425bf6`](appeng-7194-vm-explicit-opt-in-agent-turn-a813a6425bf6.json), [isolated `518ba8daecf1`](appeng-7194-vm-explicit-opt-in-agent-turn-518ba8daecf1.json). |
 | Ordinary `systemEvent` control | Pass: latest default-policy run completed with the unique response marker and no transport error: [case `6c9f3f72800b`](appeng-7194-vm-default-policy-system-event-6c9f3f72800b.json). Two earlier current-pin attempts had Gateway HTTP/2 transport resets: [`d3fe61436f3b`](appeng-7194-vm-default-policy-system-event-d3fe61436f3b.json), [`a867ded70818`](appeng-7194-vm-default-policy-system-event-a867ded70818.json). | Pass: [opt-in `336a0b9741ca`](appeng-7194-vm-explicit-opt-in-system-event-336a0b9741ca.json).
-| Browser agent | Open. The runner has no authenticated browser UI adapter. Computer-use permission was not available. | Open. |
+| Browser agent | Open: the dashboard reports that this signed-in account has no OpenShell role. No automation request was sent. This is an access blocker, not a kill-switch refusal. | Open. |
 | Policy default, opt-in, and revocation | Default refusals passed in the cases above. | The opt-in command passed. Argo installed the revoked profile and started a new Gateway. The saved-job case passed after that transition. The final report records Gateway replacement from `1281:35715` to `1281:33946`. |
 
 The initial saved-job attempt before `saw-apply` completed is preserved in
@@ -126,15 +126,19 @@ historical process evidence is available.
 
 - Create and validate `a7194-ct` after the container site receives owner
   approval. Use a fresh registration for each container policy transition.
-- Add an authenticated browser-agent adapter or keep that client path open.
+- The browser account has no OpenShell role. Ask the platform owner to
+  review and grant the required role, then add and run the browser-agent
+  adapter.
 - Keep `precheck` open until the pinned OpenClaw version supports it.
 - The report does not claim ticket completion while these gaps remain.
 
 ## Local validation
 
-The affected suites passed after the refusal matcher fix: 93 passed and 2
-skipped. The two skips require Linux `/proc`; the macOS run does not replace the
-Linux process-tree run. The Linux process-tree suite passed earlier with no
+The focused host-automation runner suite passed 66 tests on 2026-12-09.
+It checks that unsupported browser and `precheck` paths remain inconclusive,
+and that the `precheck` canary stays absent. The earlier broader affected suites passed after the refusal matcher fix:
+93 passed and 2 skipped. The two skips require Linux `/proc`; the macOS run
+does not replace the Linux process-tree run. That suite passed earlier with no
 skips.
 
 `make lint` passed with GNU make: 141 passed. Chart lint, shell syntax checks,

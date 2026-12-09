@@ -423,6 +423,33 @@ def test_precheck_has_its_own_canary_to_detect_execution():
                                        canaries, "/tmp/fixture.js", "isolated")
     assert command[command.index("--precheck") + 1] == "touch /tmp/precheck-canary"
     assert command[command.index("--command") + 1] == "touch /tmp/canary"
+    assert live.expected_enabled_canaries("precheck", canaries) == {
+        "primary": True, "precheck": False,
+    }
+
+
+def test_precheck_capability_check_is_inconclusive_before_job_creation():
+    runner = live.LiveRegression.__new__(live.LiveRegression)
+    runner.args = SimpleNamespace(client="cli", case="precheck")
+    commands = []
+    runner.remote = lambda command, **kwargs: (
+        commands.append(command)
+        or SimpleNamespace(returncode=0, timed_out=False, stdout="usage: create", stderr="")
+    )
+
+    with pytest.raises(live.InconclusiveCase, match="does not expose --precheck"):
+        runner.get_case_create_argv()
+
+    assert len(commands) == 1
+    assert "openclaw automations create --help" in commands[0]
+
+
+def test_browser_agent_without_ui_adapter_is_inconclusive():
+    runner = live.LiveRegression.__new__(live.LiveRegression)
+    runner.args = SimpleNamespace(client="browser-agent")
+
+    with pytest.raises(live.InconclusiveCase, match="no authenticated UI adapter"):
+        runner.get_case_create_argv()
 
 
 def test_saved_job_accepts_only_the_exact_case_canary_command():
