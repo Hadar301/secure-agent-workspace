@@ -21,6 +21,18 @@ containerDefaults:
       notebook: "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
     custom-inference:
       notebook: "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
+  # RHDH checks the site before the workspace chart can add siteDefaults.
+  # Supply the component pins here so that this preflight sees the same
+  # implementation commit that the workspace chart will use.
+  stack:
+    identity:
+      revision: 72dae463b22d9664e5fa39e5db6e5803498239d2
+    policy:
+      revision: 72dae463b22d9664e5fa39e5db6e5803498239d2
+    gateway:
+      revision: 72dae463b22d9664e5fa39e5db6e5803498239d2
+    audit:
+      revision: 72dae463b22d9664e5fa39e5db6e5803498239d2
   automaticEnrollment:
     # Enrollment stays off until an operator reviews a workspace's boundary;
     # then set enabled: true, the reviewed reference and approvedProfiles
@@ -29,6 +41,7 @@ containerDefaults:
     # list overrides/saw-container-demo.yaml after this file instead.
     enabled: false
     autoApprove: false
+    revision: 72dae463b22d9664e5fa39e5db6e5803498239d2
     # The saw-kubernetes-runtime image, pinned by digest and pullable
     # anonymously from inside the cluster (make saw-init checks this).
     # Multi-arch CI build with private OpenClaw temporary storage and gateway logs
@@ -36,5 +49,6 @@ containerDefaults:
     image: ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:0738691e9789f7cecaf760b9f17e4efe79cc252a04b7c226dad78fc932d33a48
     buildNamespace: saw-component-builds
     relay:
+      revision: 72dae463b22d9664e5fa39e5db6e5803498239d2
       keycloakNamespace: saw-keycloak
       keycloakProvisionerSecret: saw-relay-provisioner
