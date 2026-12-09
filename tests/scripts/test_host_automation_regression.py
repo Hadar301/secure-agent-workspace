@@ -66,6 +66,18 @@ def test_live_cli_jobs_disable_channel_delivery(case):
     assert command.count("--no-deliver") == 1
 
 
+@pytest.mark.parametrize("case", ["script", "trigger", "condition", "stream", "on-exit"])
+def test_script_fixtures_allow_only_the_shell_tool_for_local_canaries(case):
+    command = live.create_case_command(
+        case, "a7194-vm-exp-case-123456abcdef", {
+            "primary": "/sandbox/.openclaw/state/a7194-run/canary",
+            "trigger": "/sandbox/.openclaw/state/a7194-run/trigger-canary",
+            "payload": "/sandbox/.openclaw/state/a7194-run/payload-canary",
+            "response_marker": "A7194_RESPONSE_unique",
+        }, "/sandbox/.openclaw/state/a7194-run/fixture.js", "isolated")
+    assert command[command.index("--tools") + 1] == "exec"
+
+
 def test_cli_validation_requires_the_approved_cluster_and_prior_gateway_report(tmp_path):
     parser = live.build_parser()
     argv = [
