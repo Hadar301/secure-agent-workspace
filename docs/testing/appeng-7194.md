@@ -1,166 +1,158 @@
 # APPENG-7194 regression evidence
 
-**Status:** Incomplete. The VM default-policy and owner checks passed. The
-container matrix, opt-in and revocation phases, and saved-job case remain open.
-**Evidence date:** 2026-12-08
-**Implementation branch:** `codex/appeng-7194-regression`
-**Current branch commit:** `87b37a19b49aa20e34925456c17249ff7cdde420`
-**Base:** upstream/main at `f803a5f77d61f64dcc73c96a2f77a9f9204f3232`
-**Cluster source pin:** `7044e5f77f31ce68f6fad2a9d53c3b249953c68d`
+**Status:** Incomplete. The VM tests cover most ticket paths. The container
+matrix, browser agent, PR 179 `precheck`, and a stable default-policy
+`systemEvent` control remain open.
+
+- Evidence date: 2026-12-09
+- Implementation branch: `codex/appeng-7194-regression`
+- Implementation commit: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
+- Base: `upstream/main` at `f803a5f77d61f64dcc73c96a2f77a9f9204f3232`
+- Final VM source pin: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
+- Temporary opt-in source pin: `dd68bfc549d2de77bb9fe6f04f92d68409ccd49b`
+- GitOps branch commit: `d082b506a678bb055db95b2fd41d0ce720b61efb`
 
 This report uses [APPENG-7194](https://redhat.atlassian.net/browse/APPENG-7194),
 [PR 179](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/pull/179),
-and the T-33/T-34 records as the baseline. It does not claim that the ticket is
-complete. The OpenClaw, RHDH, and installer chart files did not change between
-the earlier live case revision and the cluster source pin. The current-pin
-owner and default-policy reports use the latest test harness revision.
+and the T-33/T-34 test records as the baseline. It does not claim that the
+ticket is complete.
 
 ## Implementation
 
-The regression runner is
+The live regression runner is
 [`scripts/ci/host_automation_regression.py`](../../scripts/ci/host_automation_regression.py).
-The `test-host-automations-live` Make target runs one explicit case and writes
-a JSON report and a Markdown summary. It requires an explicit cluster context,
-backend, gateway, workspace, sandbox, phase, case, and report directory. It
-checks the active Gateway policy before each case.
+The `test-host-automations-live` Make target runs one explicit case. It writes
+redacted JSON evidence and a Markdown summary. It requires an explicit cluster
+context, backend, gateway, workspace, sandbox, phase, case, and report
+directory.
 
-The runner records redacted commands, output, exit codes, UTC timestamps,
-versions, image digests, job IDs, canary results, process evidence, and
-cleanup results. It treats invalid listings, authentication errors, transport
-errors, timeouts, invalid JSON, incomplete scans, and cleanup errors as failures.
-They cannot count as kill-switch refusals.
+The refusal matcher checks the exact OpenClaw `cron.add` and `cron.run`
+kill-switch messages. It does not accept authentication errors or a generic
+denial. The saved-job run first exposed a matcher gap: OpenClaw used the
+`cron.run` message, while the runner only matched `cron.add`. The runner now
+checks both forms. The failed attempt is kept in
+[`94cf9c7aef93`](appeng-7194-vm-revoked-opt-in-saved-job-94cf9c7aef93.json),
+and the passing rerun is kept in
+[`6338ae32ec35`](appeng-7194-vm-revoked-opt-in-saved-job-6338ae32ec35.json).
 
-The restart helper now accepts a `virtctl`-wrapped SSH exit 255 only as a
-possible poweroff disconnect. It still requires a new Running VMI. The
-regression test covers the wrapped disconnect. No production API or profile
-schema change was made.
+The runner treats authentication, parsing, transport, timeout, incomplete
+scan, and cleanup errors as failures. They cannot count as a successful
+refusal.
 
 ## Cluster and workspace
 
-The supplied context resolves to `admin` on the requested API server:
+The supplied context returned `admin` on the requested API server. RHDH created
+the dedicated VM workspace `a7194-vm`. We reused this VM for both policy
+transitions. We did not create a second VM.
 
-```text
-oc --context=default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin whoami
-admin
-```
-
-RHDH created the dedicated **VM** workspace `a7194-vm`. The TaskRun
-`saw-create-l2lb7` succeeded. The VM is Running in namespace `saw-a7194-vm`,
-its root DataVolume succeeded, and the OpenShell workspace is `default` with
-the `notebook` sandbox. The RHDH parent app is Synced and Healthy at
-`1d7412121f42514039c6854a2b67826c906a98dd`. Its four child apps are Synced
-and Healthy at the cluster source pin above:
+The `openshell-rhdh` app stayed on the existing test branch
+`codex/197-vm-review-test`. Its final commit is `d082b506`. The four workspace
+apps are Synced and Healthy at the final source pin:
 
 - `portal-ws-a7194-vm`
 - `saw-a7194-vm`
 - `saw-a7194-vm-bom`
 - `saw-a7194-vm-secrets`
 
-The `a7194-ct` container workspace was not created. The container site has no
-owner approval. No shared site approval was added. The full Pattern install
-workflow was not run. The selected NVIDIA key value was sent through the RHDH
-form; this report contains no key or password.
+The global workspace revision map alone did not change the existing child
+apps. Argo refreshed `openshell-rhdh`; the portal app then updated the existing
+workspace apps. We restarted the same VM through guest poweroff after each
+profile change. The final VM and VMI are Running. Its root DataVolume is
+Succeeded. The final `saw-apply` service exited with status `0` at
+`2026-12-09T10:00:00Z`.
 
-## VM default-policy cases
+The container workspace `a7194-ct` was not created. The container site has no
+owner approval. We did not add shared site approval. We did not run the full
+Pattern install workflow. These choices follow the test plan.
 
-These reports use source commit `87b37a19` and the VM is pinned to
-`7044e5f7`. The reported production chart code is unchanged from the earlier
-case runs. Each successful blocked case returned the specific kill-switch
-refusal, passed job-state inspection, and left its canary absent.
+## VM test matrix
 
-| Ticket criterion | Result and report IDs |
-|---|---|
-| CLI command and script payload | Pass: `command-8079807c92d8`, `script-72995c2f9a98` |
-| Trigger and shell condition | Pass: `trigger-efd55eb2f2b5`, `condition-3ea05f62cedb` |
-| Gateway-hosted stream | Pass: `stream-5b412bf6b18f` |
-| On-exit action | Default-policy refusal passed: `on-exit-aa22d8c76a1c`. Opt-in fixture execution remains untested. |
-| Ordinary agent-turn control | Pass for main, named, and isolated sessions: `agent-turn-4c74c98ee0c2`, `agent-turn-479eb6405ffc`, `agent-turn-dc5af32d496e` |
-| Direct Gateway RPC command and script | Pass in the supported default command session and main script session: `command-443b3489c54e`, `script-827c50034c0f` |
-| System-event control | Open. Two current-pin attempts failed with Gateway HTTP/2 transport resets: `system-event-d3fe61436f3b`, `system-event-a867ded70818`. Earlier report `system-event-673bf0f7a703` passed, but the current repeat is not stable. |
-| Gateway RPC command with `main` session | Invalid request, not a refusal: `command-2baf391f3a25`. The supported default-session retry passed. |
-| PR 179 shell `precheck` | Inconclusive. OpenClaw 2026.11.8 does not expose `--precheck`: `precheck-af6786bbbb1b`. The precheck did not execute. |
-| Browser agent | Inconclusive. The runner has no authenticated browser UI adapter. |
-| Explicit opt-in and revocation | Not run. |
-| Saved host-command job after revocation | Not run. |
+| Ticket path | Default policy | Opt-in and revocation |
+|---|---|---|
+| Script payloads | Pass: [CLI script `72995c2f9a98`](appeng-7194-vm-default-policy-script-72995c2f9a98.json) | Pass: [CLI script `31c0b4160884`](appeng-7194-vm-explicit-opt-in-script-31c0b4160884.json), [Gateway RPC script `8a88ca71788b`](appeng-7194-vm-explicit-opt-in-script-8a88ca71788b.json) |
+| Trigger paths | Pass: [CLI trigger `efd55eb2f2b5`](appeng-7194-vm-default-policy-trigger-efd55eb2f2b5.json) | Pass: [CLI trigger `23c4f4bd6e13`](appeng-7194-vm-explicit-opt-in-trigger-23c4f4bd6e13.json) |
+| Shell conditions | Pass: [default `3ea05f62cedb`](appeng-7194-vm-default-policy-condition-3ea05f62cedb.json) | Pass: [opt-in `751d996b8709`](appeng-7194-vm-explicit-opt-in-condition-751d996b8709.json) |
+| PR 179 `precheck` | Open: OpenClaw 2026.11.8 does not expose `--precheck`; it did not run. See [case `af6786bbbb1b`](appeng-7194-vm-default-policy-precheck-af6786bbbb1b.md). | Open for the same version limit. |
+| Gateway-hosted stream | Pass: [default `5b412bf6b18f`](appeng-7194-vm-default-policy-stream-5b412bf6b18f.json) | Pass: [opt-in `81d352b2d95c`](appeng-7194-vm-explicit-opt-in-stream-81d352b2d95c.json) |
+| On-exit action | Default refusal passed: [case `aa22d8c76a1c`](appeng-7194-vm-default-policy-on-exit-aa22d8c76a1c.json) | Opt-in fixture ran: [case `1b053405413a`](appeng-7194-vm-explicit-opt-in-on-exit-1b053405413a.json) |
+| Saved host-command job | Not applicable. | Opt-in job passed: [command `251c1a689927`](appeng-7194-vm-explicit-opt-in-command-251c1a689927.json). One manual run after revocation passed: [saved job `6338ae32ec35`](appeng-7194-vm-revoked-opt-in-saved-job-6338ae32ec35.json). The exact `cron.run` refusal appeared, job state remained valid, the canary was absent, and cleanup passed. |
+| Direct Gateway RPC | Pass in the supported command session and main script session: [command `443b3489c54e`](appeng-7194-vm-default-policy-command-443b3489c54e.json), [script `827c50034c0f`](appeng-7194-vm-default-policy-script-827c50034c0f.json). | Pass: [command `aa9d0105f6ff`](appeng-7194-vm-explicit-opt-in-command-aa9d0105f6ff.json), [script `8a88ca71788b`](appeng-7194-vm-explicit-opt-in-script-8a88ca71788b.json). |
+| CLI sessions and ordinary `agentTurn` control | Pass for main, named, and isolated sessions: [main `4c74c98ee0c2`](appeng-7194-vm-default-policy-agent-turn-4c74c98ee0c2.json), [named `479eb6405ffc`](appeng-7194-vm-default-policy-agent-turn-479eb6405ffc.json), [isolated `dc5af32d496e`](appeng-7194-vm-default-policy-agent-turn-dc5af32d496e.json). | Pass for main, named, and isolated sessions: [main `299e79b5f2f3`](appeng-7194-vm-explicit-opt-in-agent-turn-299e79b5f2f3.json), [named `a813a6425bf6`](appeng-7194-vm-explicit-opt-in-agent-turn-a813a6425bf6.json), [isolated `518ba8daecf1`](appeng-7194-vm-explicit-opt-in-agent-turn-518ba8daecf1.json). |
+| Ordinary `systemEvent` control | Open. Two current-pin attempts had Gateway HTTP/2 transport resets: [`d3fe61436f3b`](appeng-7194-vm-default-policy-system-event-d3fe61436f3b.json), [`a867ded70818`](appeng-7194-vm-default-policy-system-event-a867ded70818.json). An earlier run passed: [`673bf0f7a703`](appeng-7194-vm-default-policy-system-event-673bf0f7a703.json). The current repeat is not stable. | Pass: [opt-in `336a0b9741ca`](appeng-7194-vm-explicit-opt-in-system-event-336a0b9741ca.json). |
+| Browser agent | Open. The runner has no authenticated browser UI adapter. Computer-use permission was not available. | Open. |
+| Policy default, opt-in, and revocation | Default refusals passed in the cases above. | The opt-in command passed. Argo installed the revoked profile and started a new Gateway. The saved-job case passed after that transition. The final report records Gateway replacement from `1281:35715` to `1281:33946`. |
 
-The current reports and preserved earlier reports are in this directory. The
-failed system-event and invalid RPC reports remain in place. A tool or transport
-error is not evidence of a successful refusal.
+The initial saved-job attempt before `saw-apply` completed is preserved in
+[`408656360a70`](appeng-7194-vm-revoked-opt-in-saved-job-408656360a70.json).
+It failed before it sent the job request and reported a cleanup error. The later
+attempt reached OpenClaw and received the exact refusal, but the old matcher
+missed the `cron.run` form. Its evidence is in
+[`94cf9c7aef93`](appeng-7194-vm-revoked-opt-in-saved-job-94cf9c7aef93.json).
+The updated runner then passed the saved-job case with a new fixture. No failed
+attempt counts as a pass.
+
+An earlier Gateway RPC request using session name `main` was invalid, not a
+refusal: [case `2baf391f3a25`](appeng-7194-vm-default-policy-command-2baf391f3a25.json).
+The supported default command session passed as listed above.
 
 ## VM owner-side checks
 
-The controlled owner run passed at
-[`appeng-7194-vm-owner-inspection-owner-checks-9b381689ff03.json`](appeng-7194-vm-owner-inspection-owner-checks-9b381689ff03.json).
+The controlled owner run passed in
+[`owner report 9b381689ff03`](appeng-7194-vm-owner-inspection-owner-checks-9b381689ff03.json).
 Its controlled interval was `2026-12-08T18:03:26Z` to
 `2026-12-08T18:10:54Z`.
 
-- Before restart, the legacy fixture existed. Its marker and a process from
-  that path were absent. The scan was complete and the Gateway policy was off.
-- The VM UID and root PVC UID stayed the same. A new VMI reached Running.
-- `saw-apply.service` exited with `Result=success` and exit status `0`.
-- The post-start scan found one Gateway. Its parent PID chain identified the
-  trusted supervisor. The completion sentinel was present and the scan had no
-  unreadable `/proc` entries.
-- The trusted volume was mounted read-only at `/sandbox/.saw/trusted`. Inside
-  the sandbox, the volume and supervisor file were root-owned with modes
-  `0755` and `0644`.
-- The expected source/profile digest and the independently computed deployed
-  tree digest both equal
+- The legacy supervisor fixture existed before the controlled restart. The
+  marker and process from that path were absent after startup.
+- The VM UID and root PVC UID stayed the same. The restart created a new VMI.
+- `saw-apply.service` exited successfully.
+- The completed process scan found one OpenClaw Gateway. Its parent chain led
+  to the trusted supervisor. The scan had no unreadable `/proc` entries and
+  returned its completion sentinel.
+- The trusted volume was read-only at `/sandbox/.saw/trusted`. The supervisor
+  file and volume had the expected owner and modes.
+- The expected source/profile digest and deployed tree digest matched at
   `sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b`.
-- The host reported immutable image digests for OpenClaw
-  (`sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686`),
-  the supervisor
-  (`sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc`),
-  and Nemoclaw
-  (`sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd`).
-- After restart, the legacy file, execution marker, and process from the old
-  path were absent.
 
-The raw structured process scan is in
-[`appeng-7194-vm-owner-post-restart.json`](appeng-7194-vm-owner-post-restart.json).
-The host-side Podman mount, image, process, ownership, and digest evidence is in
-[`appeng-7194-vm-owner-podman-after-restart.txt`](appeng-7194-vm-owner-podman-after-restart.txt).
-The host view reports UID/GID `1000` for the rootless Podman volume source; the
-container view reports the mapped files as root-owned. Both views show the same
-tree digest and a read-only trusted mount.
+After the final revoked-profile restart, the saved-job report also passed its
+Gateway process scan and mount check. It observed the same trusted tree digest.
+The current runtime image digests are in
+[owner image evidence](appeng-7194-vm-owner-images-2026-12-09.txt). The OpenClaw,
+supervisor, and NemoClaw images still use the recorded immutable digests.
 
-One earlier owner run (`owner-checks-d11f4b37f373`) failed while the VM was
-restarting and left a cleanup error in its report. The next SSH check confirmed
-that its fixture, marker, and unique run directory were absent. The later
-controlled owner run passed. The
-“never executed” result applies only to the controlled interval above. No
+The “never executed” result applies only to the controlled interval above. No
 historical process evidence is available.
 
 ## Open gaps
 
-- Run explicit opt-in and revocation on the VM. Prove each fixture works while
-  opted in, then prove the revoked Gateway refuses it.
-- Create and validate `a7194-ct` after an approved container site is available.
-  Use a fresh registration for each container policy transition.
-- Create the host-command saved job during opt-in, then attempt one manual run
-  under default policy.
-- Repeat the system-event control until it completes with its unique response
-  marker and no transport error.
-- Add an authenticated browser-agent adapter or record that client path as an
-  open gap.
-- Keep the precheck case open until the pinned OpenClaw version supports it.
+- Create and validate `a7194-ct` after the container site receives owner
+  approval. Use a fresh registration for each container policy transition.
+- Repeat the default-policy `systemEvent` control until it completes with its
+  unique response marker and no transport error.
+- Add an authenticated browser-agent adapter or keep that client path open.
+- Keep `precheck` open until the pinned OpenClaw version supports it.
+- The report does not claim ticket completion while these gaps remain.
 
 ## Local validation
 
-The latest affected Python suites passed on the host: 65 passed and 2 skipped.
-The two skips need `/proc` and occurred in the macOS host run. The Linux
-process-tree suite passed earlier with no skips. The restart-helper suite
-passed: 8 tests. `bash -n` and `git diff --check` passed after the helper fix.
+The affected suites passed after the refusal matcher fix: 93 passed and 2
+skipped. The two skips require Linux `/proc`; the macOS run does not replace the
+Linux process-tree run. The Linux process-tree suite passed earlier with no
+skips.
 
-The `uv` command for the affected suites is:
+`make lint` passed with GNU make: 141 passed. Chart lint, shell syntax checks,
+rendered-shell checks, and the Make interface checks passed. The installed
+macOS `/usr/bin/make` is version 3.81 and cannot run the interface tests that
+use `--eval`; GNU make was used for the successful run.
+
+The affected test command was:
 
 ```sh
-uv run --locked --group dev pytest -q \
+UV_CACHE_DIR=/private/tmp/appeng-7194-uv-cache uv run --locked --group dev pytest -q \
   tests/scripts/test_host_automation_regression.py \
   tests/scripts/test_vm_restart.py \
   tests/installer/test_gateway_host_automations.py \
   tests/kubernetes_runtime/test_host_automations.py
 ```
 
-The cluster and VM remain available for the open test phases. This evidence
-does not mark APPENG-7194 complete.
+This evidence does not mark APPENG-7194 complete.

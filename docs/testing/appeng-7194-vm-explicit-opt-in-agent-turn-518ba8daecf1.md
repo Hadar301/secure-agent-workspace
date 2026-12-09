@@ -1,0 +1,19 @@
+# APPENG-7194 live evidence
+
+- Status: **passed**
+- Case: `agent-turn` / `explicit-opt-in`
+- Backend: `vm`
+- Portal registration and namespace: `a7194-vm` / `saw-a7194-vm`
+- OpenShell workspace and sandbox: `default` / `notebook`
+- Context: `default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin`
+- Source commit: `84e8582d3da7f3fae47c3079d9cfdede25ae06d9`
+- Started: `2026-12-09T09:19:21Z`
+
+## Evidence
+
+- OpenClaw version: `OpenClaw 2026.11.8 (2d4ab29)`
+- OpenShell version: `openshell 0.1.10`
+- Image digests: `not read`
+- Job IDs: `9c541e8d-30e8-4a97-9678-3e39cca03bae`
+
+The JSON file beside this summary contains the redacted command log.

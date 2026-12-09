@@ -1,0 +1,15 @@
+APPENG-7194 current VM image digest evidence
+Evidence date: 2026-12-09
+Workspace: a7194-vm
+Context: default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin
+
+The OpenShell SSH helper ran `podman ps --format "{{.Names}} {{.Image}}"`
+as the VM owner after the final revoked-profile restart. These immutable
+references were running:
+
+- OpenClaw Gateway: `ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686`
+- Supervisor: `quay.io/opendatahub/odh-openshell-supervisor@sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc`
+- NemoClaw: `ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd`
+
+The dashboard and proxy containers use tags without immutable digest
+references. They are not part of the host-automation runtime image check.
