@@ -10,7 +10,7 @@ remain open.
 - Base: `upstream/main` at `f803a5f77d61f64dcc73c96a2f77a9f9204f3232`
 - Final VM source pin: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Temporary opt-in source pin: `dd68bfc549d2de77bb9fe6f04f92d68409ccd49b`
-- GitOps branch commit: `377245ecd2ddb3d9e82e2287c72df48a3fab2c5b`
+- GitOps branch commit: `d7279e3224ac3431a741290561e7da75a195249c`
 
 This report uses [APPENG-7194](https://redhat.atlassian.net/browse/APPENG-7194),
 [PR 179](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/pull/179),
@@ -74,12 +74,11 @@ container default's pinned notebook image. The Secret holds the owner subject;
 this report does not copy it. Enrollment remains disabled until the live
 foundation boundary passes review.
 
-GitOps commit `377245ec` keeps Argo on its current branch and enables the
-`vm` and `container` modes for this cluster. The parent Pattern app synced the
-commit. The RHDH generator is Ready and advertises `vm` and `container`. The
-`openshell-rhdh` app is Healthy but still reports two out-of-sync Kata
-preflight RBAC resources. No container workload has started. We did not run the
-full Pattern install workflow.
+GitOps commit `d7279e32` keeps Argo on its current branch and enables the
+`vm`, `kata`, and `container` modes for this cluster. The parent Pattern and
+`openshell-rhdh` apps are Synced and Healthy. The RHDH generator is Ready and
+advertises all three modes. It has no out-of-sync resources. No container
+workload has started. We did not run the full Pattern install workflow.
 
 ## VM test matrix
 
