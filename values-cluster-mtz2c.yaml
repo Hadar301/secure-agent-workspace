@@ -11,6 +11,12 @@ clusterGroup:
         - name: portal.containerSitesSecretName
           value: saw-portal-container-sites
           forceString: true
+        - name: portal.deploymentModes[0]
+          value: vm
+          forceString: true
+        - name: portal.deploymentModes[1]
+          value: container
+          forceString: true
     governance-interceptor:
       overrides:
         - name: image
