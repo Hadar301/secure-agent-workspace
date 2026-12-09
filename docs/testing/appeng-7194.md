@@ -1,8 +1,7 @@
 # APPENG-7194 regression evidence
 
 **Status:** Incomplete. The VM tests cover most ticket paths. The container
-matrix, browser agent, PR 179 `precheck`, and a stable default-policy
-`systemEvent` control remain open.
+matrix, browser agent, and PR 179 `precheck` remain open.
 
 - Evidence date: 2026-12-09
 - Implementation branch: `codex/appeng-7194-regression`
@@ -78,7 +77,7 @@ Pattern install workflow. These choices follow the test plan.
 | Saved host-command job | Not applicable. | Opt-in job passed: [command `251c1a689927`](appeng-7194-vm-explicit-opt-in-command-251c1a689927.json). One manual run after revocation passed: [saved job `6338ae32ec35`](appeng-7194-vm-revoked-opt-in-saved-job-6338ae32ec35.json). The exact `cron.run` refusal appeared, job state remained valid, the canary was absent, and cleanup passed. |
 | Direct Gateway RPC | Pass in the supported command session and main script session: [command `443b3489c54e`](appeng-7194-vm-default-policy-command-443b3489c54e.json), [script `827c50034c0f`](appeng-7194-vm-default-policy-script-827c50034c0f.json). | Pass: [command `aa9d0105f6ff`](appeng-7194-vm-explicit-opt-in-command-aa9d0105f6ff.json), [script `8a88ca71788b`](appeng-7194-vm-explicit-opt-in-script-8a88ca71788b.json). |
 | CLI sessions and ordinary `agentTurn` control | Pass for main, named, and isolated sessions: [main `4c74c98ee0c2`](appeng-7194-vm-default-policy-agent-turn-4c74c98ee0c2.json), [named `479eb6405ffc`](appeng-7194-vm-default-policy-agent-turn-479eb6405ffc.json), [isolated `dc5af32d496e`](appeng-7194-vm-default-policy-agent-turn-dc5af32d496e.json). | Pass for main, named, and isolated sessions: [main `299e79b5f2f3`](appeng-7194-vm-explicit-opt-in-agent-turn-299e79b5f2f3.json), [named `a813a6425bf6`](appeng-7194-vm-explicit-opt-in-agent-turn-a813a6425bf6.json), [isolated `518ba8daecf1`](appeng-7194-vm-explicit-opt-in-agent-turn-518ba8daecf1.json). |
-| Ordinary `systemEvent` control | Open. Two current-pin attempts had Gateway HTTP/2 transport resets: [`d3fe61436f3b`](appeng-7194-vm-default-policy-system-event-d3fe61436f3b.json), [`a867ded70818`](appeng-7194-vm-default-policy-system-event-a867ded70818.json). An earlier run passed: [`673bf0f7a703`](appeng-7194-vm-default-policy-system-event-673bf0f7a703.json). The current repeat is not stable. | Pass: [opt-in `336a0b9741ca`](appeng-7194-vm-explicit-opt-in-system-event-336a0b9741ca.json). |
+| Ordinary `systemEvent` control | Pass: latest default-policy run completed with the unique response marker and no transport error: [case `6c9f3f72800b`](appeng-7194-vm-default-policy-system-event-6c9f3f72800b.json). Two earlier current-pin attempts had Gateway HTTP/2 transport resets: [`d3fe61436f3b`](appeng-7194-vm-default-policy-system-event-d3fe61436f3b.json), [`a867ded70818`](appeng-7194-vm-default-policy-system-event-a867ded70818.json). | Pass: [opt-in `336a0b9741ca`](appeng-7194-vm-explicit-opt-in-system-event-336a0b9741ca.json).
 | Browser agent | Open. The runner has no authenticated browser UI adapter. Computer-use permission was not available. | Open. |
 | Policy default, opt-in, and revocation | Default refusals passed in the cases above. | The opt-in command passed. Argo installed the revoked profile and started a new Gateway. The saved-job case passed after that transition. The final report records Gateway replacement from `1281:35715` to `1281:33946`. |
 
@@ -127,8 +126,6 @@ historical process evidence is available.
 
 - Create and validate `a7194-ct` after the container site receives owner
   approval. Use a fresh registration for each container policy transition.
-- Repeat the default-policy `systemEvent` control until it completes with its
-  unique response marker and no transport error.
 - Add an authenticated browser-agent adapter or keep that client path open.
 - Keep `precheck` open until the pinned OpenClaw version supports it.
 - The report does not claim ticket completion while these gaps remain.
