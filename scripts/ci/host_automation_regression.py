@@ -1245,6 +1245,7 @@ class LiveRegression:
                 raise RegressionError("opt-in stream command did not remain active")
             self.report["stream_process_during_run"] = pids
         elif case == "on-exit":
+            self.run_job(wait=60)
             self.wait_for_canary(self.canaries["primary"], timeout=15)
             self.wait_for_canary(self.canaries["payload"], timeout=60)
         elif case in {"trigger", "condition"}:

@@ -389,6 +389,28 @@ def test_enabled_canary_expectations_match_each_fixture_path(case, expected):
     }) == expected
 
 
+def test_on_exit_opt_in_case_triggers_a_run_before_inspecting_canaries():
+    runner = live.LiveRegression.__new__(live.LiveRegression)
+    runner.args = SimpleNamespace(case="on-exit")
+    runner.canaries = {
+        "primary": "/tmp/a7194/canary",
+        "payload": "/tmp/a7194/payload-canary",
+    }
+    calls = []
+    runner.run_job = lambda *, wait: calls.append(("run", wait))
+    runner.wait_for_canary = lambda path, *, timeout: calls.append(("wait", path, timeout))
+    runner.check_canaries = lambda *, expected: calls.append(("check", expected))
+
+    runner.exercise_enabled_case()
+
+    assert calls == [
+        ("run", 60),
+        ("wait", "/tmp/a7194/canary", 15),
+        ("wait", "/tmp/a7194/payload-canary", 60),
+        ("check", {"primary": True, "payload": True}),
+    ]
+
+
 def test_precheck_has_its_own_canary_to_detect_execution():
     canaries = {"primary": "/tmp/canary", "precheck": "/tmp/precheck-canary"}
     command = live.create_case_command("precheck", "a7194-vm-def-precheck-123456abcdef",
