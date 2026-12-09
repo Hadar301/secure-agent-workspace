@@ -1,0 +1,70 @@
+{
+  "backend": "vm",
+  "canaries": {},
+  "case": "command",
+  "cleanup": {
+    "attempted": true,
+    "errors": []
+  },
+  "client": "cli",
+  "commands": [
+    {
+      "argv": [
+        "git",
+        "branch",
+        "--show-current"
+      ],
+      "duration_seconds": 0.036,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T08:04:45Z",
+      "started_at": "2026-12-09T08:04:45Z",
+      "stderr": "",
+      "stdout": "codex/appeng-7194-regression\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "git",
+        "status",
+        "--porcelain",
+        "--",
+        "Makefile-quickstart",
+        "scripts/ci/host_automation_regression.py",
+        "scripts/openshell-saw-restart.sh",
+        "scripts/openshell-saw-vm-ssh.sh",
+        "tests/scripts/test_host_automation_regression.py",
+        "tests/installer/test_gateway_host_automations.py",
+        "tests/kubernetes_runtime/test_host_automations.py",
+        "docs/testing/appeng-7194.md"
+      ],
+      "duration_seconds": 0.041,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T08:04:45Z",
+      "started_at": "2026-12-09T08:04:45Z",
+      "stderr": "",
+      "stdout": " M docs/testing/appeng-7194.md\n",
+      "timed_out": false
+    }
+  ],
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "errors": [
+    "RegressionError: implementation source must be committed before live tests"
+  ],
+  "finished_at": "2026-12-09T08:04:45Z",
+  "gateway": "a7194-vm",
+  "image_digests": [],
+  "job_ids": [],
+  "namespace": "saw-a7194-vm",
+  "owner_checks": {},
+  "phase": "explicit-opt-in",
+  "run_id": "5c442319b202",
+  "sandbox": "notebook",
+  "session": "not-applicable",
+  "source_commit": "0af66d59bd196f0d59d76a65e93bbc21083911a6",
+  "started_at": "2026-12-09T08:04:45Z",
+  "status": "failed",
+  "ticket": "APPENG-7194",
+  "updated_at": "2026-12-09T08:04:45Z",
+  "versions": {},
+  "workspace": "default"
+}
