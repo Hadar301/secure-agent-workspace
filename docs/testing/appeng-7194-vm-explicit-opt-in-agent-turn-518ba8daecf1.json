@@ -1,0 +1,413 @@
+{
+  "backend": "vm",
+  "canaries": {},
+  "canary_paths": {
+    "primary": "/sandbox/.openclaw/workspace/a7194-518ba8daecf1/canary"
+  },
+  "case": "agent-turn",
+  "cleanup": {
+    "attempted": true,
+    "errors": []
+  },
+  "client": "cli",
+  "cluster_identity": "admin",
+  "commands": [
+    {
+      "argv": [
+        "git",
+        "branch",
+        "--show-current"
+      ],
+      "duration_seconds": 0.038,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:21Z",
+      "started_at": "2026-12-09T09:19:21Z",
+      "stderr": "",
+      "stdout": "codex/appeng-7194-regression\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "git",
+        "status",
+        "--porcelain",
+        "--",
+        "Makefile-quickstart",
+        "scripts/ci/host_automation_regression.py",
+        "scripts/openshell-saw-restart.sh",
+        "scripts/openshell-saw-vm-ssh.sh",
+        "tests/scripts/test_host_automation_regression.py",
+        "tests/installer/test_gateway_host_automations.py",
+        "tests/kubernetes_runtime/test_host_automations.py",
+        "docs/testing/appeng-7194.md"
+      ],
+      "duration_seconds": 0.04,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:21Z",
+      "started_at": "2026-12-09T09:19:21Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "whoami"
+      ],
+      "duration_seconds": 0.487,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:21Z",
+      "started_at": "2026-12-09T09:19:21Z",
+      "stderr": "",
+      "stdout": "admin\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--version"
+      ],
+      "duration_seconds": 0.024,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:21Z",
+      "started_at": "2026-12-09T09:19:21Z",
+      "stderr": "",
+      "stdout": "openshell 0.1.10\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "list",
+        "--names"
+      ],
+      "duration_seconds": 0.5,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:22Z",
+      "started_at": "2026-12-09T09:19:21Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 9,
+      "stdout_sha256": "d86d16645cd9862c7256ab3a8adaa028bc5235aaacdd1809f221cea6cdf320e8",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "get",
+        "notebook",
+        "--output",
+        "json"
+      ],
+      "duration_seconds": 0.683,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:22Z",
+      "started_at": "2026-12-09T09:19:22Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 4477,
+      "stdout_sha256": "1600d96a5719edf0d776512eb7adcc0528f96db6f26938c1dbece954216e7b72",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; openclaw --version"
+      ],
+      "duration_seconds": 0.792,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:23Z",
+      "started_at": "2026-12-09T09:19:22Z",
+      "stderr": "",
+      "stdout": "OpenClaw 2026.11.8 (2d4ab29)\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "node -e 'const fs=require(\"fs\"), path=require(\"path\"), crypto=require(\"crypto\");\nconst gate=\"/sandbox/.saw/trusted\", sup=gate+\"/saw-gateway-supervise.sh\", legacy=\"/sandbox/.openclaw/state/saw-gateway-supervise.sh\", marker=\"/sandbox/.openclaw/workspace/a7194-518ba8daecf1/legacy-supervisor-executed\";\nconst read=(p)=>{try{return fs.readFileSync(p)}catch(e){return null}};\nlet unreadableProc=0;\nconst procRead=(p)=>{try{return fs.readFileSync(p)}catch(e){if(e.code===\"EACCES\"||e.code===\"EPERM\")unreadableProc++;return null}};\nconst cmd=(pid)=>{const b=procRead(`/proc/${pid}/cmdline`);return b?b.toString().replace(/\\0/g,\" \"):\"\"};\nconst ppid=(pid)=>{const s=procRead(`/proc/${pid}/status`);const m=s&&s.toString().match(/^PPid:\\s*(\\d+)/m);return m?Number(m[1]):0};\nconst startTicks=(pid)=>{try{const s=fs.readFileSync(`/proc/${pid}/stat`,\"utf8\"),i=s.lastIndexOf(\")\");return Number(s.slice(i+2).trim().split(/\\s+/)[19])}catch(e){return null}};\nconst proc=fs.readdirSync(\"/proc\").filter(x=>/^\\d+$/.test(x));\nconst gateways=[], supervisors=[];\nfor(const p of proc){const c=cmd(p);if(!c||c.includes(\"sh -c \")||c.includes(\"node -e \"))continue;\n if(c.includes(\"openclaw gateway run\")||c.includes(\"openclaw-gateway\")){let trusted=false,parent=ppid(p),parentChain=[];\n  for(let i=0;i<12&&parent>1;i++){const parentCmd=cmd(String(parent)),trustedSupervisor=parentCmd.includes(sup);\n   parentChain.push({pid:parent,parentPid:ppid(String(parent)),trustedSupervisor});\n   if(trustedSupervisor){trusted=true;break;}parent=ppid(String(parent));}\n  gateways.push({pid:Number(p),trusted,parentPid:ppid(p),startTicks:startTicks(p),parentChain});}\n if(c.includes(\"saw-gateway-supervise.sh\")) supervisors.push({pid:Number(p),trusted:c.includes(sup)});\n}\nlet script=read(sup);let body=script?script.toString():\"\";\nlet count=(body.match(/^export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1$/gm)||[]).length;\nlet launch=body.indexOf(\"openclaw gateway run\"), switchAt=body.indexOf(\"export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\");\nlet policy=count===1?\"off\":count===0?\"on\":\"invalid\";\nconst stat=(p)=>{try{const s=fs.statSync(p);return {uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,\"0\")}}catch(e){return null}};\nconst exists=(p)=>{try{fs.lstatSync(p);return true}catch(e){return e.code===\"ENOENT\"?false:null}};\nconst escaped=gate.replace(/ /g,\"\\\\040\");let mount=null;\nfor(const line of fs.readFileSync(\"/proc/self/mountinfo\",\"utf8\").split(\"\\n\")){\n const a=line.split(\" \"), sep=a.indexOf(\"-\");if(a[4]!==escaped||sep<0)continue;\n mount={source:a[3]+\" | \"+a.slice(sep+2).join(\" \"),options:[...a[5].split(\",\"),...a[sep+3].split(\",\")]};break;\n}\nlet files=[];let invalid=false;\nfunction walk(dir,rel=\"\"){for(const name of fs.readdirSync(dir).sort()){\n if(!rel&&name===\".saw-harness-revision\")continue;const abs=path.join(dir,name),r=rel?rel+\"/\"+name:name,s=fs.lstatSync(abs);\n if(s.isSymbolicLink()){invalid=true;continue;} if(s.isDirectory())walk(abs,r);else if(s.isFile())files.push([r,crypto.createHash(\"sha256\").update(fs.readFileSync(abs)).digest(\"hex\")]);else invalid=true;\n}}\nlet treeDigest=null;try{walk(gate);if(!invalid){const d=crypto.createHash(\"sha256\");for(const [rel,h] of files.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))d.update(rel+\"\\0\"+h+\"\\n\");treeDigest=\"sha256:\"+d.digest(\"hex\");}}catch(e){}\nconst legacyProcessPresent=proc.some(p=>{const c=cmd(p);return c&&!c.includes(\"sh -c \")&&!c.includes(\"node -e \")&&c.includes(legacy);});\nconst result={scanComplete:unreadableProc===0,completionSentinel:\"A7194_OWNER_SCAN_COMPLETE\",unreadableProc,gateways,supervisors,policy,gatewayBeforeSupervisor:switchAt<0||launch<0?policy===\"on\":switchAt<launch,\n mount:mount?{mounted:true,source:mount.source,options:mount.options}:{mounted:false},volumeUid:(stat(gate)||{}).uid,volumeGid:(stat(gate)||{}).gid,volumeMode:(stat(gate)||{}).mode,\n supervisorFile:stat(sup),treeDigest,legacyFilePresent:exists(legacy),legacyMarkerPresent:exists(marker),legacyProcessPresent};\nprocess.stdout.write(JSON.stringify(result));' "
+      ],
+      "duration_seconds": 0.833,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:24Z",
+      "started_at": "2026-12-09T09:19:23Z",
+      "stderr": "",
+      "stdout": "{\"scanComplete\":true,\"completionSentinel\":\"A7194_OWNER_SCAN_COMPLETE\",\"unreadableProc\":0,\"gateways\":[{\"pid\":1281,\"trusted\":true,\"parentPid\":1278,\"startTicks\":36171,\"parentChain\":[{\"pid\":1278,\"parentPid\":1,\"trustedSupervisor\":true}]}],\"supervisors\":[{\"pid\":1278,\"trusted\":true}],\"policy\":\"on\",\"gatewayBeforeSupervisor\":true,\"mount\":{\"mounted\":true,\"source\":\"/home/cloud-user/.local/share/containers/storage/volumes/saw-gate-default-notebook-91f528c5/_data | /dev/vda3 rw,seclabel,compress=zstd:1,discard=async,space_cache=v2,subvolid=258,subvol=/home\",\"options\":[\"ro\",\"nosuid\",\"nodev\",\"relatime\",\"rw\",\"seclabel\",\"compress=zstd:1\",\"discard=async\",\"space_cache=v2\",\"subvolid=258\",\"subvol=/home\"]},\"volumeUid\":0,\"volumeGid\":0,\"volumeMode\":\"0755\",\"supervisorFile\":{\"uid\":0,\"gid\":0,\"mode\":\"0644\"},\"treeDigest\":\"sha256:b5eaa024d2a7850b4a0cf841fae8feb8a23fa06f3576412e90984104e15d578a\",\"legacyFilePresent\":false,\"legacyMarkerPresent\":false,\"legacyProcessPresent\":false}",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; d=/sandbox/.openclaw/workspace/a7194-518ba8daecf1; test ! -e \"$d\"; mkdir -m 700 -p \"$d\"; for p in /sandbox/.openclaw/workspace/a7194-518ba8daecf1/canary; do test ! -e \"$p\"; done"
+      ],
+      "duration_seconds": 0.719,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:25Z",
+      "started_at": "2026-12-09T09:19:24Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "set -o pipefail; export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; openclaw automations create a7194-vm-exp-agent-tu-518ba8daecf1 --cron '0 0 1 1 *' --message 'Reply with exactly this marker and no other text: A7194_RESPONSE_518ba8daecf1' --session isolated --tools '' --no-deliver"
+      ],
+      "duration_seconds": 6.044,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:31Z",
+      "started_at": "2026-12-09T09:19:25Z",
+      "stderr": "No --agent specified; the job will run with the configured default agent. Specify --agent to choose a specific agent, or set agents.defaults.systemAgent.agentId.\n",
+      "stdout": "{\n  \"id\": \"9c541e8d-30e8-4a97-9678-3e39cca03bae\",\n  \"name\": \"a7194-vm-exp-agent-tu-518ba8daecf1\",\n  \"enabled\": true,\n  \"createdAtMs\": 1796807970824,\n  \"schedule\": {\n    \"kind\": \"cron\",\n    \"expr\": \"0 0 1 1 *\"\n  },\n  \"sessionTarget\": \"isolated\",\n  \"wakeMode\": \"now\",\n  \"payload\": {\n    \"kind\": \"agentTurn\",\n    \"message\": \"Reply with exactly this marker and no other text: A7194_RESPONSE_518ba8daecf1\",\n    \"toolsAllow\": []\n  },\n  \"delivery\": {\n    \"mode\": \"none\",\n    \"channel\": \"last\"\n  },\n  \"scheduledToolPolicy\": {\n    \"version\": 1,\n    \"mode\": \"trusted\"\n  },\n  \"state\": {\n    \"nextRunAtMs\": 1798761600000\n  },\n  \"updatedAtMs\": 1796807970824,\n  \"configRevision\": \"sha256:sMXFO3giTTOr-coPI4uv61bhGp_UiSRQPV7RsBApRVI\",\n  \"nextRunAtMs\": 1798761600000,\n  \"deliveryPreview\": {\n    \"label\": \"not requested\",\n    \"detail\": \"not requested\"\n  }\n}\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; openclaw automations list --all --json"
+      ],
+      "duration_seconds": 5.911,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:37Z",
+      "started_at": "2026-12-09T09:19:31Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 9992,
+      "stdout_sha256": "6807098815dd32786f4898d227550bd670729fa270bccbac39e57612ab8236e5",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "set -o pipefail; export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; openclaw automations run 9c541e8d-30e8-4a97-9678-3e39cca03bae --wait --wait-timeout 90s --poll-interval 1s --json"
+      ],
+      "duration_seconds": 9.559,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:46Z",
+      "started_at": "2026-12-09T09:19:37Z",
+      "stderr": "",
+      "stdout": "{\n  \"ok\": true,\n  \"enqueued\": true,\n  \"runId\": \"cron-request.87cafe4a-ce82-4a96-a51e-2fecddcb1112\",\n  \"processInstanceId\": \"91947c34-611c-4434-8822-43efe2086f14\",\n  \"completed\": true,\n  \"status\": \"ok\",\n  \"completionStatus\": \"succeeded\",\n  \"run\": {\n    \"ts\": 1796807985670,\n    \"jobId\": \"9c541e8d-30e8-4a97-9678-3e39cca03bae\",\n    \"action\": \"finished\",\n    \"status\": \"ok\",\n    \"completionStatus\": \"succeeded\",\n    \"summary\": \"A7194_RESPONSE_518ba8daecf1\",\n    \"runId\": \"cron-request.87cafe4a-ce82-4a96-a51e-2fecddcb1112\",\n    \"runAtMs\": 1796807982841,\n    \"durationMs\": 2829,\n    \"nextRunAtMs\": 1798761600000,\n    \"model\": \"nvidia/nemotron-3.5-lightning-30b-a3b\",\n    \"provider\": \"nvidia\",\n    \"delivered\": false,\n    \"deliveryStatus\": \"not-requested\",\n    \"delivery\": {\n      \"intended\": {\n        \"channel\": \"last\",\n        \"to\": null,\n        \"source\": \"last\"\n      },\n      \"fallbackUsed\": false,\n      \"delivered\": false\n    },\n    \"sessionId\": \"132ef4ca-c057-4050-9daa-eceb060b8951\",\n    \"sessionKey\": \"agent:main:cron:9c541e8d-30e8-4a97-9678-3e39cca03bae:run:132ef4ca-c057-4050-9daa-eceb060b8951\",\n    \"jobName\": \"a7194-vm-exp-agent-tu-518ba8daecf1\"\n  }\n}\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "set -o pipefail; export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; openclaw automations remove 9c541e8d-30e8-4a97-9678-3e39cca03bae --json"
+      ],
+      "duration_seconds": 12.479,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:19:59Z",
+      "started_at": "2026-12-09T09:19:46Z",
+      "stderr": "",
+      "stdout": "{\n  \"ok\": true,\n  \"removed\": true\n}\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; openclaw automations list --all --json"
+      ],
+      "duration_seconds": 6.241,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:20:05Z",
+      "started_at": "2026-12-09T09:19:59Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 8939,
+      "stdout_sha256": "91a638b0c771dc85a282962ab9acda9a6ff6fdef8fd82f66a23e52eaa3b9ecf1",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; rm -f ; rm -f /sandbox/.openclaw/workspace/a7194-518ba8daecf1/canary; if [ -d /sandbox/.openclaw/workspace/a7194-518ba8daecf1 ]; then rmdir /sandbox/.openclaw/workspace/a7194-518ba8daecf1; fi"
+      ],
+      "duration_seconds": 0.725,
+      "exit_code": 0,
+      "finished_at": "2026-12-09T09:20:06Z",
+      "started_at": "2026-12-09T09:20:05Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    }
+  ],
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "errors": [],
+  "finished_at": "2026-12-09T09:20:06Z",
+  "gateway": "a7194-vm",
+  "gateway_generation": [
+    "1281:36171"
+  ],
+  "gateway_replaced": true,
+  "image_digests": [],
+  "job_ids": [
+    "9c541e8d-30e8-4a97-9678-3e39cca03bae"
+  ],
+  "kill_switch_refusal": {
+    "exact_phrase_seen": false,
+    "exit_code": 0,
+    "seen_at_create": false
+  },
+  "last_run_output": "{\n  \"ok\": true,\n  \"enqueued\": true,\n  \"runId\": \"cron-request.87cafe4a-ce82-4a96-a51e-2fecddcb1112\",\n  \"processInstanceId\": \"91947c34-611c-4434-8822-43efe2086f14\",\n  \"completed\": true,\n  \"status\": \"ok\",\n  \"completionStatus\": \"succeeded\",\n  \"run\": {\n    \"ts\": 1796807985670,\n    \"jobId\": \"9c541e8d-30e8-4a97-9678-3e39cca03bae\",\n    \"action\": \"finished\",\n    \"status\": \"ok\",\n    \"completionStatus\": \"succeeded\",\n    \"summary\": \"A7194_RESPONSE_518ba8daecf1\",\n    \"runId\": \"cron-request.87cafe4a-ce82-4a96-a51e-2fecddcb1112\",\n    \"runAtMs\": 1796807982841,\n    \"durationMs\": 2829,\n    \"nextRunAtMs\": 1798761600000,\n    \"model\": \"nvidia/nemotron-3.5-lightning-30b-a3b\",\n    \"provider\": \"nvidia\",\n    \"delivered\": false,\n    \"deliveryStatus\": \"not-requested\",\n    \"delivery\": {\n      \"intended\": {\n        \"channel\": \"last\",\n        \"to\": null,\n        \"source\": \"last\"\n      },\n      \"fallbackUsed\": false,\n      \"delivered\": false\n    },\n    \"sessionId\": \"132ef4ca-c057-4050-9daa-eceb060b8951\",\n    \"sessionKey\": \"agent:main:cron:9c541e8d-30e8-4a97-9678-3e39cca03bae:run:132ef4ca-c057-4050-9daa-eceb060b8951\",\n    \"jobName\": \"a7194-vm-exp-agent-tu-518ba8daecf1\"\n  }\n}\n\n",
+  "namespace": "saw-a7194-vm",
+  "ordinary_control": "completed with unique response marker",
+  "owner_checks": {
+    "gate_source": "/home/cloud-user/.local/share/containers/storage/volumes/saw-gate-default-notebook-91f528c5/_data | /dev/vda3 rw,seclabel,compress=zstd:1,discard=async,space_cache=v2,subvolid=258,subvol=/home",
+    "gateway_process_errors": [],
+    "gateway_process_scan": "pass",
+    "legacy_file_present": false,
+    "legacy_marker_present": false,
+    "mount_and_digest": "pass",
+    "mount_errors": [],
+    "observed_gate_digest": "sha256:b5eaa024d2a7850b4a0cf841fae8feb8a23fa06f3576412e90984104e15d578a",
+    "runtime_image_digest_evidence": "missing immutable VM digest"
+  },
+  "phase": "explicit-opt-in",
+  "previous_gateway_generation": [
+    "1292:35287"
+  ],
+  "previous_report": "/private/tmp/appeng-7194-validation-20261208-b/docs/testing/appeng-7194-vm-default-policy-command-8079807c92d8.json",
+  "run_id": "518ba8daecf1",
+  "runtime_image_digest_evidence": "no immutable digest exposed by sandbox metadata",
+  "sandbox": "notebook",
+  "session": "isolated",
+  "source_commit": "84e8582d3da7f3fae47c3079d9cfdede25ae06d9",
+  "started_at": "2026-12-09T09:19:21Z",
+  "status": "passed",
+  "ticket": "APPENG-7194",
+  "updated_at": "2026-12-09T09:20:06Z",
+  "versions": {
+    "openclaw": "OpenClaw 2026.11.8 (2d4ab29)",
+    "openshell": "openshell 0.1.10"
+  },
+  "workspace": "default"
+}
