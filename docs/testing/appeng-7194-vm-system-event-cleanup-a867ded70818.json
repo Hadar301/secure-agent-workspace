@@ -1,0 +1,27 @@
+{
+  "ticket": "APPENG-7194",
+  "backend": "vm",
+  "workspace": "default",
+  "gateway": "a7194-vm",
+  "sandbox": "notebook",
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "source_commit": "87b37a19b49aa20e34925456c17249ff7cdde420",
+  "related_failed_run": "a867ded70818",
+  "target_job_id": "1d14d502-15ca-497b-ba1c-32f50710d8ac",
+  "started_at": "2026-12-09T07:34:09.347632Z",
+  "commands": [
+    {
+      "name": "complete job listing",
+      "exit_code": 0,
+      "stdout_bytes": 4460,
+      "stdout_sha256": "226c813075de79e6351b2bdc186c749072ba885f6787c09489a915b45e1f726f",
+      "stderr": ""
+    }
+  ],
+  "errors": [],
+  "job_count": 2,
+  "target_job_present_before_cleanup": false,
+  "target_job_present_after_cleanup": false,
+  "finished_at": "2026-12-09T07:34:18.873782Z",
+  "status": "passed"
+}

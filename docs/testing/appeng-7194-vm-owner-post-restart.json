@@ -1,0 +1,95 @@
+{
+  "ticket": "APPENG-7194",
+  "backend": "vm",
+  "workspace": "default",
+  "gateway": "a7194-vm",
+  "sandbox": "notebook",
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "source_commit": "87b37a19b49aa20e34925456c17249ff7cdde420",
+  "started_at": "2026-12-08T18:11:49.909556Z",
+  "command": {
+    "argv": [
+      "openshell",
+      "--gateway",
+      "a7194-vm",
+      "--workspace",
+      "default",
+      "sandbox",
+      "exec",
+      "-n",
+      "notebook",
+      "--no-tty",
+      "--no-login-shell",
+      "--",
+      "sh",
+      "-c",
+      "[owner probe script omitted; sha256=b481b5eeb15bf341d58db0207d9abf37490de45b58774f2b3c528d3d4b9be24f]"
+    ]
+  },
+  "probe_script_sha256": "b481b5eeb15bf341d58db0207d9abf37490de45b58774f2b3c528d3d4b9be24f",
+  "exit_code": 0,
+  "stderr": "",
+  "stdout_bytes": 962,
+  "stdout_sha256": "7f7ffeded25dac1f2a786c564e8de4464d105207027b2dc557842700c92968ff",
+  "probe": {
+    "scanComplete": true,
+    "completionSentinel": "A7194_OWNER_SCAN_COMPLETE",
+    "unreadableProc": 0,
+    "gateways": [
+      {
+        "pid": 1292,
+        "trusted": true,
+        "parentPid": 1289,
+        "startTicks": 35287,
+        "parentChain": [
+          {
+            "pid": 1289,
+            "parentPid": 1,
+            "trustedSupervisor": true
+          }
+        ]
+      }
+    ],
+    "supervisors": [
+      {
+        "pid": 1289,
+        "trusted": true
+      }
+    ],
+    "policy": "off",
+    "gatewayBeforeSupervisor": true,
+    "mount": {
+      "mounted": true,
+      "source": "/home/cloud-user/.local/share/containers/storage/volumes/saw-gate-default-notebook-91f528c5/_data | /dev/vda3 rw,seclabel,compress=zstd:1,discard=async,space_cache=v2,subvolid=258,subvol=/home",
+      "options": [
+        "ro",
+        "nosuid",
+        "nodev",
+        "relatime",
+        "rw",
+        "seclabel",
+        "compress=zstd:1",
+        "discard=async",
+        "space_cache=v2",
+        "subvolid=258",
+        "subvol=/home"
+      ]
+    },
+    "volumeUid": 0,
+    "volumeGid": 0,
+    "volumeMode": "0755",
+    "supervisorFile": {
+      "uid": 0,
+      "gid": 0,
+      "mode": "0644"
+    },
+    "treeDigest": "sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b",
+    "legacyFilePresent": false,
+    "legacyMarkerPresent": false,
+    "legacyProcessPresent": false
+  },
+  "expected_gate_digest": "sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b",
+  "verification_errors": [],
+  "finished_at": "2026-12-08T18:11:51.114318Z",
+  "status": "passed"
+}
