@@ -1,14 +1,16 @@
 # APPENG-7194 regression evidence
 
-**Status:** Incomplete. The VM matrix has evidence. The PR 179 `precheck`
-case now maps to the supported `--trigger-script` condition path. The container
-matrix and browser agent remain open.
+**Status:** Incomplete. The VM matrix and VM owner checks have evidence. The PR
+179 `precheck` case maps to the supported `--trigger-script` condition path.
+RHDH task `b3945638-92f8-4e8a-949a-49590a94ade8` now reports `a7194-ct` ready,
+and both container sandboxes are Ready. No container automation case has
+passed. The Gateway Route is absent, and the browser UI grants browsing only.
 
 - Evidence date: 2026-12-09
 - Implementation branch: `codex/appeng-7194-regression`
 - Implementation commit: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Live test runner commit: `5d276ec652779eac2d3a5abc8556194d3800c8a1`
-- Base: `upstream/main` at `f803a5f77d61f64dcc73c96a2f77a9f9204f3232`
+- Base: `upstream/main` at `2faed89361a96e2aace2fb8e5e38f7cca5844824`
 - Final VM source pin: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Temporary opt-in source pin: `dd68bfc549d2de77bb9fe6f04f92d68409ccd49b`
 - Temporary opt-in GitOps commit: `6f26f93e11dbbfc7298692c747d8eb660ea2d0e8`
@@ -63,25 +65,119 @@ profile change. The final VM and VMI are Running. Its root DataVolume is
 Succeeded. The final `saw-apply` service exited with status `0` at
 `2026-12-09T13:26:13Z`.
 
-The container workspace `a7194-ct` was not created. On 2026-12-09, we created
-its Keycloak account and verified the `openshell-user` role for both
-`a7194-ct` and `a7194-vm`. The generated password stays in the Keycloak user
-Secret.
+RHDH created the dedicated container workspace `a7194-ct` on 2026-12-09. Its
+Keycloak account has the `openshell-user` role. The generated password stays
+in the Keycloak user Secret.
 
 The owner site is in `saw-portal-container-sites`. It has a reviewed
 `data-science` profile digest of
 `d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8`. The
 rendered BOM used `webSearch.enabled: true`, `harnessEnabled: false`, and the
-container default's pinned notebook image. The Secret holds the owner subject;
-this report does not copy it. Enrollment remains disabled until the live
-foundation boundary passes review.
+container default's pinned notebook image. We inspected the live foundation
+boundary and matched the selected profile digest before approving enrollment
+for `a7194-ct`. The Secret holds the owner subject; this report does not copy
+it.
 
 GitOps commit `3c6746b4` keeps Argo on its current branch, restores the revoked
 VM profile, and enables the `vm`, `kata`, and `container` modes for this cluster.
 The parent Pattern and `openshell-rhdh` apps are Synced and Healthy. The RHDH
 generator is Ready and advertises all three modes. It has no out-of-sync
-resources. No container workload has started. We did not run the full Pattern
-install workflow.
+resources. The later RHDH setup attempt started test sandboxes, as detailed
+below. We did not run the full Pattern install workflow.
+
+## Container setup attempt
+
+RHDH task `93bcbcd6-c6f1-4144-9049-cd8aeed00859` registered `a7194-ct` and
+created its Argo application. Argo reported Synced and Healthy at revision
+`ed4815fbd0c3fe5c68e36e52a14130fd04b1b779`. The runtime intent requested
+generation `1` in `Running` state. The reconciler later reported
+`Blocked/SandboxStateMismatch`.
+
+The `default--notebook` Pod failed after kubelet eviction for ephemeral-storage
+pressure on `control-plane-cluster-mtz2c-1`. The event reported `15044Mi`
+available against a `16015370671` byte threshold at
+`2026-12-09T18:13:30Z`. The Agent Sandbox object and Pod were absent at the final
+check. `cuda-dev--cuda-sandbox` was Ready. The Gateway and reconciler Pods were
+Running, and the Argo application remained healthy.
+
+The RHDH pipeline failed at `2026-12-09T18:18:51Z` with
+`Container reconciliation failed (SandboxStateMismatch)`. No automation case
+or owner check ran. This setup attempt is not a test pass. We kept the
+test-created workspace for recovery and preserved redacted status and image
+evidence in
+[`container startup evidence`](appeng-7194-container-startup-2026-12-09.json).
+
+A follow-up check at `2026-12-09T18:29:10Z` found the control-plane node Ready
+with `DiskPressure=False`. The Gateway and `cuda-dev--cuda-sandbox` were
+Running, but `default--notebook` was still absent. A fresh runtime-status read
+failed because the cluster API hostname did not resolve. The earlier
+`Blocked/SandboxStateMismatch` status is the last confirmed runtime state.
+
+The earlier DNS failures came from the restricted command sandbox. A read-only
+API check outside that sandbox succeeded at `2026-12-09T19:07:45Z`; the API
+reported version `v1.35.8`. The control-plane node is Ready with
+`DiskPressure=False`. Argo is Synced and Healthy at the recorded revision.
+Runtime status still reports generation `1` as `Blocked/SandboxStateMismatch`.
+The Gateway and supervisor Pods run. Only `cuda-dev--cuda-sandbox` is Ready;
+`default--notebook` is absent.
+
+The documented owner stop action failed in RHDH task
+`05907e07-cc89-45dd-958e-3946c539d7d9` with HTTP `422`:
+`lifecycle request does not match the current owner registration and
+generation`. The public registration has no `lifecycleVersion`, which this
+action requires. The intent stayed at generation `1`, desired state `Running`.
+The request did not change the workspace. No container test ran.
+
+## Container workspace recovery and readiness
+
+The user deleted the failed registration through RHDH and submitted a new
+container request. RHDH task `b3945638-92f8-4e8a-949a-49590a94ade8` completed
+at `2026-12-09T19:26:39Z` with `Workspace ready`. The new `a7194-ct` registration
+is generation `1`. The runtime status is `GenericReady/CoreObserved`, and its
+Argo Applications are Synced and Healthy at revision
+`ed4815fbd0c3fe5c68e36e52a14130fd04b1b779` on branch
+`codex/197-vm-review-test`.
+
+Both `default--notebook` and `cuda-dev--cuda-sandbox` are Running and Ready.
+The observed notebook image ID is
+`ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686`.
+The Gateway image ID is
+`quay.io/opendatahub/odh-openshell-gateway@sha256:d679f9256cb20dad3a16cd579cc8b1d2ec12fe9e74da509cc08d673297799e78`.
+The CUDA sandbox image ID is
+`ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd`.
+The OpenShell supervisor image ID is
+`quay.io/opendatahub/odh-openshell-supervisor@sha256:1ae54bf5a5e914eee6f311cd684712f7a69bc66cbcbd02bf1d2cb0b96fe46c67`.
+The OpenShift server reports `v1.35.8`; the OpenShell CLI is `0.1.10`.
+
+OpenClaw is `2026.11.8 (2d4ab29)`. Its automation help includes
+`--trigger-script`; it does not include `--precheck`. This confirms the
+replacement option is available in the deployed image.
+
+The workspace has no Gateway Route. The documented default is no external
+Route. `openshell gateway list` has no `a7194-ct` registration, and
+`openshell --gateway a7194-ct status` returns `Unknown gateway`. The cluster has
+two UI Routes for this workspace. The OpenClaw UI reports `Connected`, but its
+Automations page says `Browsing only. Automation changes require
+operator.admin access.` No automation job or canary was created.
+
+An owner probe completed its process scan, but it did not pass the container
+owner checks. It found one OpenClaw Gateway process with parent PID `1`, no
+trusted supervisor process, and no `saw-gateway-supervise.sh` at the VM-specific
+trusted path. The probe reported policy `on` because that file was absent; this
+does not prove that the container kill switch is on. It found a read-only mount
+at `/sandbox/.saw/trusted` and recorded tree digest
+`sha256:3c2a7512f8303a953847034a9fdb8edd88df6be926bfd5e24b6348adc476042b`.
+The container verifier must inspect the Agent Sandbox bootstrap and its
+supervisor model. The current verifier searches the Pod spec for
+`exec openclaw gateway run`; the live Pod spec contains only the
+`openshell-sandbox --bootstrap` wrapper.
+
+An `oc exec` version and help check succeeded. An `oc exec` job-list request
+failed with `EACCES` while reading `/sandbox/.openclaw/openclaw.json`. This is
+an access failure, not a kill-switch refusal. We did not change workspace file
+ownership. No automation case ran through the external CLI or direct Gateway
+RPC. Redacted task and runtime evidence is in
+[`container recovery evidence`](appeng-7194-container-recovery-2026-12-09.json).
 
 ## VM test matrix
 
@@ -148,11 +244,22 @@ historical process evidence is available.
 
 ## Open gaps
 
-- Create the container workspace only after the deferred OpenClaw work. Then
-  inspect the live foundation, approve its boundary, and run the container
-  matrix with a fresh registration for each policy transition.
-- Recheck the browser login with the correct account. Confirm that its token
-  carries `openshell-user`, then add and run the browser-agent adapter.
+- Container matrix and owner checks remain open. The recovered workspace is
+  ready, but its Gateway Route is absent and its browser account cannot change
+  automations without `operator.admin`. The container owner probe also assumes
+  the VM supervisor file and does not verify the Agent Sandbox launch path.
+  Do not count these results as passes. The user must approve any new external
+  Gateway Route or broader account role before we add that access.
+- The browser route works, but the Automations page is read-only for the current
+  browser account. Browser-agent tests remain open.
+- The current live runner cannot reach this container through the external
+  OpenShell CLI until the documented passthrough Route is enabled. A direct
+  `oc exec` attempt could read the OpenClaw version and help but could not read
+  the workspace config, so it did not provide a valid fallback.
+- The deployed Argo Applications report branch
+  `codex/197-vm-review-test` at revision `ed4815f`. We have not yet verified
+  that each generated test component pins to implementation commit
+  `9c7b91e74798d51db0333ab735dc67a3db84dd97`.
 - The legacy `--precheck` option is unsupported and is no longer used by the runner. The PR 179 case maps to the supported `--trigger-script` condition path above; this tests Gateway-hosted condition execution, not a shell pre-command.
 - The report does not claim ticket completion while these gaps remain.
 
@@ -161,11 +268,12 @@ The cluster-side prerequisite evidence is in
 
 ## Local validation
 
-The focused host-automation runner suite passed 66 tests on 2026-12-09.
-It checks that the browser path remains inconclusive, the runner uses only the supported `--trigger-script` option for condition tests, and a missing option cannot count as a pass. The earlier broader affected suites passed after the refusal matcher fix:
-93 passed and 2 skipped. The two skips require Linux `/proc`; the macOS run
-does not replace the Linux process-tree run. That suite passed earlier with no
-skips.
+On 2026-12-09, the focused runner, runtime, installer, and chart suites passed
+191 tests on macOS. Two process-tree cases skipped there because macOS has no
+Linux `/proc` behavior. We ran those same two cases in a Linux Python 3.12
+Podman container with `uv`; both passed. The run also checks exact refusal
+matching, invalid job listings, missing Gateways, incomplete scans, and cleanup
+failures.
 
 `make lint` passed with GNU make: 141 passed. Chart lint, shell syntax checks,
 rendered-shell checks, and the Make interface checks passed. The installed
@@ -181,5 +289,9 @@ UV_CACHE_DIR=/private/tmp/appeng-7194-uv-cache uv run --locked --group dev pytes
   tests/installer/test_gateway_host_automations.py \
   tests/kubernetes_runtime/test_host_automations.py
 ```
+
+After the container recovery, the focused installer test file passed 12 tests
+and skipped its 2 `/proc` tests on macOS. The earlier Linux Python 3.12 run
+passed those same two process-tree tests.
 
 This evidence does not mark APPENG-7194 complete.

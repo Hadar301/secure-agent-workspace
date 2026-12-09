@@ -10,7 +10,9 @@ supervisor lives on the read-only gate mount where the agent cannot edit it
 (found in testing: the agent rewrote a copy in its writable state dir).
 """
 import os
+import shlex
 import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -160,7 +162,10 @@ def start_gateway(tmp_path, ab, *, supervised):
     script at the (test's) trusted path or on its own."""
     trusted = tmp_path / "trusted"
     trusted.mkdir(exist_ok=True)
-    gateway = 'bash -c \'exec -a "openclaw gateway run" sleep 30\''
+    gateway = (
+        f'{shlex.quote(sys.executable)} -c "import time; time.sleep(30)" '
+        'openclaw gateway run; :'
+    )
     if not supervised:
         proc = subprocess.Popen(["sh", "-c", f"{gateway}; :"], start_new_session=True)
     else:

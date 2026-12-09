@@ -1,0 +1,201 @@
+{
+  "ticket": "APPENG-7194",
+  "capturedAt": "2026-12-09T19:37:35Z",
+  "rhdhTask": {
+    "id": "b3945638-92f8-4e8a-949a-49590a94ade8",
+    "name": "Create or update my agent workspace",
+    "result": "Workspace ready",
+    "completedAt": "2026-12-09T19:26:39.733Z"
+  },
+  "cluster": {
+    "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+    "identity": "admin",
+    "clientVersion": "5.0.1",
+    "serverVersion": "v1.35.8"
+  },
+  "workspace": {
+    "name": "a7194-ct",
+    "backend": "container",
+    "generation": 1,
+    "namespace": "saw-a7194-ct",
+    "runtimeStatus": {
+      "phase": "GenericReady",
+      "reason": "CoreObserved",
+      "observedGeneration": 1,
+      "inputRevision": "420894980fdd44808b2fe8f5091b0399ea750f3276929453aa6e6ff65c8c5ae3"
+    },
+    "applications": [
+      {
+        "name": "portal-ws-a7194-ct",
+        "branch": "codex/197-vm-review-test",
+        "revision": "ed4815fbd0c3fe5c68e36e52a14130fd04b1b779",
+        "sync": "Synced",
+        "health": "Healthy"
+      },
+      {
+        "name": "saw-a7194-ct",
+        "branch": "codex/197-vm-review-test",
+        "revision": "ed4815fbd0c3fe5c68e36e52a14130fd04b1b779",
+        "sync": "Synced",
+        "health": "Healthy"
+      },
+      {
+        "name": "saw-a7194-ct-bom",
+        "branch": "codex/197-vm-review-test",
+        "revision": "ed4815fbd0c3fe5c68e36e52a14130fd04b1b779",
+        "sync": "Synced",
+        "health": "Healthy"
+      }
+    ],
+    "sandboxes": [
+      {"name": "default--notebook", "ready": true, "phase": "Running"},
+      {"name": "cuda-dev--cuda-sandbox", "ready": true, "phase": "Running"}
+    ],
+    "imageIds": [
+      "quay.io/opendatahub/odh-openshell-gateway@sha256:d679f9256cb20dad3a16cd579cc8b1d2ec12fe9e74da509cc08d673297799e78",
+      "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686",
+      "ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd",
+      "ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:0738691e9789f7cecaf760b9f17e4efe79cc252a04b7c226dad78fc932d33a48",
+      "quay.io/opendatahub/odh-openshell-supervisor@sha256:1ae54bf5a5e914eee6f311cd684712f7a69bc66cbcbd02bf1d2cb0b96fe46c67"
+    ]
+  },
+  "versions": {
+    "openshellCli": "0.1.10",
+    "openclaw": "2026.11.8 (2d4ab29)",
+    "openclawAutomationHelp": {
+      "triggerScript": true,
+      "precheck": false
+    }
+  },
+  "externalAccess": {
+    "gatewayRoute": "absent",
+    "gatewayRegisteredInLocalCli": false,
+    "openShellStatusCommand": {
+      "command": "openshell --gateway a7194-ct status",
+      "exitCode": 1,
+      "stderr": "Unknown gateway 'a7194-ct'."
+    },
+    "browserRoutes": [
+      "https://a7194-ct-default-notebook-ui.apps.cluster-mtz2c.dyn.redhatworkshops.io",
+      "https://a7194-ct-cuda-dev-cuda-sandbox-ui.apps.cluster-mtz2c.dyn.redhatworkshops.io"
+    ],
+    "browserUi": {
+      "connected": true,
+      "automationAccess": "Browsing only. Automation changes require operator.admin access.",
+      "jobsCreated": false
+    }
+  },
+  "ownerProbe": {
+    "command": "Run owner_probe_script for default/notebook through oc exec.",
+    "exitCode": 0,
+    "result": {
+      "scanComplete": true,
+      "completionSentinel": "A7194_OWNER_SCAN_COMPLETE",
+      "unreadableProc": 0,
+      "gateways": [
+        {"pid": 52, "trusted": false, "parentPid": 1, "startTicks": 332549618, "parentChain": []}
+      ],
+      "supervisors": [],
+      "policy": "on",
+      "gatewayBeforeSupervisor": true,
+      "mount": {
+        "mounted": true,
+        "source": "/bundle | /dev/rbd3 rw,seclabel,stripe=1024",
+        "options": ["ro", "relatime", "rw", "seclabel", "stripe=1024"]
+      },
+      "volumeUid": 1001060000,
+      "volumeGid": 1001060000,
+      "volumeMode": "0755",
+      "supervisorFile": null,
+      "treeDigest": "sha256:3c2a7512f8303a953847034a9fdb8edd88df6be926bfd5e24b6348adc476042b",
+      "legacyFilePresent": null,
+      "legacyMarkerPresent": false,
+      "legacyProcessPresent": false
+    },
+    "interpretation": "Not a pass. The probe checks the VM-specific saw-gateway-supervise.sh path. Container startup uses the Agent Sandbox bootstrap and the probe did not validate its compiled command. The reported policy value is not proof of the live kill-switch setting."
+  },
+  "openClawCliJobListing": {
+    "command": "oc exec ... openclaw automations list --json",
+    "exitCode": 5,
+    "stderr": "EACCES reading /sandbox/.openclaw/openclaw.json; job listing did not complete.",
+    "killSwitchRefusal": false,
+    "jobsCreated": false,
+    "canariesCreated": false
+  },
+  "containerStartupSpec": {
+    "pod": "default--notebook",
+    "container": "agent",
+    "command": ["/.openshell/runtime/openshell-sandbox", "--bootstrap", "/.openshell/state/bootstrap/boundary.json"],
+    "note": "The current verifier searches the Pod spec for the Gateway command. This Pod spec contains only the openshell-sandbox bootstrap wrapper."
+  },
+  "commands": [
+    {
+      "command": "oc --context=<provided-context> whoami",
+      "exitCode": 0,
+      "stdout": "admin",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get configmap saw-runtime-status -n saw-a7194-ct -o jsonpath='{.data.status.json}'",
+      "exitCode": 0,
+      "stdout": "{\"inputRevision\":\"420894980fdd44808b2fe8f5091b0399ea750f3276929453aa6e6ff65c8c5ae3\",\"observedGeneration\":1,\"phase\":\"GenericReady\",\"reason\":\"CoreObserved\",\"retryAfterSeconds\":30,\"schemaVersion\":1}",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get applications -A -o json | jq -r '<filtered APPENG-7194 application metadata>'",
+      "exitCode": 0,
+      "stdout": "Three applications report branch codex/197-vm-review-test, revision ed4815fbd0c3fe5c68e36e52a14130fd04b1b779, Synced, Healthy.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get pods -n saw-a7194-ct -o custom-columns=NAME,READY,IMAGEID",
+      "exitCode": 0,
+      "stdout": "The two sandbox Pods and Gateway Pod are Ready. Image IDs are listed in workspace.imageIds.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get routes -A -o json | jq -r '<filtered a7194 routes>'",
+      "exitCode": 0,
+      "stdout": "Two UI Routes exist: a7194-ct-default-notebook-ui and a7194-ct-cuda-dev-cuda-sandbox-ui. No a7194-ct Gateway Route exists.",
+      "stderr": ""
+    },
+    {
+      "command": "openshell --version",
+      "exitCode": 0,
+      "stdout": "openshell 0.1.10",
+      "stderr": ""
+    },
+    {
+      "command": "openshell --gateway a7194-ct status",
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Unknown gateway 'a7194-ct'."
+    },
+    {
+      "command": "oc exec ... openclaw --version",
+      "exitCode": 0,
+      "stdout": "OpenClaw 2026.11.8 (2d4ab29)",
+      "stderr": ""
+    },
+    {
+      "command": "oc exec ... openclaw automations create --help",
+      "exitCode": 0,
+      "stdout": "--trigger-script is present; --precheck is absent",
+      "stderr": ""
+    },
+    {
+      "command": "oc exec ... openclaw automations list --json | jq '<ticket-only summary>'",
+      "exitCode": 5,
+      "stdout": "",
+      "stderr": "EACCES reading /sandbox/.openclaw/openclaw.json; job listing did not complete."
+    }
+  ],
+  "commandOutputNote": "The ownerProbe result is recorded above. Commands that could show unrelated job details or credentials were filtered and not retained.",
+  "testCasesRun": [],
+  "cleanup": {
+    "attempted": false,
+    "resourcesCreated": false,
+    "reason": "No automation job or canary was created."
+  },
+  "secretValuesRead": false
+}

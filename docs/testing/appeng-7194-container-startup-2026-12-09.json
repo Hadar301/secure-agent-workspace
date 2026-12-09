@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "taskId": "93bcbcd6-c6f1-4144-9049-cd8aeed00859",
+  "capturedAt": "2026-12-09T18:22:11Z",
+  "clusterContext": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "workspace": "a7194-ct",
+  "namespace": "saw-a7194-ct",
+  "pipeline": {
+    "phase": "Failed",
+    "failedStep": "vm-running",
+    "httpStatus": 422,
+    "message": "Container reconciliation failed (SandboxStateMismatch)"
+  },
+  "runtime": {
+    "intentGeneration": 1,
+    "desiredState": "Running",
+    "phase": "Blocked",
+    "reason": "SandboxStateMismatch",
+    "observedGeneration": 1
+  },
+  "application": {
+    "sync": "Synced",
+    "health": "Healthy",
+    "revision": "ed4815fbd0c3fe5c68e36e52a14130fd04b1b779"
+  },
+  "sandboxes": [
+    {
+      "name": "default--notebook",
+      "ready": false,
+      "podPhase": "Failed",
+      "failure": "Kubelet evicted the Pod for ephemeral-storage pressure",
+      "eventTime": "2026-12-09T18:13:30Z",
+      "node": "control-plane-cluster-mtz2c-1",
+      "nodeDiskPressure": true,
+      "nodeAvailableMi": 15044,
+      "evictionThresholdBytes": 16015370671,
+      "resourcePresentAtFinalCheck": false
+    },
+    {
+      "name": "cuda-dev--cuda-sandbox",
+      "ready": true,
+      "podPhase": "Running"
+    }
+  ],
+  "components": {
+    "gatewayPodRunning": true,
+    "reconcilerPodRunning": true,
+    "agentSandboxControllerRunning": true
+  },
+  "imageReferences": [
+    {
+      "component": "Gateway",
+      "image": "quay.io/opendatahub/odh-openshell-gateway@sha256:e4b89770ef55238cc45d9880614eda64b8ab9a76be5e6c81c63a350889eb0717",
+      "imageID": "quay.io/opendatahub/odh-openshell-gateway@sha256:d679f9256cb20dad3a16cd579cc8b1d2ec12fe9e74da509cc08d673297799e78"
+    },
+    {
+      "component": "Reconciler and gate jobs",
+      "image": "ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:0738691e9789f7cecaf760b9f17e4efe79cc252a04b7c226dad78fc932d33a48"
+    },
+    {
+      "component": "OpenShell supervisor",
+      "image": "quay.io/opendatahub/odh-openshell-supervisor@sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc",
+      "imageID": "quay.io/opendatahub/odh-openshell-supervisor@sha256:1ae54bf5a5e914eee6f311cd684712f7a69bc66cbcbd02bf1d2cb0b96fe46c67"
+    },
+    {
+      "component": "Ready cuda-dev sandbox",
+      "image": "ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd",
+      "imageID": "ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd"
+    },
+    {
+      "component": "Sandbox base",
+      "image": "ghcr.io/validatedpatterns-sandbox/saw-openshell-sandbox@sha256:f99ab2e47d67782f35890851ee66748855d7db3dc4e2f5874ace3054f8ef3305",
+      "observation": "Pulled for the test sandbox"
+    },
+    {
+      "component": "Failed default sandbox OpenClaw image",
+      "image": "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686",
+      "observation": "Pull started before Pod eviction; pull completion was not observed"
+    }
+  ],
+  "followUpCheck": {
+    "capturedAt": "2026-12-09T18:29:10Z",
+    "clusterIdentity": "admin",
+    "node": {
+      "name": "control-plane-cluster-mtz2c-1",
+      "ready": true,
+      "diskPressure": false,
+      "ephemeralStorageAllocatableBytes": 95018478229
+    },
+    "namespaceSnapshot": {
+      "gatewayPodRunning": true,
+      "readySandboxes": ["cuda-dev--cuda-sandbox"],
+      "defaultNotebookSandboxPresent": false
+    },
+    "runtimeStatusRead": {
+      "success": false,
+      "lastKnownPhase": "Blocked",
+      "lastKnownReason": "SandboxStateMismatch",
+      "failure": "Kubernetes API DNS lookup failed during the status read"
+    }
+  },
+  "restrictedSandboxResumeCheck": {
+    "capturedAt": "2026-12-09T18:54:45Z",
+    "configuredIdentity": "admin",
+    "apiConnectivity": false,
+    "failure": "lookup api.cluster-mtz2c.dyn.redhatworkshops.io: no such host",
+    "runtimeAndSandboxReadinessConfirmed": false,
+    "containerTestsRun": false
+  },
+  "restrictedSandboxAccessRetry": {
+    "capturedAt": "2026-12-09T18:57:17Z",
+    "retryCountSinceResumeCheck": 2,
+    "configuredIdentity": "admin",
+    "apiConnectivity": false,
+    "failedReads": ["API version", "node status", "runtime status", "sandbox list", "pod list"],
+    "failure": "lookup api.cluster-mtz2c.dyn.redhatworkshops.io: no such host",
+    "runtimeAndSandboxReadinessConfirmed": false,
+    "containerTestsRun": false
+  },
+  "liveStatusCheck": {
+    "capturedAt": "2026-12-09T19:07:45Z",
+    "executionPath": "outside the restricted command sandbox",
+    "clusterIdentity": "admin",
+    "apiConnectivity": true,
+    "serverVersion": "v1.35.8",
+    "node": {
+      "name": "control-plane-cluster-mtz2c-1",
+      "ready": true,
+      "diskPressure": false
+    },
+    "application": {
+      "namespace": "vp-gitops",
+      "sync": "Synced",
+      "health": "Healthy",
+      "revision": "ed4815fbd0c3fe5c68e36e52a14130fd04b1b779"
+    },
+    "runtime": {
+      "generation": 1,
+      "desiredState": "Running",
+      "phase": "Blocked",
+      "reason": "SandboxStateMismatch",
+      "observedGeneration": 1
+    },
+    "readySandboxes": ["cuda-dev--cuda-sandbox"],
+    "defaultNotebookSandboxPresent": false,
+    "gatewayPodRunning": true,
+    "supervisorPodRunning": true
+  },
+  "lifecycleRecoveryAttempt": {
+    "taskId": "05907e07-cc89-45dd-958e-3946c539d7d9",
+    "operation": "stop",
+    "result": "Failed",
+    "httpStatus": 422,
+    "message": "lifecycle request does not match the current owner registration and generation",
+    "registrationLifecycleVersionPresent": false,
+    "intentGeneration": 1,
+    "desiredStateAfterAttempt": "Running",
+    "runtimeChanged": false
+  },
+  "conclusion": "No host-automation cases or owner checks ran. Container validation is incomplete. The runtime remains blocked and the owner lifecycle request was rejected. Do not count setup as a pass."
+}
