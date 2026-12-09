@@ -1,13 +1,13 @@
 {
   "kind": "container-site-preparation",
-  "observedAt": "2026-12-09T12:23:52Z",
+  "observedAt": "2026-12-09T12:26:35Z",
   "cluster": {
     "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
     "whoami": "admin"
   },
   "gitops": {
     "branch": "codex/197-vm-review-test",
-    "commit": "377245ecd2ddb3d9e82e2287c72df48a3fab2c5b",
+    "commit": "d7279e3224ac3431a741290561e7da75a195249c",
     "targetRevisionChanged": false,
     "parentApplication": {
       "name": "secure-agent-workspace-prod",
@@ -17,18 +17,15 @@
     },
     "rhdhApplication": {
       "name": "openshell-rhdh",
-      "sync": "OutOfSync",
+      "sync": "Synced",
       "health": "Healthy",
-      "outOfSyncResources": [
-        "Role/openshift-sandboxed-containers-operator/saw-portal-osc-preflight",
-        "RoleBinding/openshift-sandboxed-containers-operator/saw-portal-osc-preflight"
-      ]
+      "outOfSyncResources": []
     }
   },
   "portal": {
     "rhdhDeploymentReady": "1/1",
     "generatorDeploymentReady": "1/1",
-    "deploymentModes": ["vm", "container"],
+    "deploymentModes": ["vm", "kata", "container"],
     "siteSecret": {
       "name": "saw-portal-container-sites",
       "key": "container-sites.json",
@@ -72,7 +69,7 @@
     {
       "command": "oc get deployment saw-workspaces-generator -n saw-portal; inspect SAW_DEPLOYMENT_MODES and SAW_CONTAINER_SITES secret reference",
       "exitCode": 0,
-      "stdout": "ready=1/1; modes=[vm,container]; site Secret reference present\n",
+      "stdout": "ready=1/1; modes=[vm,kata,container]; site Secret reference present\n",
       "stderr": ""
     },
     {
