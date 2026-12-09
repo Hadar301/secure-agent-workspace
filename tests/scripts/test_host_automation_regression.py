@@ -437,6 +437,34 @@ def test_gateway_rpc_fixture_is_scoped_and_uses_requested_session():
     assert params["delivery"]["mode"] == "none"
 
 
+def test_gateway_rpc_run_accepts_a_completed_run_nested_under_run():
+    runner = live.LiveRegression.__new__(live.LiveRegression)
+    runner.args = SimpleNamespace(client="gateway-rpc")
+    runner.job_id = "job-a7194"
+    runner.report = {}
+    runner.secret_values = []
+    runner.persist = lambda: None
+    response = {
+        "ok": True,
+        "enqueued": True,
+        "runId": "run-a7194",
+        "run": {
+            "runId": "run-a7194", "jobId": "job-a7194",
+            "status": "ok", "completionStatus": "succeeded",
+        },
+    }
+    now = live.utc_now()
+    runner.rpc_call = lambda *args, **kwargs: live.Result(
+        ["openclaw", "gateway", "call", "cron.run"], 0,
+        json.dumps(response), "", now, now, 0.01,
+    )
+
+    result = runner.run_job(wait=1)
+
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["jobId"] == "job-a7194"
+
+
 def test_volume_name_is_stable_and_scoped_to_both_names():
     assert live.volume_name("a7194-vm", "main") == live.volume_name("a7194-vm", "main")
     assert live.volume_name("a7194-vm", "main") != live.volume_name("a7194-vm", "isolated")
