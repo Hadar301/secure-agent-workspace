@@ -564,6 +564,9 @@ def create_case_command(case: str, job_name: str, canaries: dict[str, str], scri
         marker = canaries["response_marker"]
         command += ["--system-event", f"Reply with exactly this marker and no other text: {marker}",
                     "--session", "main", "--tools", ""]
+    if case in {"script", "trigger", "condition", "stream", "on-exit"}:
+        # These fixtures use only the local shell tool to touch their canary.
+        command += ["--tools", "exec"]
     if "--no-deliver" not in command:
         command.append("--no-deliver")
     return command
