@@ -1,0 +1,47 @@
+{
+  "ticket": "APPENG-7194",
+  "capturedAt": "2026-12-09T19:47:26Z",
+  "cluster": {
+    "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+    "identity": "admin"
+  },
+  "workspace": {
+    "name": "a7194-ct",
+    "namespace": "saw-a7194-ct",
+    "generation": 1,
+    "gatewayRoute": "absent",
+    "browserRoute": "https://a7194-ct-default-notebook-ui.apps.cluster-mtz2c.dyn.redhatworkshops.io",
+    "argoApplication": {
+      "name": "saw-a7194-ct",
+      "branch": "codex/197-vm-review-test",
+      "revision": "ed4815fbd0c3fe5c68e36e52a14130fd04b1b779",
+      "sync": "Synced",
+      "health": "Healthy"
+    }
+  },
+  "ownerSite": {
+    "source": "Secret saw-portal-container-sites in namespace saw-portal",
+    "routeChangeApprovedByUser": true,
+    "filteredReadBlockedByAutomaticApprovalReview": true,
+    "secretValuesReadOrDisplayed": false,
+    "routeChangeApplied": false,
+    "reason": "The automatic approval review rejected a filtered command that reads Secret contents. No workaround was attempted."
+  },
+  "browserAdmin": {
+    "requestId": "3c4c6528-65fd-4850-aff1-ac376a3f0aa9",
+    "requestedFor": "this browser on a7194-ct",
+    "operatorAdminUserApprovalReceived": true,
+    "approvalCommand": "openclaw devices approve 3c4c6528-65fd-4850-aff1-ac376a3f0aa9 --json",
+    "approvalExitCode": 1,
+    "approvalResult": "not granted",
+    "error": "EACCES reading /sandbox/.openclaw/openclaw.json",
+    "ownershipChanged": false,
+    "deviceRequestRemainsPending": true
+  },
+  "evidenceLimits": [
+    "No container automation job was created.",
+    "No canary was created.",
+    "The Gateway Route change and browser device grant did not complete.",
+    "The container matrix and owner-side checks remain open."
+  ]
+}

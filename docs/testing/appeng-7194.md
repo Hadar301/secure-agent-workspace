@@ -5,6 +5,10 @@
 RHDH task `b3945638-92f8-4e8a-949a-49590a94ade8` now reports `a7194-ct` ready,
 and both container sandboxes are Ready. No container automation case has
 passed. The Gateway Route is absent, and the browser UI grants browsing only.
+The user approved the temporary Route and browser admin access. The Route is
+still blocked because the owner-site Secret cannot be inspected under the
+workspace security rules. The browser pairing request is pending; the approved
+CLI command failed because it could not read the OpenClaw config.
 
 - Evidence date: 2026-12-09
 - Implementation branch: `codex/appeng-7194-regression`
@@ -246,12 +250,18 @@ historical process evidence is available.
 
 - Container matrix and owner checks remain open. The recovered workspace is
   ready, but its Gateway Route is absent and its browser account cannot change
-  automations without `operator.admin`. The container owner probe also assumes
-  the VM supervisor file and does not verify the Agent Sandbox launch path.
-  Do not count these results as passes. The user must approve any new external
-  Gateway Route or broader account role before we add that access.
-- The browser route works, but the Automations page is read-only for the current
-  browser account. Browser-agent tests remain open.
+  automations without `operator.admin`. The user approved both changes on
+  2026-12-09. A filtered read of the owner-site Secret was rejected by the
+  automatic approval review. No Secret value was read or displayed. We did not
+  change the Secret or Route. See
+  [`container access evidence`](appeng-7194-container-access-2026-12-09.json).
+  The container owner probe also assumes the VM supervisor file and does not
+  verify the Agent Sandbox launch path. Do not count these results as passes.
+- The browser UI now has a pending device approval request. The user approved
+  this exact device, but the documented `openclaw devices approve` command
+  failed with `EACCES` while reading `/sandbox/.openclaw/openclaw.json`. We did
+  not change file ownership or grant device access. Browser-agent tests remain
+  open.
 - The current live runner cannot reach this container through the external
   OpenShell CLI until the documented passthrough Route is enabled. A direct
   `oc exec` attempt could read the OpenClaw version and help but could not read
