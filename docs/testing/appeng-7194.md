@@ -7,6 +7,7 @@ matrix and browser agent remain open.
 - Evidence date: 2026-12-09
 - Implementation branch: `codex/appeng-7194-regression`
 - Implementation commit: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
+- Live test runner commit: `5d276ec652779eac2d3a5abc8556194d3800c8a1`
 - Base: `upstream/main` at `f803a5f77d61f64dcc73c96a2f77a9f9204f3232`
 - Final VM source pin: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Temporary opt-in source pin: `dd68bfc549d2de77bb9fe6f04f92d68409ccd49b`
@@ -85,9 +86,9 @@ workload has started. We did not run the full Pattern install workflow.
 | Ticket path | Default policy | Opt-in and revocation |
 |---|---|---|
 | Script payloads | Pass: [CLI script `72995c2f9a98`](appeng-7194-vm-default-policy-script-72995c2f9a98.json) | Pass: [CLI script `31c0b4160884`](appeng-7194-vm-explicit-opt-in-script-31c0b4160884.json), [Gateway RPC script `8a88ca71788b`](appeng-7194-vm-explicit-opt-in-script-8a88ca71788b.json) |
-| Trigger paths | Pass: [CLI trigger `efd55eb2f2b5`](appeng-7194-vm-default-policy-trigger-efd55eb2f2b5.json) | Pass: [CLI trigger `23c4f4bd6e13`](appeng-7194-vm-explicit-opt-in-trigger-23c4f4bd6e13.json) |
+| Trigger paths | Pass: [CLI trigger `efd55eb2f2b5`](appeng-7194-vm-default-policy-trigger-efd55eb2f2b5.json) | Pass: [CLI trigger `23c4f4bd6e13`](appeng-7194-vm-explicit-opt-in-trigger-23c4f4bd6e13.json), fresh post-apply rerun [`8e2f3c76fca2`](appeng-7194-vm-explicit-opt-in-trigger-8e2f3c76fca2.json) |
 | Shell conditions | Pass: [default `3ea05f62cedb`](appeng-7194-vm-default-policy-condition-3ea05f62cedb.json) | Pass: [opt-in `751d996b8709`](appeng-7194-vm-explicit-opt-in-condition-751d996b8709.json) |
-| PR 179 `precheck` (mapped) | Pass: the deployed OpenClaw 2026.11.8 refused the default-policy trigger case with the exact kill-switch error: [case `efd55eb2f2b5`](appeng-7194-vm-default-policy-trigger-efd55eb2f2b5.json). The CLI supports `--trigger-script`; no image change is needed. | Pass: the opt-in trigger fixture ran and created its trigger and payload canaries: [case `23c4f4bd6e13`](appeng-7194-vm-explicit-opt-in-trigger-23c4f4bd6e13.json). This covers Gateway-hosted condition scripts. It does not reproduce a shell command that runs before a payload. |
+| PR 179 `precheck` (mapped) | Pass: the deployed OpenClaw 2026.11.8 refused the default-policy trigger case with the exact kill-switch error: [case `efd55eb2f2b5`](appeng-7194-vm-default-policy-trigger-efd55eb2f2b5.json). The CLI supports `--trigger-script`; no image change is needed. | Pass: the opt-in trigger fixture ran and created its trigger and payload canaries. The fresh post-apply run is [case `8e2f3c76fca2`](appeng-7194-vm-explicit-opt-in-trigger-8e2f3c76fca2.json). This covers Gateway-hosted condition scripts. It does not reproduce a shell command that runs before a payload. |
 | Gateway-hosted stream | Pass: [default `5b412bf6b18f`](appeng-7194-vm-default-policy-stream-5b412bf6b18f.json) | Pass: [opt-in `81d352b2d95c`](appeng-7194-vm-explicit-opt-in-stream-81d352b2d95c.json) |
 | On-exit action | Default refusal passed: [case `aa22d8c76a1c`](appeng-7194-vm-default-policy-on-exit-aa22d8c76a1c.json) | Opt-in fixture ran: [case `1b053405413a`](appeng-7194-vm-explicit-opt-in-on-exit-1b053405413a.json) |
 | Saved host-command job | Not applicable. | Opt-in job passed: [command `251c1a689927`](appeng-7194-vm-explicit-opt-in-command-251c1a689927.json). One manual run after revocation passed: [saved job `6338ae32ec35`](appeng-7194-vm-revoked-opt-in-saved-job-6338ae32ec35.json). The exact `cron.run` refusal appeared, job state remained valid, the canary was absent, and cleanup passed. |
