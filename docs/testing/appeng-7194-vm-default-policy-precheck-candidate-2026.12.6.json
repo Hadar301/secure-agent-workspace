@@ -1,0 +1,26 @@
+{
+  "ticket": "APPENG-7194",
+  "case": "precheck-candidate-version-check",
+  "candidate_version": "2026.12.6",
+  "source": "official npm package openclaw@2026.12.6",
+  "checked_at": "2026-12-09T12:36:26Z",
+  "package_sha256": "e11bfa222fff442410151af0164e05ff792ef7508d57232a6c99bc835b6e3890",
+  "inspected_file": "package/dist/cron-cli-BPuzKfo5.mjs",
+  "verification": {
+    "command": "tar -xOf /private/tmp/appeng-openclaw-2026.12.6-check/openclaw-2026.12.6.tgz package/dist/cron-cli-BPuzKfo5.mjs | rg -o -- '--precheck|--trigger-script' | sort -u",
+    "exit_code": 0,
+    "stdout": [
+      "--trigger-script"
+    ],
+    "stderr": "",
+    "conclusion": "The CLI parser has no --precheck option. It exposes --trigger-script."
+  },
+  "deployment": {
+    "image_changed": false,
+    "image_digest_built_or_pinned": false,
+    "cluster_changed": false,
+    "gateway_restarted": false,
+    "test_rerun": false
+  },
+  "status": "inconclusive"
+}
