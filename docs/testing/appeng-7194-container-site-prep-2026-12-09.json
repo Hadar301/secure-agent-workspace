@@ -1,0 +1,91 @@
+{
+  "kind": "container-site-preparation",
+  "observedAt": "2026-12-09T12:23:52Z",
+  "cluster": {
+    "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+    "whoami": "admin"
+  },
+  "gitops": {
+    "branch": "codex/197-vm-review-test",
+    "commit": "377245ecd2ddb3d9e82e2287c72df48a3fab2c5b",
+    "targetRevisionChanged": false,
+    "parentApplication": {
+      "name": "secure-agent-workspace-prod",
+      "sync": "Synced",
+      "health": "Healthy",
+      "operation": "Succeeded"
+    },
+    "rhdhApplication": {
+      "name": "openshell-rhdh",
+      "sync": "OutOfSync",
+      "health": "Healthy",
+      "outOfSyncResources": [
+        "Role/openshift-sandboxed-containers-operator/saw-portal-osc-preflight",
+        "RoleBinding/openshift-sandboxed-containers-operator/saw-portal-osc-preflight"
+      ]
+    }
+  },
+  "portal": {
+    "rhdhDeploymentReady": "1/1",
+    "generatorDeploymentReady": "1/1",
+    "deploymentModes": ["vm", "container"],
+    "siteSecret": {
+      "name": "saw-portal-container-sites",
+      "key": "container-sites.json",
+      "owner": "a7194-ct",
+      "subjectPresent": true,
+      "profile": "data-science",
+      "profileDigest": "d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8",
+      "enrollmentEnabled": false
+    }
+  },
+  "profileInputs": {
+    "chart": "charts/saw-bom",
+    "profile": "data-science",
+    "webSearchEnabled": true,
+    "harnessEnabled": false,
+    "imageOverrides": {
+      "notebook": "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
+    },
+    "otherRenderedImageDigest": "sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd"
+  },
+  "keycloak": {
+    "accounts": {
+      "a7194-vm": {"openshellUserRole": true},
+      "a7194-ct": {"created": true, "openshellUserRole": true}
+    },
+    "passwordOutput": "redacted; password remains in the Keycloak user Secret"
+  },
+  "deferred": {
+    "containerWorkspaceCreated": false,
+    "openclawWorkloadStarted": false,
+    "browserAutomationRequestSent": false,
+    "reason": "User asked to handle OpenClaw later"
+  },
+  "checks": [
+    {
+      "command": "oc --context=<specified-context> whoami",
+      "exitCode": 0,
+      "stdout": "admin\n",
+      "stderr": ""
+    },
+    {
+      "command": "oc get deployment saw-workspaces-generator -n saw-portal; inspect SAW_DEPLOYMENT_MODES and SAW_CONTAINER_SITES secret reference",
+      "exitCode": 0,
+      "stdout": "ready=1/1; modes=[vm,container]; site Secret reference present\n",
+      "stderr": ""
+    },
+    {
+      "command": "oc get secret saw-portal-container-sites -n saw-portal; emit only owner, subject presence, approved profile, digest, and enrollment flag",
+      "exitCode": 0,
+      "stdout": "owner=a7194-ct; subject=present; profile=data-science; enrollment=false\n",
+      "stderr": ""
+    },
+    {
+      "command": "Keycloak Admin API: read only openshell-user role mappings; add-users created a7194-ct",
+      "exitCode": 0,
+      "stdout": "a7194-vm: openshell-user already assigned\na7194-ct: openshell-user already assigned\n",
+      "stderr": ""
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 # APPENG-7194 regression evidence
 
-**Status:** Incomplete. The VM tests cover most ticket paths. The container
-matrix, browser agent, and PR 179 `precheck` remain open.
+**Status:** Incomplete. The VM matrix has evidence. The container site is
+configured, but the container matrix, browser agent, and PR 179 `precheck`
+remain open.
 
 - Evidence date: 2026-12-09
 - Implementation branch: `codex/appeng-7194-regression`
@@ -9,7 +10,7 @@ matrix, browser agent, and PR 179 `precheck` remain open.
 - Base: `upstream/main` at `f803a5f77d61f64dcc73c96a2f77a9f9204f3232`
 - Final VM source pin: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Temporary opt-in source pin: `dd68bfc549d2de77bb9fe6f04f92d68409ccd49b`
-- GitOps branch commit: `d082b506a678bb055db95b2fd41d0ce720b61efb`
+- GitOps branch commit: `377245ecd2ddb3d9e82e2287c72df48a3fab2c5b`
 
 This report uses [APPENG-7194](https://redhat.atlassian.net/browse/APPENG-7194),
 [PR 179](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/pull/179),
@@ -60,9 +61,25 @@ profile change. The final VM and VMI are Running. Its root DataVolume is
 Succeeded. The final `saw-apply` service exited with status `0` at
 `2026-12-09T10:00:00Z`.
 
-The container workspace `a7194-ct` was not created. The container site has no
-owner approval. We did not add shared site approval. We did not run the full
-Pattern install workflow. These choices follow the test plan.
+The container workspace `a7194-ct` was not created. On 2026-12-09, we created
+its Keycloak account and verified the `openshell-user` role for both
+`a7194-ct` and `a7194-vm`. The generated password stays in the Keycloak user
+Secret.
+
+The owner site is in `saw-portal-container-sites`. It has a reviewed
+`data-science` profile digest of
+`d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8`. The
+rendered BOM used `webSearch.enabled: true`, `harnessEnabled: false`, and the
+container default's pinned notebook image. The Secret holds the owner subject;
+this report does not copy it. Enrollment remains disabled until the live
+foundation boundary passes review.
+
+GitOps commit `377245ec` keeps Argo on its current branch and enables the
+`vm` and `container` modes for this cluster. The parent Pattern app synced the
+commit. The RHDH generator is Ready and advertises `vm` and `container`. The
+`openshell-rhdh` app is Healthy but still reports two out-of-sync Kata
+preflight RBAC resources. No container workload has started. We did not run the
+full Pattern install workflow.
 
 ## VM test matrix
 
@@ -78,7 +95,7 @@ Pattern install workflow. These choices follow the test plan.
 | Direct Gateway RPC | Pass in the supported command session and main script session: [command `443b3489c54e`](appeng-7194-vm-default-policy-command-443b3489c54e.json), [script `827c50034c0f`](appeng-7194-vm-default-policy-script-827c50034c0f.json). | Pass: [command `aa9d0105f6ff`](appeng-7194-vm-explicit-opt-in-command-aa9d0105f6ff.json), [script `8a88ca71788b`](appeng-7194-vm-explicit-opt-in-script-8a88ca71788b.json). |
 | CLI sessions and ordinary `agentTurn` control | Pass for main, named, and isolated sessions: [main `4c74c98ee0c2`](appeng-7194-vm-default-policy-agent-turn-4c74c98ee0c2.json), [named `479eb6405ffc`](appeng-7194-vm-default-policy-agent-turn-479eb6405ffc.json), [isolated `dc5af32d496e`](appeng-7194-vm-default-policy-agent-turn-dc5af32d496e.json). | Pass for main, named, and isolated sessions: [main `299e79b5f2f3`](appeng-7194-vm-explicit-opt-in-agent-turn-299e79b5f2f3.json), [named `a813a6425bf6`](appeng-7194-vm-explicit-opt-in-agent-turn-a813a6425bf6.json), [isolated `518ba8daecf1`](appeng-7194-vm-explicit-opt-in-agent-turn-518ba8daecf1.json). |
 | Ordinary `systemEvent` control | Pass: latest default-policy run completed with the unique response marker and no transport error: [case `6c9f3f72800b`](appeng-7194-vm-default-policy-system-event-6c9f3f72800b.json). Two earlier current-pin attempts had Gateway HTTP/2 transport resets: [`d3fe61436f3b`](appeng-7194-vm-default-policy-system-event-d3fe61436f3b.json), [`a867ded70818`](appeng-7194-vm-default-policy-system-event-a867ded70818.json). | Pass: [opt-in `336a0b9741ca`](appeng-7194-vm-explicit-opt-in-system-event-336a0b9741ca.json).
-| Browser agent | Open: the dashboard reports that this signed-in account has no OpenShell role. No automation request was sent. This is an access blocker, not a kill-switch refusal. | Open. |
+| Browser agent | Open: Keycloak has `openshell-user` on both test accounts. The earlier dashboard reported no OpenShell role. The browser identity or token claim still needs verification. No automation request was sent. | Open. |
 | Policy default, opt-in, and revocation | Default refusals passed in the cases above. | The opt-in command passed. Argo installed the revoked profile and started a new Gateway. The saved-job case passed after that transition. The final report records Gateway replacement from `1281:35715` to `1281:33946`. |
 
 The initial saved-job attempt before `saw-apply` completed is preserved in
@@ -124,13 +141,16 @@ historical process evidence is available.
 
 ## Open gaps
 
-- Create and validate `a7194-ct` after the container site receives owner
-  approval. Use a fresh registration for each container policy transition.
-- The browser account has no OpenShell role. Ask the platform owner to
-  review and grant the required role, then add and run the browser-agent
-  adapter.
+- Create the container workspace only after the deferred OpenClaw work. Then
+  inspect the live foundation, approve its boundary, and run the container
+  matrix with a fresh registration for each policy transition.
+- Recheck the browser login with the correct account. Confirm that its token
+  carries `openshell-user`, then add and run the browser-agent adapter.
 - Keep `precheck` open until the pinned OpenClaw version supports it.
 - The report does not claim ticket completion while these gaps remain.
+
+The cluster-side prerequisite evidence is in
+[`container site preparation`](appeng-7194-container-site-prep-2026-12-09.json).
 
 ## Local validation
 
