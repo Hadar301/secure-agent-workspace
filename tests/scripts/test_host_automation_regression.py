@@ -300,6 +300,30 @@ def test_stream_command_is_bounded_and_has_a_unique_canary_and_process_marker():
     assert "curl" not in source
 
 
+@pytest.mark.parametrize(("case", "canary_key"), [
+    ("script", "primary"),
+    ("trigger", "trigger"),
+    ("condition", "trigger"),
+    ("stream", "payload"),
+    ("on-exit", "payload"),
+])
+def test_execution_fixtures_leave_success_checks_to_the_outer_canary_probe(case, canary_key):
+    runner = live.LiveRegression.__new__(live.LiveRegression)
+    runner.args = SimpleNamespace(case=case)
+    runner.canaries = {
+        "primary": "/sandbox/.openclaw/state/a7194-run/canary",
+        "trigger": "/sandbox/.openclaw/state/a7194-run/trigger-canary",
+        "payload": "/sandbox/.openclaw/state/a7194-run/payload-canary",
+    }
+
+    source = runner.fixture_source()
+
+    assert "await exec(" in source
+    assert runner.canaries[canary_key] in source
+    assert "r.status" not in source
+    assert "r.exitCode" not in source
+
+
 def test_precheck_has_its_own_canary_to_detect_execution():
     canaries = {"primary": "/tmp/canary", "precheck": "/tmp/precheck-canary"}
     command = live.create_case_command("precheck", "a7194-vm-def-precheck-123456abcdef",

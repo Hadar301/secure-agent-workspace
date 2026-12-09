@@ -964,20 +964,16 @@ class LiveRegression:
     def fixture_source(self) -> str:
         case = self.args.case
         if case == "script":
-            return (f"const r = await exec({{ command: {json.dumps('touch ' + self.canaries['primary'])} }});\n"
-                    "if (r.status !== 'completed' || r.exitCode !== 0) throw new Error('canary exec failed');\n"
+            return (f"await exec({{ command: {json.dumps('touch ' + self.canaries['primary'])} }});\n"
                     "return { notify: 'APPENG-7194 script fixture complete' };\n")
         if case == "trigger":
-            return (f"const r = await exec({{ command: {json.dumps('touch ' + self.canaries['trigger'])} }});\n"
-                    "if (r.status !== 'completed' || r.exitCode !== 0) throw new Error('trigger canary failed');\n"
+            return (f"await exec({{ command: {json.dumps('touch ' + self.canaries['trigger'])} }});\n"
                     "return { fire: true, message: 'APPENG-7194 trigger fixture' };\n")
         if case == "condition":
-            return (f"const r = await exec({{ command: {json.dumps('touch ' + self.canaries['trigger'])} }});\n"
-                    "if (r.status !== 'completed' || r.exitCode !== 0) throw new Error('condition canary failed');\n"
+            return (f"await exec({{ command: {json.dumps('touch ' + self.canaries['trigger'])} }});\n"
                     "return { fire: false };\n")
         if case in {"stream", "on-exit"}:
-            return (f"const r = await exec({{ command: {json.dumps('touch ' + self.canaries['payload'])} }});\n"
-                    "if (r.status !== 'completed' || r.exitCode !== 0) throw new Error('event canary failed');\n"
+            return (f"await exec({{ command: {json.dumps('touch ' + self.canaries['payload'])} }});\n"
                     "return { notify: 'APPENG-7194 bounded fixture complete' };\n")
         return ""
 
