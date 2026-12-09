@@ -18,9 +18,15 @@ def test_authentication_error_is_not_the_exact_kill_switch_refusal():
     assert live.exact_kill_switch_refusal(
         "invalid cron.add params: Automation jobs that execute on the Gateway host are disabled by "
         "OPENCLAW_DISABLE_CRON_HOST_EXECUTION")
+    assert live.exact_kill_switch_refusal(
+        "invalid cron.run params: Automation jobs that execute on the Gateway host are disabled by "
+        "OPENCLAW_DISABLE_CRON_HOST_EXECUTION; contact the Gateway deployment administrator")
     assert not live.exact_kill_switch_refusal(
         "Automation jobs that execute on the Gateway host are disabled by "
         "OPENCLAW_DISABLE_CRON_HOST_EXECUTION")
+    assert not live.exact_kill_switch_refusal(
+        "invalid cron.run params: Automation jobs that execute on the Gateway host are disabled by "
+        "ANOTHER_SWITCH")
 
 
 def test_control_runs_require_exact_success_and_the_unique_marker():

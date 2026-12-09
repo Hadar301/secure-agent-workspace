@@ -28,9 +28,10 @@ from typing import Any, Mapping, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REFUSAL = (
-    "invalid cron.add params: Automation jobs that execute on the Gateway host are disabled by "
+REFUSALS = tuple(
+    f"invalid cron.{operation} params: Automation jobs that execute on the Gateway host are disabled by "
     "OPENCLAW_DISABLE_CRON_HOST_EXECUTION"
+    for operation in ("add", "run")
 )
 SWITCH_LINE = "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1"
 EXPECTED_CONTEXT = "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin"
@@ -72,7 +73,7 @@ def redact(text: str, secret_values: Sequence[str] = ()) -> str:
 
 def exact_kill_switch_refusal(output: str) -> bool:
     """Return true only for OpenClaw's host-automation refusal."""
-    return REFUSAL in output
+    return any(refusal in output for refusal in REFUSALS)
 
 
 def parse_job_listing(output: str) -> list[dict[str, Any]]:
