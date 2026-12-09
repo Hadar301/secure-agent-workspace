@@ -15,6 +15,9 @@ clusterGroup:
           value: vm
           forceString: true
         - name: portal.deploymentModes[1]
+          value: kata
+          forceString: true
+        - name: portal.deploymentModes[2]
           value: container
           forceString: true
     governance-interceptor:
