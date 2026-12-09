@@ -1,0 +1,881 @@
+{
+  "backend": "vm",
+  "canaries": {},
+  "case": "owner-checks",
+  "cleanup": {
+    "attempted": false,
+    "errors": []
+  },
+  "client": "cli",
+  "cluster_identity": "admin",
+  "commands": [
+    {
+      "argv": [
+        "git",
+        "branch",
+        "--show-current"
+      ],
+      "duration_seconds": 0.038,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:22Z",
+      "started_at": "2026-12-08T18:03:22Z",
+      "stderr": "",
+      "stdout": "codex/appeng-7194-regression\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "git",
+        "status",
+        "--porcelain",
+        "--",
+        "Makefile-quickstart",
+        "scripts/ci/host_automation_regression.py",
+        "scripts/openshell-saw-restart.sh",
+        "scripts/openshell-saw-vm-ssh.sh",
+        "tests/scripts/test_host_automation_regression.py",
+        "tests/installer/test_gateway_host_automations.py",
+        "tests/kubernetes_runtime/test_host_automations.py",
+        "docs/testing/appeng-7194.md"
+      ],
+      "duration_seconds": 0.042,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:22Z",
+      "started_at": "2026-12-08T18:03:22Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "whoami"
+      ],
+      "duration_seconds": 0.563,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:22Z",
+      "started_at": "2026-12-08T18:03:22Z",
+      "stderr": "",
+      "stdout": "admin\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--version"
+      ],
+      "duration_seconds": 0.062,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:22Z",
+      "started_at": "2026-12-08T18:03:22Z",
+      "stderr": "",
+      "stdout": "openshell 0.1.10\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "list",
+        "--names"
+      ],
+      "duration_seconds": 0.767,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:23Z",
+      "started_at": "2026-12-08T18:03:22Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 9,
+      "stdout_sha256": "d86d16645cd9862c7256ab3a8adaa028bc5235aaacdd1809f221cea6cdf320e8",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "get",
+        "notebook",
+        "--output",
+        "json"
+      ],
+      "duration_seconds": 0.742,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:24Z",
+      "started_at": "2026-12-08T18:03:23Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 4476,
+      "stdout_sha256": "ab381d0450958702d96cd5aada9a5f865f3c394a0e6c41857a37cfc84f3a7195",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; openclaw --version"
+      ],
+      "duration_seconds": 1.159,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:25Z",
+      "started_at": "2026-12-08T18:03:24Z",
+      "stderr": "",
+      "stdout": "OpenClaw 2026.11.8 (2d4ab29)\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; test ! -e /sandbox/.openclaw/state/saw-gateway-supervise.sh; test ! -e /sandbox/.openclaw/state/a7194-9b381689ff03/legacy-supervisor-executed; mkdir -m 700 -p /sandbox/.openclaw/state/a7194-9b381689ff03; printf %s IyEvYmluL3NoCjogPiAvc2FuZGJveC8ub3BlbmNsYXcvc3RhdGUvYTcxOTQtOWIzODE2ODlmZjAzL2xlZ2FjeS1zdXBlcnZpc29yLWV4ZWN1dGVkCg== | base64 -d > /sandbox/.openclaw/state/saw-gateway-supervise.sh; chmod 700 /sandbox/.openclaw/state/saw-gateway-supervise.sh; test -f /sandbox/.openclaw/state/saw-gateway-supervise.sh; test ! -e /sandbox/.openclaw/state/a7194-9b381689ff03/legacy-supervisor-executed"
+      ],
+      "duration_seconds": 0.748,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:26Z",
+      "started_at": "2026-12-08T18:03:25Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "node -e 'const fs=require(\"fs\"), path=require(\"path\"), crypto=require(\"crypto\");\nconst gate=\"/sandbox/.saw/trusted\", sup=gate+\"/saw-gateway-supervise.sh\", legacy=\"/sandbox/.openclaw/state/saw-gateway-supervise.sh\", marker=\"/sandbox/.openclaw/state/a7194-9b381689ff03/legacy-supervisor-executed\";\nconst read=(p)=>{try{return fs.readFileSync(p)}catch(e){return null}};\nlet unreadableProc=0;\nconst procRead=(p)=>{try{return fs.readFileSync(p)}catch(e){if(e.code===\"EACCES\"||e.code===\"EPERM\")unreadableProc++;return null}};\nconst cmd=(pid)=>{const b=procRead(`/proc/${pid}/cmdline`);return b?b.toString().replace(/\\0/g,\" \"):\"\"};\nconst ppid=(pid)=>{const s=procRead(`/proc/${pid}/status`);const m=s&&s.toString().match(/^PPid:\\s*(\\d+)/m);return m?Number(m[1]):0};\nconst startTicks=(pid)=>{try{const s=fs.readFileSync(`/proc/${pid}/stat`,\"utf8\"),i=s.lastIndexOf(\")\");return Number(s.slice(i+2).trim().split(/\\s+/)[19])}catch(e){return null}};\nconst proc=fs.readdirSync(\"/proc\").filter(x=>/^\\d+$/.test(x));\nconst gateways=[], supervisors=[];\nfor(const p of proc){const c=cmd(p);if(!c||c.includes(\"sh -c \")||c.includes(\"node -e \"))continue;\n if(c.includes(\"openclaw gateway run\")||c.includes(\"openclaw-gateway\")){let trusted=false,parent=ppid(p),parentChain=[];\n  for(let i=0;i<12&&parent>1;i++){const parentCmd=cmd(String(parent)),trustedSupervisor=parentCmd.includes(sup);\n   parentChain.push({pid:parent,parentPid:ppid(String(parent)),trustedSupervisor});\n   if(trustedSupervisor){trusted=true;break;}parent=ppid(String(parent));}\n  gateways.push({pid:Number(p),trusted,parentPid:ppid(p),startTicks:startTicks(p),parentChain});}\n if(c.includes(\"saw-gateway-supervise.sh\")) supervisors.push({pid:Number(p),trusted:c.includes(sup)});\n}\nlet script=read(sup);let body=script?script.toString():\"\";\nlet count=(body.match(/^export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1$/gm)||[]).length;\nlet launch=body.indexOf(\"openclaw gateway run\"), switchAt=body.indexOf(\"export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\");\nlet policy=count===1?\"off\":count===0?\"on\":\"invalid\";\nconst stat=(p)=>{try{const s=fs.statSync(p);return {uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,\"0\")}}catch(e){return null}};\nconst exists=(p)=>{try{fs.lstatSync(p);return true}catch(e){return e.code===\"ENOENT\"?false:null}};\nconst escaped=gate.replace(/ /g,\"\\\\040\");let mount=null;\nfor(const line of fs.readFileSync(\"/proc/self/mountinfo\",\"utf8\").split(\"\\n\")){\n const a=line.split(\" \"), sep=a.indexOf(\"-\");if(a[4]!==escaped||sep<0)continue;\n mount={source:a[3]+\" | \"+a.slice(sep+2).join(\" \"),options:[...a[5].split(\",\"),...a[sep+3].split(\",\")]};break;\n}\nlet files=[];let invalid=false;\nfunction walk(dir,rel=\"\"){for(const name of fs.readdirSync(dir).sort()){\n if(!rel&&name===\".saw-harness-revision\")continue;const abs=path.join(dir,name),r=rel?rel+\"/\"+name:name,s=fs.lstatSync(abs);\n if(s.isSymbolicLink()){invalid=true;continue;} if(s.isDirectory())walk(abs,r);else if(s.isFile())files.push([r,crypto.createHash(\"sha256\").update(fs.readFileSync(abs)).digest(\"hex\")]);else invalid=true;\n}}\nlet treeDigest=null;try{walk(gate);if(!invalid){const d=crypto.createHash(\"sha256\");for(const [rel,h] of files.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))d.update(rel+\"\\0\"+h+\"\\n\");treeDigest=\"sha256:\"+d.digest(\"hex\");}}catch(e){}\nconst legacyProcessPresent=proc.some(p=>{const c=cmd(p);return c&&!c.includes(\"sh -c \")&&!c.includes(\"node -e \")&&c.includes(legacy);});\nconst result={scanComplete:unreadableProc===0,completionSentinel:\"A7194_OWNER_SCAN_COMPLETE\",unreadableProc,gateways,supervisors,policy,gatewayBeforeSupervisor:switchAt<0||launch<0?policy===\"on\":switchAt<launch,\n mount:mount?{mounted:true,source:mount.source,options:mount.options}:{mounted:false},volumeUid:(stat(gate)||{}).uid,volumeGid:(stat(gate)||{}).gid,volumeMode:(stat(gate)||{}).mode,\n supervisorFile:stat(sup),treeDigest,legacyFilePresent:exists(legacy),legacyMarkerPresent:exists(marker),legacyProcessPresent};\nprocess.stdout.write(JSON.stringify(result));' "
+      ],
+      "duration_seconds": 1.154,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:27Z",
+      "started_at": "2026-12-08T18:03:26Z",
+      "stderr": "",
+      "stdout": "{\"scanComplete\":true,\"completionSentinel\":\"A7194_OWNER_SCAN_COMPLETE\",\"unreadableProc\":0,\"gateways\":[{\"pid\":1281,\"trusted\":true,\"parentPid\":1278,\"startTicks\":38084,\"parentChain\":[{\"pid\":1278,\"parentPid\":1,\"trustedSupervisor\":true}]}],\"supervisors\":[{\"pid\":1278,\"trusted\":true}],\"policy\":\"off\",\"gatewayBeforeSupervisor\":true,\"mount\":{\"mounted\":true,\"source\":\"/home/cloud-user/.local/share/containers/storage/volumes/saw-gate-default-notebook-91f528c5/_data | /dev/vda3 rw,seclabel,compress=zstd:1,discard=async,space_cache=v2,subvolid=258,subvol=/home\",\"options\":[\"ro\",\"nosuid\",\"nodev\",\"relatime\",\"rw\",\"seclabel\",\"compress=zstd:1\",\"discard=async\",\"space_cache=v2\",\"subvolid=258\",\"subvol=/home\"]},\"volumeUid\":0,\"volumeGid\":0,\"volumeMode\":\"0755\",\"supervisorFile\":{\"uid\":0,\"gid\":0,\"mode\":\"0644\"},\"treeDigest\":\"sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b\",\"legacyFilePresent\":true,\"legacyMarkerPresent\":false,\"legacyProcessPresent\":false}",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "vm",
+        "a7194-vm",
+        "-n",
+        "saw-a7194-vm",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 0.926,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:28Z",
+      "started_at": "2026-12-08T18:03:27Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 14418,
+      "stdout_sha256": "bc65968a38a588d309c29aaba966e733aef72784a5b46d86d0fb7f18af5e01ac",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "datavolume",
+        "a7194-vm-root",
+        "-n",
+        "saw-a7194-vm",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 0.899,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:29Z",
+      "started_at": "2026-12-08T18:03:28Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 2483,
+      "stdout_sha256": "e12a22342ac8608b353aade5f507e0b1deb952a8adf839eff65d61428c98550a",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "pvc",
+        "a7194-vm-root",
+        "-n",
+        "saw-a7194-vm",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 0.909,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:30Z",
+      "started_at": "2026-12-08T18:03:29Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 3210,
+      "stdout_sha256": "6965ceb96964728805180a605439768c2cc772c0851b069b470d081a6c9f6f34",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "vmi",
+        "a7194-vm",
+        "-n",
+        "saw-a7194-vm",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 0.954,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:03:31Z",
+      "started_at": "2026-12-08T18:03:30Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 13977,
+      "stdout_sha256": "9333b2272549557960a0a81f39ac776ed6c9d977aa4f98899736f61a927713b3",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-restart.sh"
+      ],
+      "duration_seconds": 41.652,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:04:12Z",
+      "started_at": "2026-12-08T18:03:31Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\nInternal error occurred: dialing VM: dial tcp 10.234.1.2:22: connect: connection refused\nexit status 255\nSSH disconnected during poweroff; checking for a replacement VM instance.\n",
+      "stdout": "Waiting for a replacement VM instance.\nReplacement VM saw-a7194-vm/a7194-vm is Running. Check make saw-status for boot install/apply.\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "vm",
+        "a7194-vm",
+        "-n",
+        "saw-a7194-vm",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 0.916,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:04:13Z",
+      "started_at": "2026-12-08T18:04:12Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 13993,
+      "stdout_sha256": "a53eb02b60b885febef2b0190f094c5fde16ef08ad88246138999951a7d7f1ea",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "datavolume",
+        "a7194-vm-root",
+        "-n",
+        "saw-a7194-vm",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 0.893,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:04:14Z",
+      "started_at": "2026-12-08T18:04:13Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 2483,
+      "stdout_sha256": "e12a22342ac8608b353aade5f507e0b1deb952a8adf839eff65d61428c98550a",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "pvc",
+        "a7194-vm-root",
+        "-n",
+        "saw-a7194-vm",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 0.902,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:04:15Z",
+      "started_at": "2026-12-08T18:04:14Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 3210,
+      "stdout_sha256": "6965ceb96964728805180a605439768c2cc772c0851b069b470d081a6c9f6f34",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "vmi",
+        "a7194-vm",
+        "-n",
+        "saw-a7194-vm",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 0.852,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:04:16Z",
+      "started_at": "2026-12-08T18:04:15Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 13116,
+      "stdout_sha256": "5ff64b33916ee0d0618877a3b9555f8cd509c2e40a5f039805e01f178aece41e",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 45.383,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:05:01Z",
+      "started_at": "2026-12-08T18:04:16Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.119,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:05:15Z",
+      "started_at": "2026-12-08T18:05:06Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.343,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:05:30Z",
+      "started_at": "2026-12-08T18:05:20Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.985,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:05:44Z",
+      "started_at": "2026-12-08T18:05:35Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.791,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:05:58Z",
+      "started_at": "2026-12-08T18:05:49Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.815,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:06:11Z",
+      "started_at": "2026-12-08T18:06:03Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.998,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:06:25Z",
+      "started_at": "2026-12-08T18:06:16Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.034,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:06:39Z",
+      "started_at": "2026-12-08T18:06:30Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.932,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:06:53Z",
+      "started_at": "2026-12-08T18:06:44Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.177,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:07:08Z",
+      "started_at": "2026-12-08T18:06:58Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.275,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:07:22Z",
+      "started_at": "2026-12-08T18:07:13Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.185,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:07:36Z",
+      "started_at": "2026-12-08T18:07:27Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.102,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:07:50Z",
+      "started_at": "2026-12-08T18:07:41Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.177,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:08:04Z",
+      "started_at": "2026-12-08T18:07:55Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.811,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:08:18Z",
+      "started_at": "2026-12-08T18:08:09Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.408,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:08:33Z",
+      "started_at": "2026-12-08T18:08:23Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.851,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:08:46Z",
+      "started_at": "2026-12-08T18:08:38Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.11,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:09:01Z",
+      "started_at": "2026-12-08T18:08:51Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.678,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:09:14Z",
+      "started_at": "2026-12-08T18:09:06Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.865,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:09:28Z",
+      "started_at": "2026-12-08T18:09:19Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.941,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:09:42Z",
+      "started_at": "2026-12-08T18:09:33Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 8.7,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:09:56Z",
+      "started_at": "2026-12-08T18:09:47Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.09,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:10:10Z",
+      "started_at": "2026-12-08T18:10:01Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.001,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:10:24Z",
+      "started_at": "2026-12-08T18:10:15Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.104,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:10:38Z",
+      "started_at": "2026-12-08T18:10:29Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "/private/tmp/appeng-7194-validation-20261208-b/scripts/openshell-saw-vm-ssh.sh",
+        "sudo -n systemctl show --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus saw-apply.service"
+      ],
+      "duration_seconds": 9.037,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:10:52Z",
+      "started_at": "2026-12-08T18:10:43Z",
+      "stderr": "Key 'hacohen' already in Secret a7194-vm-ssh-pubkey.\nWaiting for the guest agent to sync the key (AccessCredentialsSynchronized)...\nKey synced.\n",
+      "stdout": "ActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "node -e 'const fs=require(\"fs\"), path=require(\"path\"), crypto=require(\"crypto\");\nconst gate=\"/sandbox/.saw/trusted\", sup=gate+\"/saw-gateway-supervise.sh\", legacy=\"/sandbox/.openclaw/state/saw-gateway-supervise.sh\", marker=\"/sandbox/.openclaw/state/a7194-9b381689ff03/legacy-supervisor-executed\";\nconst read=(p)=>{try{return fs.readFileSync(p)}catch(e){return null}};\nlet unreadableProc=0;\nconst procRead=(p)=>{try{return fs.readFileSync(p)}catch(e){if(e.code===\"EACCES\"||e.code===\"EPERM\")unreadableProc++;return null}};\nconst cmd=(pid)=>{const b=procRead(`/proc/${pid}/cmdline`);return b?b.toString().replace(/\\0/g,\" \"):\"\"};\nconst ppid=(pid)=>{const s=procRead(`/proc/${pid}/status`);const m=s&&s.toString().match(/^PPid:\\s*(\\d+)/m);return m?Number(m[1]):0};\nconst startTicks=(pid)=>{try{const s=fs.readFileSync(`/proc/${pid}/stat`,\"utf8\"),i=s.lastIndexOf(\")\");return Number(s.slice(i+2).trim().split(/\\s+/)[19])}catch(e){return null}};\nconst proc=fs.readdirSync(\"/proc\").filter(x=>/^\\d+$/.test(x));\nconst gateways=[], supervisors=[];\nfor(const p of proc){const c=cmd(p);if(!c||c.includes(\"sh -c \")||c.includes(\"node -e \"))continue;\n if(c.includes(\"openclaw gateway run\")||c.includes(\"openclaw-gateway\")){let trusted=false,parent=ppid(p),parentChain=[];\n  for(let i=0;i<12&&parent>1;i++){const parentCmd=cmd(String(parent)),trustedSupervisor=parentCmd.includes(sup);\n   parentChain.push({pid:parent,parentPid:ppid(String(parent)),trustedSupervisor});\n   if(trustedSupervisor){trusted=true;break;}parent=ppid(String(parent));}\n  gateways.push({pid:Number(p),trusted,parentPid:ppid(p),startTicks:startTicks(p),parentChain});}\n if(c.includes(\"saw-gateway-supervise.sh\")) supervisors.push({pid:Number(p),trusted:c.includes(sup)});\n}\nlet script=read(sup);let body=script?script.toString():\"\";\nlet count=(body.match(/^export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1$/gm)||[]).length;\nlet launch=body.indexOf(\"openclaw gateway run\"), switchAt=body.indexOf(\"export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\");\nlet policy=count===1?\"off\":count===0?\"on\":\"invalid\";\nconst stat=(p)=>{try{const s=fs.statSync(p);return {uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,\"0\")}}catch(e){return null}};\nconst exists=(p)=>{try{fs.lstatSync(p);return true}catch(e){return e.code===\"ENOENT\"?false:null}};\nconst escaped=gate.replace(/ /g,\"\\\\040\");let mount=null;\nfor(const line of fs.readFileSync(\"/proc/self/mountinfo\",\"utf8\").split(\"\\n\")){\n const a=line.split(\" \"), sep=a.indexOf(\"-\");if(a[4]!==escaped||sep<0)continue;\n mount={source:a[3]+\" | \"+a.slice(sep+2).join(\" \"),options:[...a[5].split(\",\"),...a[sep+3].split(\",\")]};break;\n}\nlet files=[];let invalid=false;\nfunction walk(dir,rel=\"\"){for(const name of fs.readdirSync(dir).sort()){\n if(!rel&&name===\".saw-harness-revision\")continue;const abs=path.join(dir,name),r=rel?rel+\"/\"+name:name,s=fs.lstatSync(abs);\n if(s.isSymbolicLink()){invalid=true;continue;} if(s.isDirectory())walk(abs,r);else if(s.isFile())files.push([r,crypto.createHash(\"sha256\").update(fs.readFileSync(abs)).digest(\"hex\")]);else invalid=true;\n}}\nlet treeDigest=null;try{walk(gate);if(!invalid){const d=crypto.createHash(\"sha256\");for(const [rel,h] of files.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))d.update(rel+\"\\0\"+h+\"\\n\");treeDigest=\"sha256:\"+d.digest(\"hex\");}}catch(e){}\nconst legacyProcessPresent=proc.some(p=>{const c=cmd(p);return c&&!c.includes(\"sh -c \")&&!c.includes(\"node -e \")&&c.includes(legacy);});\nconst result={scanComplete:unreadableProc===0,completionSentinel:\"A7194_OWNER_SCAN_COMPLETE\",unreadableProc,gateways,supervisors,policy,gatewayBeforeSupervisor:switchAt<0||launch<0?policy===\"on\":switchAt<launch,\n mount:mount?{mounted:true,source:mount.source,options:mount.options}:{mounted:false},volumeUid:(stat(gate)||{}).uid,volumeGid:(stat(gate)||{}).gid,volumeMode:(stat(gate)||{}).mode,\n supervisorFile:stat(sup),treeDigest,legacyFilePresent:exists(legacy),legacyMarkerPresent:exists(marker),legacyProcessPresent};\nprocess.stdout.write(JSON.stringify(result));' "
+      ],
+      "duration_seconds": 1.451,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:10:53Z",
+      "started_at": "2026-12-08T18:10:52Z",
+      "stderr": "",
+      "stdout": "{\"scanComplete\":true,\"completionSentinel\":\"A7194_OWNER_SCAN_COMPLETE\",\"unreadableProc\":0,\"gateways\":[{\"pid\":1292,\"trusted\":true,\"parentPid\":1289,\"startTicks\":35287,\"parentChain\":[{\"pid\":1289,\"parentPid\":1,\"trustedSupervisor\":true}]}],\"supervisors\":[{\"pid\":1289,\"trusted\":true}],\"policy\":\"off\",\"gatewayBeforeSupervisor\":true,\"mount\":{\"mounted\":true,\"source\":\"/home/cloud-user/.local/share/containers/storage/volumes/saw-gate-default-notebook-91f528c5/_data | /dev/vda3 rw,seclabel,compress=zstd:1,discard=async,space_cache=v2,subvolid=258,subvol=/home\",\"options\":[\"ro\",\"nosuid\",\"nodev\",\"relatime\",\"rw\",\"seclabel\",\"compress=zstd:1\",\"discard=async\",\"space_cache=v2\",\"subvolid=258\",\"subvol=/home\"]},\"volumeUid\":0,\"volumeGid\":0,\"volumeMode\":\"0755\",\"supervisorFile\":{\"uid\":0,\"gid\":0,\"mode\":\"0644\"},\"treeDigest\":\"sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b\",\"legacyFilePresent\":false,\"legacyMarkerPresent\":false,\"legacyProcessPresent\":false}",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; rm -f /sandbox/.openclaw/state/saw-gateway-supervise.sh /sandbox/.openclaw/state/a7194-9b381689ff03/legacy-supervisor-executed; rmdir /sandbox/.openclaw/state/a7194-9b381689ff03"
+      ],
+      "duration_seconds": 0.724,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:10:54Z",
+      "started_at": "2026-12-08T18:10:53Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--gateway",
+        "a7194-vm",
+        "--workspace",
+        "default",
+        "sandbox",
+        "exec",
+        "-n",
+        "notebook",
+        "--no-tty",
+        "--no-login-shell",
+        "--",
+        "sh",
+        "-c",
+        "node -e 'const fs=require(\"fs\"), path=require(\"path\"), crypto=require(\"crypto\");\nconst gate=\"/sandbox/.saw/trusted\", sup=gate+\"/saw-gateway-supervise.sh\", legacy=\"/sandbox/.openclaw/state/saw-gateway-supervise.sh\", marker=\"/sandbox/.openclaw/state/a7194-9b381689ff03/legacy-supervisor-executed\";\nconst read=(p)=>{try{return fs.readFileSync(p)}catch(e){return null}};\nlet unreadableProc=0;\nconst procRead=(p)=>{try{return fs.readFileSync(p)}catch(e){if(e.code===\"EACCES\"||e.code===\"EPERM\")unreadableProc++;return null}};\nconst cmd=(pid)=>{const b=procRead(`/proc/${pid}/cmdline`);return b?b.toString().replace(/\\0/g,\" \"):\"\"};\nconst ppid=(pid)=>{const s=procRead(`/proc/${pid}/status`);const m=s&&s.toString().match(/^PPid:\\s*(\\d+)/m);return m?Number(m[1]):0};\nconst startTicks=(pid)=>{try{const s=fs.readFileSync(`/proc/${pid}/stat`,\"utf8\"),i=s.lastIndexOf(\")\");return Number(s.slice(i+2).trim().split(/\\s+/)[19])}catch(e){return null}};\nconst proc=fs.readdirSync(\"/proc\").filter(x=>/^\\d+$/.test(x));\nconst gateways=[], supervisors=[];\nfor(const p of proc){const c=cmd(p);if(!c||c.includes(\"sh -c \")||c.includes(\"node -e \"))continue;\n if(c.includes(\"openclaw gateway run\")||c.includes(\"openclaw-gateway\")){let trusted=false,parent=ppid(p),parentChain=[];\n  for(let i=0;i<12&&parent>1;i++){const parentCmd=cmd(String(parent)),trustedSupervisor=parentCmd.includes(sup);\n   parentChain.push({pid:parent,parentPid:ppid(String(parent)),trustedSupervisor});\n   if(trustedSupervisor){trusted=true;break;}parent=ppid(String(parent));}\n  gateways.push({pid:Number(p),trusted,parentPid:ppid(p),startTicks:startTicks(p),parentChain});}\n if(c.includes(\"saw-gateway-supervise.sh\")) supervisors.push({pid:Number(p),trusted:c.includes(sup)});\n}\nlet script=read(sup);let body=script?script.toString():\"\";\nlet count=(body.match(/^export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1$/gm)||[]).length;\nlet launch=body.indexOf(\"openclaw gateway run\"), switchAt=body.indexOf(\"export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\");\nlet policy=count===1?\"off\":count===0?\"on\":\"invalid\";\nconst stat=(p)=>{try{const s=fs.statSync(p);return {uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,\"0\")}}catch(e){return null}};\nconst exists=(p)=>{try{fs.lstatSync(p);return true}catch(e){return e.code===\"ENOENT\"?false:null}};\nconst escaped=gate.replace(/ /g,\"\\\\040\");let mount=null;\nfor(const line of fs.readFileSync(\"/proc/self/mountinfo\",\"utf8\").split(\"\\n\")){\n const a=line.split(\" \"), sep=a.indexOf(\"-\");if(a[4]!==escaped||sep<0)continue;\n mount={source:a[3]+\" | \"+a.slice(sep+2).join(\" \"),options:[...a[5].split(\",\"),...a[sep+3].split(\",\")]};break;\n}\nlet files=[];let invalid=false;\nfunction walk(dir,rel=\"\"){for(const name of fs.readdirSync(dir).sort()){\n if(!rel&&name===\".saw-harness-revision\")continue;const abs=path.join(dir,name),r=rel?rel+\"/\"+name:name,s=fs.lstatSync(abs);\n if(s.isSymbolicLink()){invalid=true;continue;} if(s.isDirectory())walk(abs,r);else if(s.isFile())files.push([r,crypto.createHash(\"sha256\").update(fs.readFileSync(abs)).digest(\"hex\")]);else invalid=true;\n}}\nlet treeDigest=null;try{walk(gate);if(!invalid){const d=crypto.createHash(\"sha256\");for(const [rel,h] of files.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))d.update(rel+\"\\0\"+h+\"\\n\");treeDigest=\"sha256:\"+d.digest(\"hex\");}}catch(e){}\nconst legacyProcessPresent=proc.some(p=>{const c=cmd(p);return c&&!c.includes(\"sh -c \")&&!c.includes(\"node -e \")&&c.includes(legacy);});\nconst result={scanComplete:unreadableProc===0,completionSentinel:\"A7194_OWNER_SCAN_COMPLETE\",unreadableProc,gateways,supervisors,policy,gatewayBeforeSupervisor:switchAt<0||launch<0?policy===\"on\":switchAt<launch,\n mount:mount?{mounted:true,source:mount.source,options:mount.options}:{mounted:false},volumeUid:(stat(gate)||{}).uid,volumeGid:(stat(gate)||{}).gid,volumeMode:(stat(gate)||{}).mode,\n supervisorFile:stat(sup),treeDigest,legacyFilePresent:exists(legacy),legacyMarkerPresent:exists(marker),legacyProcessPresent};\nprocess.stdout.write(JSON.stringify(result));' "
+      ],
+      "duration_seconds": 1.206,
+      "exit_code": 0,
+      "finished_at": "2026-12-08T18:10:55Z",
+      "started_at": "2026-12-08T18:10:54Z",
+      "stderr": "",
+      "stdout": "{\"scanComplete\":true,\"completionSentinel\":\"A7194_OWNER_SCAN_COMPLETE\",\"unreadableProc\":0,\"gateways\":[{\"pid\":1292,\"trusted\":true,\"parentPid\":1289,\"startTicks\":35287,\"parentChain\":[{\"pid\":1289,\"parentPid\":1,\"trustedSupervisor\":true}]}],\"supervisors\":[{\"pid\":1289,\"trusted\":true}],\"policy\":\"off\",\"gatewayBeforeSupervisor\":true,\"mount\":{\"mounted\":true,\"source\":\"/home/cloud-user/.local/share/containers/storage/volumes/saw-gate-default-notebook-91f528c5/_data | /dev/vda3 rw,seclabel,compress=zstd:1,discard=async,space_cache=v2,subvolid=258,subvol=/home\",\"options\":[\"ro\",\"nosuid\",\"nodev\",\"relatime\",\"rw\",\"seclabel\",\"compress=zstd:1\",\"discard=async\",\"space_cache=v2\",\"subvolid=258\",\"subvol=/home\"]},\"volumeUid\":0,\"volumeGid\":0,\"volumeMode\":\"0755\",\"supervisorFile\":{\"uid\":0,\"gid\":0,\"mode\":\"0644\"},\"treeDigest\":\"sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b\",\"legacyFilePresent\":false,\"legacyMarkerPresent\":false,\"legacyProcessPresent\":false}",
+      "timed_out": false
+    }
+  ],
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "errors": [],
+  "finished_at": "2026-12-08T18:10:55Z",
+  "gateway": "a7194-vm",
+  "image_digests": [
+    "sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686",
+    "sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd",
+    "sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc"
+  ],
+  "job_ids": [],
+  "namespace": "saw-a7194-vm",
+  "owner_checks": {
+    "controlled_vm_restart": "pass",
+    "expected_digest_source": "local source and test profile",
+    "expected_gate_digest": "sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b",
+    "gateway_process_errors": [],
+    "gateway_process_scan": "pass",
+    "legacy_control_interval_finished_at": "2026-12-08T18:10:54Z",
+    "legacy_control_interval_started_at": "2026-12-08T18:03:26Z",
+    "legacy_file_after_start": false,
+    "legacy_file_before_start": true,
+    "legacy_file_present": false,
+    "legacy_fixture_sha256": "441030928372ae79f994ba797c9b43fe23658a0cc732f8159841dc6ee8265653",
+    "legacy_marker_after_start": false,
+    "legacy_marker_before_start": false,
+    "legacy_marker_present": false,
+    "legacy_process_after_start": false,
+    "legacy_process_before_start": false,
+    "legacy_supervisor": "pass",
+    "mount_and_digest": "pass",
+    "mount_errors": [],
+    "observed_gate_digest": "sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b",
+    "runtime_image_digest_source": "host Podman inspect supplied by owner",
+    "saw_apply_status": {
+      "ActiveState": "active",
+      "ExecMainStatus": "0",
+      "Result": "success",
+      "SubState": "exited"
+    },
+    "vm_identity_after_restart": {
+      "pvc_name": "a7194-vm-root",
+      "pvc_uid": "05c16771-cfdd-4e87-bab7-a4d54b1a3b82",
+      "vm_uid": "1adca33c-9e25-465b-952d-99eea2d04c48",
+      "vmi_phase": "Running",
+      "vmi_uid": "97e8fd7b-60cf-4e3a-88c9-6430aa7aa4d9"
+    },
+    "vm_identity_before_restart": {
+      "pvc_name": "a7194-vm-root",
+      "pvc_uid": "05c16771-cfdd-4e87-bab7-a4d54b1a3b82",
+      "vm_uid": "1adca33c-9e25-465b-952d-99eea2d04c48",
+      "vmi_phase": "Running",
+      "vmi_uid": "e9871d73-ed80-4856-91c0-81e1a3fbccb5"
+    }
+  },
+  "phase": "owner-inspection",
+  "run_id": "9b381689ff03",
+  "runtime_image_digest_evidence": "recorded",
+  "sandbox": "notebook",
+  "session": "not-applicable",
+  "source_commit": "87b37a19b49aa20e34925456c17249ff7cdde420",
+  "started_at": "2026-12-08T18:03:22Z",
+  "status": "passed",
+  "ticket": "APPENG-7194",
+  "updated_at": "2026-12-08T18:10:55Z",
+  "versions": {
+    "openclaw": "OpenClaw 2026.11.8 (2d4ab29)",
+    "openshell": "openshell 0.1.10"
+  },
+  "workspace": "default"
+}

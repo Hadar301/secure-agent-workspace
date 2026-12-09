@@ -1,169 +1,166 @@
 # APPENG-7194 regression evidence
 
-**Status:** Incomplete. No live automation case passed.
+**Status:** Incomplete. The VM default-policy and owner checks passed. The
+container matrix, opt-in and revocation phases, and saved-job case remain open.
 **Evidence date:** 2026-12-08
-**Branch:** codex/appeng-7194-regression
-**Base:** upstream/main at f803a5f77d61f64dcc73c96a2f77a9f9204f3232
+**Implementation branch:** `codex/appeng-7194-regression`
+**Current branch commit:** `87b37a19b49aa20e34925456c17249ff7cdde420`
+**Base:** upstream/main at `f803a5f77d61f64dcc73c96a2f77a9f9204f3232`
+**Cluster source pin:** `7044e5f77f31ce68f6fad2a9d53c3b249953c68d`
 
 This report uses [APPENG-7194](https://redhat.atlassian.net/browse/APPENG-7194),
 [PR 179](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/pull/179),
-and the T-33/T-34 test records as the test baseline. It does not claim that the
-ticket is complete.
+and the T-33/T-34 records as the baseline. It does not claim that the ticket is
+complete. The OpenClaw, RHDH, and installer chart files did not change between
+the earlier live case revision and the cluster source pin. The current-pin
+owner and default-policy reports use the latest test harness revision.
 
 ## Implementation
 
-The new runner is
-[scripts/ci/host_automation_regression.py](../../scripts/ci/host_automation_regression.py).
-The test-host-automations-live target in Makefile-quickstart runs one explicit
-case and writes a JSON report and a Markdown summary. It requires the approved
-cluster context, backend, gateway, workspace, sandbox, phase, case, and report
-directory. It checks the active Gateway policy before each case.
+The regression runner is
+[`scripts/ci/host_automation_regression.py`](../../scripts/ci/host_automation_regression.py).
+The `test-host-automations-live` Make target runs one explicit case and writes
+a JSON report and a Markdown summary. It requires an explicit cluster context,
+backend, gateway, workspace, sandbox, phase, case, and report directory. It
+checks the active Gateway policy before each case.
 
-The runner records redacted commands, output, return codes, UTC timestamps,
-versions, image digests, job IDs, canary state, process identity, and cleanup
-results. It rejects incomplete job listings, missing Gateways, incomplete
-process scans, authentication errors, timeouts, invalid JSON, and cleanup
-errors. These outcomes cannot count as kill-switch refusals.
+The runner records redacted commands, output, exit codes, UTC timestamps,
+versions, image digests, job IDs, canary results, process evidence, and
+cleanup results. It treats invalid listings, authentication errors, transport
+errors, timeouts, invalid JSON, incomplete scans, and cleanup errors as failures.
+They cannot count as kill-switch refusals.
 
-The runner requires committed implementation files on
-codex/appeng-7194-regression before it starts a live case. This keeps the
-tested source tied to a full Git commit. No production API or profile schema
-change is part of this work.
+The restart helper now accepts a `virtctl`-wrapped SSH exit 255 only as a
+possible poweroff disconnect. It still requires a new Running VMI. The
+regression test covers the wrapped disconnect. No production API or profile
+schema change was made.
 
-## Cluster preflight
+## Cluster and workspace
 
-The supplied context resolves to the requested API server and the user is
-admin:
+The supplied context resolves to `admin` on the requested API server:
 
-~~~text
+```text
 oc --context=default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin whoami
 admin
+```
 
-oc --context=default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin whoami --show-server
-https://api.cluster-mtz2c.dyn.redhatworkshops.io:6443
-~~~
+RHDH created the dedicated **VM** workspace `a7194-vm`. The TaskRun
+`saw-create-l2lb7` succeeded. The VM is Running in namespace `saw-a7194-vm`,
+its root DataVolume succeeded, and the OpenShell workspace is `default` with
+the `notebook` sandbox. The RHDH parent app is Synced and Healthy at
+`1d7412121f42514039c6854a2b67826c906a98dd`. Its four child apps are Synced
+and Healthy at the cluster source pin above:
 
-The cluster's openshell-agents namespace had the governance interceptor and
-the OCSF collector Pods. It had no OpenShell Gateway Pod. The local OpenShell
-registry had no gateway endpoint for this cluster. Its admin-saw endpoint
-belongs to a different cluster. The default sandbox-list request and the
-explicit admin-saw workspace-list request both failed with a transport error.
+- `portal-ws-a7194-vm`
+- `saw-a7194-vm`
+- `saw-a7194-vm-bom`
+- `saw-a7194-vm-secrets`
 
-Therefore, OpenShell could not confirm whether a7194-vm or a7194-ct already
-exists. No workspace or sandbox was created. No shared Argo application was
-changed. The live matrix and owner checks remain unrun.
+The `a7194-ct` container workspace was not created. The container site has no
+owner approval. No shared site approval was added. The full Pattern install
+workflow was not run. The selected NVIDIA key value was sent through the RHDH
+form; this report contains no key or password.
 
-The host is macOS. Docker could not connect to its socket, and the Podman Linux
-machine was unavailable. I ran the focused suite in the existing local Linux
-test image with networking disabled. The process-tree tests ran there.
+## VM default-policy cases
 
-## Case map
+These reports use source commit `87b37a19` and the VM is pinned to
+`7044e5f7`. The reported production chart code is unchanged from the earlier
+case runs. Each successful blocked case returned the specific kill-switch
+refusal, passed job-state inspection, and left its canary absent.
 
-The runner creates unique job names and canary paths. A JSON report name has
-the form appeng-7194-<backend>-<phase>-<case>-<run-id>.json. Reports are
-written beside the Markdown case summaries in the selected report directory.
+| Ticket criterion | Result and report IDs |
+|---|---|
+| CLI command and script payload | Pass: `command-8079807c92d8`, `script-72995c2f9a98` |
+| Trigger and shell condition | Pass: `trigger-efd55eb2f2b5`, `condition-3ea05f62cedb` |
+| Gateway-hosted stream | Pass: `stream-5b412bf6b18f` |
+| On-exit action | Default-policy refusal passed: `on-exit-aa22d8c76a1c`. Opt-in fixture execution remains untested. |
+| Ordinary agent-turn control | Pass for main, named, and isolated sessions: `agent-turn-4c74c98ee0c2`, `agent-turn-479eb6405ffc`, `agent-turn-dc5af32d496e` |
+| Direct Gateway RPC command and script | Pass in the supported default command session and main script session: `command-443b3489c54e`, `script-827c50034c0f` |
+| System-event control | Open. Two current-pin attempts failed with Gateway HTTP/2 transport resets: `system-event-d3fe61436f3b`, `system-event-a867ded70818`. Earlier report `system-event-673bf0f7a703` passed, but the current repeat is not stable. |
+| Gateway RPC command with `main` session | Invalid request, not a refusal: `command-2baf391f3a25`. The supported default-session retry passed. |
+| PR 179 shell `precheck` | Inconclusive. OpenClaw 2026.11.8 does not expose `--precheck`: `precheck-af6786bbbb1b`. The precheck did not execute. |
+| Browser agent | Inconclusive. The runner has no authenticated browser UI adapter. |
+| Explicit opt-in and revocation | Not run. |
+| Saved host-command job after revocation | Not run. |
 
-| Ticket criterion | Case IDs | Result |
-|---|---|---|
-| Script payloads | default-policy/script, explicit-opt-in/script, revoked-opt-in/script | Not run |
-| Trigger forms | trigger and condition in each policy phase | Not run |
-| Shell condition and PR 179 precheck | condition, precheck | Not run. The precheck has a separate canary. Any precheck canary under default or revoked policy is a failure. The pinned CLI's `--precheck` support must be confirmed; an unsupported option is inconclusive. |
-| Gateway-hosted stream | stream in each policy phase | Not run |
-| On-exit action and event | on-exit in each policy phase | Not run |
-| Saved job after policy revocation | Create command during explicit-opt-in with --preserve-job; run saved-job once during revoked-opt-in | Not run |
-| CLI and direct Gateway RPC | command and script with client=cli and client=gateway-rpc | Not run |
-| Browser agent | command and script with client=browser-agent | Inconclusive. This runner has no authenticated browser UI adapter. |
-| Session coverage | Script: main, isolated. Agent turn: main, named, isolated. System event: main. | Not run |
-| Ordinary controls | agent-turn, system-event; empty tool allowlist and unique response marker | Not run |
-| VM owner checks | owner-inspection/owner-checks, with expected-policy=off and on | Not run |
-| Container owner checks | owner-inspection/owner-checks, with expected-policy=off and on | Not run |
+The current reports and preserved earlier reports are in this directory. The
+failed system-event and invalid RPC reports remain in place. A tool or transport
+error is not evidence of a successful refusal.
 
-For a saved-job handoff, first run an explicit opt-in command case with
---preserve-job. Record its job ID and canary path. After revocation, pass those
-values and the opt-in JSON report to the single saved-job case. That case runs
-the saved definition once, checks the exact refusal, inspects the definition
-again, and requires the canary to stay absent.
+## VM owner-side checks
 
-## Owner-side evidence map
+The controlled owner run passed at
+[`appeng-7194-vm-owner-inspection-owner-checks-9b381689ff03.json`](appeng-7194-vm-owner-inspection-owner-checks-9b381689ff03.json).
+Its controlled interval was `2026-12-08T18:03:26Z` to
+`2026-12-08T18:10:54Z`.
 
-The runner collects owner-invoked diagnostics through `openshell sandbox exec`.
-The process and mount scan runs inside the sandbox namespace. It cannot prove
-node-level process ancestry beyond that namespace. Keep the owner checks open
-until an external supervisor or node observer confirms the same process tree
-and mount facts outside the agent's file boundary. The scan also requires the
-`A7194_OWNER_SCAN_COMPLETE` sentinel.
+- Before restart, the legacy fixture existed. Its marker and a process from
+  that path were absent. The scan was complete and the Gateway policy was off.
+- The VM UID and root PVC UID stayed the same. A new VMI reached Running.
+- `saw-apply.service` exited with `Result=success` and exit status `0`.
+- The post-start scan found one Gateway. Its parent PID chain identified the
+  trusted supervisor. The completion sentinel was present and the scan had no
+  unreadable `/proc` entries.
+- The trusted volume was mounted read-only at `/sandbox/.saw/trusted`. Inside
+  the sandbox, the volume and supervisor file were root-owned with modes
+  `0755` and `0644`.
+- The expected source/profile digest and the independently computed deployed
+  tree digest both equal
+  `sha256:e777a0d8aa4280344357d0976d90386304375c779c2bf2a8cffeba6a36ebf18b`.
+- The host reported immutable image digests for OpenClaw
+  (`sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686`),
+  the supervisor
+  (`sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc`),
+  and Nemoclaw
+  (`sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd`).
+- After restart, the legacy file, execution marker, and process from the old
+  path were absent.
 
-| Check | Required evidence | Result |
-|---|---|---|
-| Gateway ancestry | At least one Gateway; every VM Gateway traces to the trusted supervisor; container Gateway is PID 1 or has PID 1 as parent; process scan completion sentinel | Not run |
-| Trusted mount | Expected volume source at /sandbox/.saw/trusted, read-only mount, root ownership, expected mode | Not run |
-| Trusted digest | Expected bundle from tested source and profile equals an independent hash of the deployed tree | Not run |
-| Legacy supervisor | Controlled VM launch; fixture hash and pre-start marker state; old file removed; marker absent; no process from old path | Not run |
-| Container launch | Compiled command and running Gateway process; switch exactly once before launch under default policy; image digests | Not run |
-| Apply support | Successful saw-apply evidence | Not collected |
+The raw structured process scan is in
+[`appeng-7194-vm-owner-post-restart.json`](appeng-7194-vm-owner-post-restart.json).
+The host-side Podman mount, image, process, ownership, and digest evidence is in
+[`appeng-7194-vm-owner-podman-after-restart.txt`](appeng-7194-vm-owner-podman-after-restart.txt).
+The host view reports UID/GID `1000` for the rootless Podman volume source; the
+container view reports the mapped files as root-owned. Both views show the same
+tree digest and a read-only trusted mount.
 
-Any future “never executed” statement must name the controlled interval. This
-report has no historical process evidence.
+One earlier owner run (`owner-checks-d11f4b37f373`) failed while the VM was
+restarting and left a cleanup error in its report. The next SSH check confirmed
+that its fixture, marker, and unique run directory were absent. The later
+controlled owner run passed. The
+“never executed” result applies only to the controlled interval above. No
+historical process evidence is available.
 
-## Run instructions
+## Open gaps
 
-Before provisioning, confirm that the selected OpenShell gateway belongs to
-the supplied API server. Stop if either planned workspace already exists.
-Use the standalone VM path in README.md and docs/deployment-guide.md. For
-container mode, follow
-[docs/container-installation.md](../container-installation.md#standalone-installation-and-first-site-approval)
-and supply its complete operator-owned site configuration. Do not use the
-Pattern install workflow or change shared Argo applications for this test.
-
-For each container policy transition, follow the fresh-registration contract.
-Stop the old Gateway, create a registration with a new identity and storage,
-and transfer only the APPENG-7194 test job data while the new Gateway is
-stopped. Do not reuse the prior registration identity or storage. Keep the
-opt-in JSON report and canary path outside the new registration for the
-saved-job check.
-
-After the implementation is committed and the dedicated workspaces are ready,
-confirm the cluster before every phase:
-
-~~~sh
-export TEST_CLUSTER_CONTEXT='default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin'
-oc --context="$TEST_CLUSTER_CONTEXT" whoami
-~~~
-
-Run one case per target invocation. Example:
-
-~~~sh
-make test-host-automations-live \
-  TEST_CLUSTER_CONTEXT="$TEST_CLUSTER_CONTEXT" \
-  HOST_AUTOMATION_BACKEND=vm \
-  HOST_AUTOMATION_GATEWAY=a7194-vm \
-  HOST_AUTOMATION_WORKSPACE=default \
-  HOST_AUTOMATION_SANDBOX='<dedicated-sandbox>' \
-  HOST_AUTOMATION_PHASE=default-policy \
-  HOST_AUTOMATION_CASE=command \
-  HOST_AUTOMATION_REPORT_DIR=docs/testing
-~~~
-
-RHDH registers this VM as `a7194-vm` in namespace `saw-a7194-vm`. The
-`data-science` profile uses OpenShell's built-in `default` workspace. The
-runner checks the registration and namespace separately from the OpenShell
-workspace name.
-
-For explicit-opt-in and revoked-opt-in, pass the prior phase's passed JSON
-report with HOST_AUTOMATION_PREVIOUS_REPORT. The report must show a different
-Gateway generation after each policy transition. Use the same explicit cluster
-context for every oc command. Do not deploy the full pattern installation.
+- Run explicit opt-in and revocation on the VM. Prove each fixture works while
+  opted in, then prove the revoked Gateway refuses it.
+- Create and validate `a7194-ct` after an approved container site is available.
+  Use a fresh registration for each container policy transition.
+- Create the host-command saved job during opt-in, then attempt one manual run
+  under default policy.
+- Repeat the system-event control until it completes with its unique response
+  marker and no transport error.
+- Add an authenticated browser-agent adapter or record that client path as an
+  open gap.
+- Keep the precheck case open until the pinned OpenClaw version supports it.
 
 ## Local validation
 
-The focused suite passed on Linux: 54 tests, with no skips. It ran in the local
-Linux image with networking disabled and the repository mounted read-only.
-The full lint target passed: 141 tests. It ran with GNU Make 4.4.1. The host's
-default Apple Make 3.81 does not support the `--eval` option used by the
-interface checks, so I used GNU Make for that target. `py_compile`,
-`git diff --check`, and the Make target dry run passed.
+The latest affected Python suites passed on the host: 65 passed and 2 skipped.
+The two skips need `/proc` and occurred in the macOS host run. The Linux
+process-tree suite passed earlier with no skips. The restart-helper suite
+passed: 8 tests. `bash -n` and `git diff --check` passed after the helper fix.
 
-The live matrix and owner checks remain open. The cluster API check passed, but
-the local OpenShell registry has no Gateway endpoint for that cluster. The
-available `admin-saw` endpoint belongs to a different cluster. I created no
-workspaces, sandboxes, jobs, or cluster resources.
+The `uv` command for the affected suites is:
+
+```sh
+uv run --locked --group dev pytest -q \
+  tests/scripts/test_host_automation_regression.py \
+  tests/scripts/test_vm_restart.py \
+  tests/installer/test_gateway_host_automations.py \
+  tests/kubernetes_runtime/test_host_automations.py
+```
+
+The cluster and VM remain available for the open test phases. This evidence
+does not mark APPENG-7194 complete.

@@ -1,0 +1,23 @@
+# APPENG-7194 live evidence
+
+- Status: **inconclusive**
+- Case: `precheck` / `default-policy`
+- Backend: `vm`
+- Portal registration and namespace: `a7194-vm` / `saw-a7194-vm`
+- OpenShell workspace and sandbox: `default` / `notebook`
+- Context: `default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin`
+- Source commit: `1e543494ea8455d115c6bd1cfff55b3c9b76c217`
+- Started: `2026-12-08T17:05:52Z`
+
+## Evidence
+
+- OpenClaw version: `OpenClaw 2026.11.8 (2d4ab29)`
+- OpenShell version: `openshell 0.1.10`
+- Image digests: `not read`
+- Job IDs: `none`
+
+## Errors
+
+- OpenClaw 2026.11.8 CLI does not expose --precheck
+
+The JSON file beside this summary contains the redacted command log.
