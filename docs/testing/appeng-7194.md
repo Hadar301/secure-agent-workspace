@@ -1,8 +1,8 @@
 # APPENG-7194 regression evidence
 
-**Status:** Incomplete. The VM matrix has evidence. The container site is
-configured, but the container matrix, browser agent, and PR 179 `precheck`
-remain open.
+**Status:** Incomplete. The VM matrix has evidence. The PR 179 `precheck`
+case now maps to the supported `--trigger-script` condition path. The container
+matrix and browser agent remain open.
 
 - Evidence date: 2026-12-09
 - Implementation branch: `codex/appeng-7194-regression`
@@ -87,7 +87,7 @@ workload has started. We did not run the full Pattern install workflow.
 | Script payloads | Pass: [CLI script `72995c2f9a98`](appeng-7194-vm-default-policy-script-72995c2f9a98.json) | Pass: [CLI script `31c0b4160884`](appeng-7194-vm-explicit-opt-in-script-31c0b4160884.json), [Gateway RPC script `8a88ca71788b`](appeng-7194-vm-explicit-opt-in-script-8a88ca71788b.json) |
 | Trigger paths | Pass: [CLI trigger `efd55eb2f2b5`](appeng-7194-vm-default-policy-trigger-efd55eb2f2b5.json) | Pass: [CLI trigger `23c4f4bd6e13`](appeng-7194-vm-explicit-opt-in-trigger-23c4f4bd6e13.json) |
 | Shell conditions | Pass: [default `3ea05f62cedb`](appeng-7194-vm-default-policy-condition-3ea05f62cedb.json) | Pass: [opt-in `751d996b8709`](appeng-7194-vm-explicit-opt-in-condition-751d996b8709.json) |
-| PR 179 `precheck` | Open: OpenClaw 2026.11.8 does not expose `--precheck`; it did not run. See [case `af6786bbbb1b`](appeng-7194-vm-default-policy-precheck-af6786bbbb1b.md). | Open for the same version limit. |
+| PR 179 `precheck` (mapped) | Pass: the deployed OpenClaw 2026.11.8 refused the default-policy trigger case with the exact kill-switch error: [case `efd55eb2f2b5`](appeng-7194-vm-default-policy-trigger-efd55eb2f2b5.json). The CLI supports `--trigger-script`; no image change is needed. | Pass: the opt-in trigger fixture ran and created its trigger and payload canaries: [case `23c4f4bd6e13`](appeng-7194-vm-explicit-opt-in-trigger-23c4f4bd6e13.json). This covers Gateway-hosted condition scripts. It does not reproduce a shell command that runs before a payload. |
 | Gateway-hosted stream | Pass: [default `5b412bf6b18f`](appeng-7194-vm-default-policy-stream-5b412bf6b18f.json) | Pass: [opt-in `81d352b2d95c`](appeng-7194-vm-explicit-opt-in-stream-81d352b2d95c.json) |
 | On-exit action | Default refusal passed: [case `aa22d8c76a1c`](appeng-7194-vm-default-policy-on-exit-aa22d8c76a1c.json) | Opt-in fixture ran: [case `1b053405413a`](appeng-7194-vm-explicit-opt-in-on-exit-1b053405413a.json) |
 | Saved host-command job | Not applicable. | Opt-in job passed: [command `251c1a689927`](appeng-7194-vm-explicit-opt-in-command-251c1a689927.json). One manual run after revocation passed: [saved job `6338ae32ec35`](appeng-7194-vm-revoked-opt-in-saved-job-6338ae32ec35.json). The exact `cron.run` refusal appeared, job state remained valid, the canary was absent, and cleanup passed. |
@@ -145,7 +145,7 @@ historical process evidence is available.
   matrix with a fresh registration for each policy transition.
 - Recheck the browser login with the correct account. Confirm that its token
   carries `openshell-user`, then add and run the browser-agent adapter.
-- Keep `precheck` open until the pinned OpenClaw version supports it.
+- The legacy `--precheck` option is unsupported and is no longer used by the runner. The PR 179 case maps to the supported `--trigger-script` condition path above; this tests Gateway-hosted condition execution, not a shell pre-command.
 - The report does not claim ticket completion while these gaps remain.
 
 The cluster-side prerequisite evidence is in
@@ -154,8 +154,7 @@ The cluster-side prerequisite evidence is in
 ## Local validation
 
 The focused host-automation runner suite passed 66 tests on 2026-12-09.
-It checks that unsupported browser and `precheck` paths remain inconclusive,
-and that the `precheck` canary stays absent. The earlier broader affected suites passed after the refusal matcher fix:
+It checks that the browser path remains inconclusive, the runner uses only the supported `--trigger-script` option for condition tests, and a missing option cannot count as a pass. The earlier broader affected suites passed after the refusal matcher fix:
 93 passed and 2 skipped. The two skips require Linux `/proc`; the macOS run
 does not replace the Linux process-tree run. That suite passed earlier with no
 skips.
