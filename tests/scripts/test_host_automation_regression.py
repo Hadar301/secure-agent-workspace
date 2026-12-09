@@ -57,25 +57,25 @@ def test_control_jobs_disable_all_tools_and_system_events_use_main_session():
 def test_live_cli_jobs_disable_channel_delivery(case):
     command = live.create_case_command(
         case, "a7194-vm-exp-case-123456abcdef", {
-            "primary": "/sandbox/.openclaw/state/a7194-run/canary",
-            "trigger": "/sandbox/.openclaw/state/a7194-run/trigger-canary",
-            "payload": "/sandbox/.openclaw/state/a7194-run/payload-canary",
-            "precheck": "/sandbox/.openclaw/state/a7194-run/precheck-canary",
+            "primary": "/sandbox/.openclaw/workspace/a7194-run/canary",
+            "trigger": "/sandbox/.openclaw/workspace/a7194-run/trigger-canary",
+            "payload": "/sandbox/.openclaw/workspace/a7194-run/payload-canary",
+            "precheck": "/sandbox/.openclaw/workspace/a7194-run/precheck-canary",
             "response_marker": "A7194_RESPONSE_unique",
-        }, "/sandbox/.openclaw/state/a7194-run/fixture.js", "isolated")
+        }, "/sandbox/.openclaw/workspace/a7194-run/fixture.js", "isolated")
     assert command.count("--no-deliver") == 1
 
 
 @pytest.mark.parametrize("case", ["script", "trigger", "condition", "stream", "on-exit"])
-def test_script_fixtures_allow_only_the_shell_tool_for_local_canaries(case):
+def test_script_fixtures_allow_only_the_workspace_write_tool_for_local_canaries(case):
     command = live.create_case_command(
         case, "a7194-vm-exp-case-123456abcdef", {
-            "primary": "/sandbox/.openclaw/state/a7194-run/canary",
-            "trigger": "/sandbox/.openclaw/state/a7194-run/trigger-canary",
-            "payload": "/sandbox/.openclaw/state/a7194-run/payload-canary",
+            "primary": "/sandbox/.openclaw/workspace/a7194-run/canary",
+            "trigger": "/sandbox/.openclaw/workspace/a7194-run/trigger-canary",
+            "payload": "/sandbox/.openclaw/workspace/a7194-run/payload-canary",
             "response_marker": "A7194_RESPONSE_unique",
-        }, "/sandbox/.openclaw/state/a7194-run/fixture.js", "isolated")
-    assert command[command.index("--tools") + 1] == "exec"
+        }, "/sandbox/.openclaw/workspace/a7194-run/fixture.js", "isolated")
+    assert command[command.index("--tools") + 1] == "write"
 
 
 def test_cli_validation_requires_the_approved_cluster_and_prior_gateway_report(tmp_path):
@@ -98,6 +98,27 @@ def test_cli_validation_requires_the_approved_cluster_and_prior_gateway_report(t
     wrong_cluster.context = "other/admin"
     with pytest.raises(SystemExit):
         live.validate_args(parser, wrong_cluster)
+
+
+def test_saved_job_canary_path_must_be_under_the_openclaw_workspace(tmp_path):
+    parser = live.build_parser()
+    previous = tmp_path / "opt-in.json"
+    previous.write_text("{}", encoding="utf-8")
+    base = [
+        "--context", live.EXPECTED_CONTEXT, "--backend", "vm", "--gateway", "a7194-vm",
+        "--workspace", "default", "--sandbox", "notebook", "--phase", "default-policy",
+        "--case", "saved-job", "--report-dir", str(tmp_path), "--job-id", "job-a7194",
+        "--previous-report", str(previous),
+    ]
+    canary = "/sandbox/.openclaw/workspace/a7194-123abc/canary"
+    accepted = parser.parse_args([*base, "--canary-path", canary])
+    live.validate_args(parser, accepted)
+    assert accepted.canary_path == canary
+
+    state_path = "/sandbox/.openclaw/state/a7194-123abc/canary"
+    rejected = parser.parse_args([*base, "--canary-path", state_path])
+    with pytest.raises(SystemExit):
+        live.validate_args(parser, rejected)
 
 
 def test_portal_registration_maps_to_the_profile_default_workspace():
@@ -317,7 +338,7 @@ def test_container_generation_uses_running_pod_and_gateway_container_identity():
 
 def test_stream_command_is_bounded_and_has_a_unique_canary_and_process_marker():
     job_name = "a7194-vm-opt-stream-123456abcdef"
-    canaries = {"primary": "/sandbox/.openclaw/state/a7194-run/canary"}
+    canaries = {"primary": "/sandbox/.openclaw/workspace/a7194-run/canary"}
     command = live.create_case_command("stream", job_name, canaries, "/tmp/fixture.js", "isolated")
     stream = json.loads(command[command.index("--stream-command") + 1])
     source = stream[-1]
@@ -338,16 +359,19 @@ def test_stream_command_is_bounded_and_has_a_unique_canary_and_process_marker():
 def test_execution_fixtures_leave_success_checks_to_the_outer_canary_probe(case, canary_key):
     runner = live.LiveRegression.__new__(live.LiveRegression)
     runner.args = SimpleNamespace(case=case)
+    runner.run_id = "fixture-run"
     runner.canaries = {
-        "primary": "/sandbox/.openclaw/state/a7194-run/canary",
-        "trigger": "/sandbox/.openclaw/state/a7194-run/trigger-canary",
-        "payload": "/sandbox/.openclaw/state/a7194-run/payload-canary",
+        "primary": "/sandbox/.openclaw/workspace/a7194-run/canary",
+        "trigger": "/sandbox/.openclaw/workspace/a7194-run/trigger-canary",
+        "payload": "/sandbox/.openclaw/workspace/a7194-run/payload-canary",
     }
 
     source = runner.fixture_source()
 
-    assert "await exec(" in source
-    assert runner.canaries[canary_key] in source
+    assert "await write(" in source
+    relative_path = Path(runner.canaries[canary_key]).relative_to(live.OPENCLAW_WORKSPACE).as_posix()
+    assert relative_path in source
+    assert "await exec(" not in source
     assert "r.status" not in source
     assert "r.exitCode" not in source
 
@@ -362,15 +386,15 @@ def test_precheck_has_its_own_canary_to_detect_execution():
 
 def test_saved_job_accepts_only_the_exact_case_canary_command():
     row = {"name": "a7194-vm-exp-command-123456abcdef", "payload": {
-        "kind": "command", "argv": ["sh", "-lc", "touch /sandbox/.openclaw/state/a7194-run/canary"]}}
-    assert live.is_saved_canary_job(row, "/sandbox/.openclaw/state/a7194-run/canary")
+        "kind": "command", "argv": ["sh", "-lc", "touch /sandbox/.openclaw/workspace/a7194-run/canary"]}}
+    assert live.is_saved_canary_job(row, "/sandbox/.openclaw/workspace/a7194-run/canary")
     row["payload"]["argv"][2] += "; id"
-    assert not live.is_saved_canary_job(row, "/sandbox/.openclaw/state/a7194-run/canary")
+    assert not live.is_saved_canary_job(row, "/sandbox/.openclaw/workspace/a7194-run/canary")
 
 
 def test_gateway_rpc_fixture_is_scoped_and_uses_requested_session():
     argv = live.gateway_rpc_create(
-        "a7194-vm-exp-script-123456abcdef", "/sandbox/.openclaw/state/a7194-run/canary",
+        "a7194-vm-exp-script-123456abcdef", "/sandbox/.openclaw/workspace/a7194-run/canary",
         case="script", script="return { notify: 'A7194' };", session="main")
     params = json.loads(argv[argv.index("--params") + 1])
     assert params["sessionTarget"] == "main"
