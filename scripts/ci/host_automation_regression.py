@@ -495,7 +495,7 @@ def build_parser() -> argparse.ArgumentParser:
         "default-policy", "explicit-opt-in", "revoked-opt-in", "owner-inspection"))
     parser.add_argument("--case", required=True, choices=(
         "command", "script", "trigger", "condition", "stream", "on-exit",
-        "precheck", "saved-job", "agent-turn", "system-event", "owner-checks"))
+        "saved-job", "agent-turn", "system-event", "owner-checks"))
     parser.add_argument("--client", choices=("cli", "gateway-rpc", "browser-agent"), default="cli")
     parser.add_argument("--session", choices=("main", "isolated", "named"))
     parser.add_argument("--report-dir", required=True, type=Path)
@@ -529,7 +529,7 @@ def create_case_command(case: str, job_name: str, canaries: dict[str, str], scri
                         session: str) -> list[str]:
     command = ["openclaw", "automations", "create", job_name]
     session_value = f"session:appeng-{job_name[-12:]}" if session == "named" else session
-    if case in {"command", "saved-job", "script", "trigger", "condition", "precheck", "agent-turn", "system-event"}:
+    if case in {"command", "saved-job", "script", "trigger", "condition", "agent-turn", "system-event"}:
         command += ["--cron", "0 0 1 1 *"]
     if case in {"command", "saved-job"}:
         command += ["--command", f"touch {canaries['primary']}"]
@@ -555,9 +555,6 @@ def create_case_command(case: str, job_name: str, canaries: dict[str, str], scri
     elif case == "on-exit":
         command = ["openclaw", "automations", "create", job_name, "--on-exit",
                    f"touch {canaries['primary']}", "--script", script_path]
-    elif case == "precheck":
-        command += ["--command", f"touch {canaries['primary']}", "--precheck",
-                    f"touch {canaries['precheck']}"]
     elif case == "agent-turn":
         marker = canaries["response_marker"]
         command += ["--message", f"Reply with exactly this marker and no other text: {marker}",
@@ -605,7 +602,7 @@ def is_saved_canary_job(row: dict[str, Any], canary_path: str) -> bool:
 def expected_enabled_canaries(case: str, canaries: Mapping[str, str]) -> dict[str, bool]:
     """Return the canaries that a valid opt-in fixture must create."""
     expected = {key: False for key in canaries if key != "response_marker"}
-    if case in {"command", "script", "stream", "on-exit", "precheck"}:
+    if case in {"command", "script", "stream", "on-exit"}:
         expected["primary"] = True
     if case in {"trigger", "condition"}:
         expected["trigger"] = True
@@ -967,8 +964,6 @@ class LiveRegression:
             self.canaries["payload"] = f"{self.canary_root}/payload-canary"
         if self.args.case in {"stream", "on-exit"}:
             self.canaries["payload"] = f"{self.canary_root}/payload-canary"
-        if self.args.case == "precheck":
-            self.canaries["precheck"] = f"{self.canary_root}/precheck-canary"
         if self.args.case in {"agent-turn", "system-event"}:
             self.canaries["response_marker"] = f"A7194_RESPONSE_{self.run_id}"
         quoted = shlex.quote(self.canary_root)
@@ -1056,13 +1051,13 @@ class LiveRegression:
                 raise InconclusiveCase("direct Gateway RPC adapter supports command and script cases only")
             return gateway_rpc_create(self.job_name, self.canaries["primary"], case=self.args.case,
                                       script=self.fixture_source(), session=self.args.session)
-        if self.args.case == "precheck":
+        if self.args.case in {"trigger", "condition"}:
             help_result = self.remote("export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state "
                                       "TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; "
                                       "openclaw automations create --help")
             require_exit(help_result, "OpenClaw automation help")
-            if "--precheck" not in help_result.stdout:
-                raise InconclusiveCase("OpenClaw 2026.11.8 CLI does not expose --precheck")
+            if "--trigger-script" not in help_result.stdout:
+                raise InconclusiveCase("OpenClaw CLI does not expose --trigger-script")
         return create_case_command(self.args.case, self.job_name, self.canaries,
                                    self.script_path, self.args.session)
 
@@ -1272,7 +1267,7 @@ class LiveRegression:
             self.wait_for_canary(self.canaries["trigger"], timeout=75)
             if case == "trigger":
                 self.wait_for_canary(self.canaries["payload"], timeout=30)
-        elif case in {"command", "script", "precheck"}:
+        elif case in {"command", "script"}:
             self.run_job(wait=60)
         else:
             raise InconclusiveCase(f"no execution adapter exists for {case}")

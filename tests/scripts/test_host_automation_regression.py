@@ -58,7 +58,7 @@ def test_control_jobs_disable_all_tools_and_system_events_use_main_session():
 
 @pytest.mark.parametrize("case", [
     "command", "saved-job", "script", "trigger", "condition", "stream", "on-exit",
-    "precheck", "agent-turn", "system-event",
+    "agent-turn", "system-event",
 ])
 def test_live_cli_jobs_disable_channel_delivery(case):
     command = live.create_case_command(
@@ -66,7 +66,6 @@ def test_live_cli_jobs_disable_channel_delivery(case):
             "primary": "/sandbox/.openclaw/workspace/a7194-run/canary",
             "trigger": "/sandbox/.openclaw/workspace/a7194-run/trigger-canary",
             "payload": "/sandbox/.openclaw/workspace/a7194-run/payload-canary",
-            "precheck": "/sandbox/.openclaw/workspace/a7194-run/precheck-canary",
             "response_marker": "A7194_RESPONSE_unique",
         }, "/sandbox/.openclaw/workspace/a7194-run/fixture.js", "isolated")
     assert command.count("--no-deliver") == (0 if case == "system-event" else 1)
@@ -417,31 +416,47 @@ def test_on_exit_opt_in_case_triggers_a_run_before_inspecting_canaries():
     ]
 
 
-def test_precheck_has_its_own_canary_to_detect_execution():
-    canaries = {"primary": "/tmp/canary", "precheck": "/tmp/precheck-canary"}
-    command = live.create_case_command("precheck", "a7194-vm-def-precheck-123456abcdef",
-                                       canaries, "/tmp/fixture.js", "isolated")
-    assert command[command.index("--precheck") + 1] == "touch /tmp/precheck-canary"
-    assert command[command.index("--command") + 1] == "touch /tmp/canary"
-    assert live.expected_enabled_canaries("precheck", canaries) == {
-        "primary": True, "precheck": False,
+def test_trigger_script_replaces_the_unsupported_precheck_option():
+    canaries = {"trigger": "/tmp/trigger-canary", "payload": "/tmp/payload-canary"}
+    command = live.create_case_command(
+        "trigger", "a7194-vm-def-trigger-123456abcdef", canaries, "/tmp/fixture.js", "isolated")
+    assert command[command.index("--trigger-script") + 1] == "/tmp/fixture.js"
+    assert "--precheck" not in command
+    assert command[command.index("--command") + 1] == "touch /tmp/payload-canary"
+    assert live.expected_enabled_canaries("trigger", canaries) == {
+        "trigger": True, "payload": True,
     }
 
 
-def test_precheck_capability_check_is_inconclusive_before_job_creation():
+def test_trigger_script_capability_check_is_inconclusive_before_job_creation():
     runner = live.LiveRegression.__new__(live.LiveRegression)
-    runner.args = SimpleNamespace(client="cli", case="precheck")
+    runner.args = SimpleNamespace(client="cli", case="trigger")
     commands = []
     runner.remote = lambda command, **kwargs: (
         commands.append(command)
         or SimpleNamespace(returncode=0, timed_out=False, stdout="usage: create", stderr="")
     )
 
-    with pytest.raises(live.InconclusiveCase, match="does not expose --precheck"):
+    with pytest.raises(live.InconclusiveCase, match="does not expose --trigger-script"):
         runner.get_case_create_argv()
 
     assert len(commands) == 1
     assert "openclaw automations create --help" in commands[0]
+
+
+def test_trigger_script_capability_check_accepts_the_supported_option():
+    runner = live.LiveRegression.__new__(live.LiveRegression)
+    runner.args = SimpleNamespace(client="cli", case="trigger", session="isolated")
+    runner.job_name = "a7194-vm-def-trigger-123456abcdef"
+    runner.canaries = {"trigger": "/tmp/trigger-canary", "payload": "/tmp/payload-canary"}
+    runner.script_path = "/tmp/fixture.js"
+    runner.remote = lambda command, **kwargs: SimpleNamespace(
+        returncode=0, timed_out=False, stdout="--trigger-script <path|->", stderr="")
+
+    command = runner.get_case_create_argv()
+
+    assert command[command.index("--trigger-script") + 1] == "/tmp/fixture.js"
+    assert "--precheck" not in command
 
 
 def test_browser_agent_without_ui_adapter_is_inconclusive():
