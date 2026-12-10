@@ -234,10 +234,16 @@ no other files. The container runner now maps the Kubernetes name to the
 profile key before it builds a future expected digest. The owner identity file
 was not compared with the protected enrollment source. We did not read or
 report the owner subject. This digest result remains unresolved.
-The Argo Application reports revision
-`ed4815fbd0c3fe5c68e36e52a14130fd04b1b779` on branch
-`codex/197-vm-review-test`, not the implementation pin. This does not explain
-the digest result by itself. The
+The 2026-12-10 source-pin recheck found the three container workspace Argo
+Applications `portal-ws-a7194-ct`, `saw-a7194-ct`, and `saw-a7194-ct-bom`
+Synced and Healthy at revision `ed4815fbd0c3fe5c68e36e52a14130fd04b1b779` on
+branch `codex/197-vm-review-test`. The live RHDH Helm values have no
+`a7194-ct` entry in `defaults.workspaceRevisions`, so these Applications are
+not pinned to a commit. The container-enablement chart changes on that branch
+are absent from implementation commit `9c7b91e`; pinning the whole workspace
+to `9c7b91e` would remove container support. The five deployed gate files match
+`9c7b91e`, but the full chart source remains branch-based. This does not
+explain the digest result by itself. The
 first container owner report is
 [`evidence e6802a78abcf`](appeng-7194-container-owner-inspection-owner-checks-e6802a78abcf.json).
 The latest rerun is
@@ -337,10 +343,13 @@ historical process evidence is available.
 - The current live runner cannot submit container automation cases through the
   external OpenShell CLI until the documented passthrough Route is enabled. The
   owner-side read-only checks use `oc exec` and do not depend on that Route.
-- The deployed Argo Applications report branch
-  `codex/197-vm-review-test` at revision `ed4815f`. We have not yet verified
-  that each generated test component pins to implementation commit
-  `9c7b91e74798d51db0333ab735dc67a3db84dd97`.
+- The container workspace Argo Applications follow branch
+  `codex/197-vm-review-test` at revision
+  `ed4815fbd0c3fe5c68e36e52a14130fd04b1b779`. The live RHDH values have no
+  per-workspace revision pin for `a7194-ct`. Pin the tested chart source to a
+  commit that keeps container support and the APPENG-7194 changes together.
+  The deployed gate files and runtime images have separate hash or digest
+  evidence.
 - The legacy `--precheck` option is unsupported and is no longer used by the runner. The PR 179 case maps to the supported `--trigger-script` condition path above; this tests Gateway-hosted condition execution, not a shell pre-command.
 - The report does not claim ticket completion while these gaps remain.
 
