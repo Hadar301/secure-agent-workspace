@@ -17,7 +17,7 @@ class WorkspaceError(ValueError):
 
 
 SAFE_FAILURE_REASONS = frozenset({
-    "ProfileRejected", "InvalidPlan", "PlacementRejected", "IdentityConflict",
+    "InputRevisionMismatch", "ProfileRejected", "InvalidPlan", "PlacementRejected", "IdentityConflict",
     "InvalidIntent", "StaleIntent", "ReconcilerStateRejected", "GatewayMismatch",
     "ProviderProfileMismatch", "ProviderRefreshFailed", "WorkspaceRejected", "ProviderRejected",
     "SandboxRejected", "SandboxStateMismatch", "SandboxDrift", "CoreRejected",
@@ -480,7 +480,11 @@ def container_status(read_resource, entry, site, argo_ns, domain, ping, catalog=
         else:
             waiting = True
         steps.append(dict(id=stage, title=title, detail=title, state=state))
-    failed = bool(current and st.get("phase") == "Blocked" or app_ok and app_status.get("operationState", {}).get("phase") in ("Error", "Failed"))
+    # A blocked runtime can have a stale profile digest, so `current` is false
+    # for the exact failure that must stop the RHDH wait task. `bound` proves
+    # that the intent belongs to this registration and generation.
+    failed = bool(bound and st.get("phase") == "Blocked"
+                  or app_ok and app_status.get("operationState", {}).get("phase") in ("Error", "Failed"))
     if failed:
         reason = st.get("reason")
         if isinstance(reason, str) and reason in SAFE_FAILURE_REASONS:

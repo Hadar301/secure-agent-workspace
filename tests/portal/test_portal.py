@@ -1201,14 +1201,17 @@ def test_custom_inference_waits_for_the_webui_and_sandbox_ui(
                        "https://alice-default-notebook-ui.apps.example.com"]
 
 
-@pytest.mark.parametrize("reason,rpc_code,expected", [
-    ("GatewayMismatch", None, "Container reconciliation failed (GatewayMismatch)"),
-    ("CoreRpcRejected", "FAILED_PRECONDITION",
+@pytest.mark.parametrize("reason,rpc_code,profile_changed,expected", [
+    ("GatewayMismatch", None, False, "Container reconciliation failed (GatewayMismatch)"),
+    ("CoreRpcRejected", "FAILED_PRECONDITION", False,
      "Container reconciliation failed (OpenShell FAILED_PRECONDITION)"),
-    ("private-token", None, "Container reconciliation failed"),
-    (["private-token"], None, "Container reconciliation failed"),
+    ("private-token", None, False, "Container reconciliation failed"),
+    (["private-token"], None, False, "Container reconciliation failed"),
+    ("InputRevisionMismatch", None, True,
+     "Container reconciliation failed (InputRevisionMismatch)"),
 ])
-def test_container_failure_report_shows_only_safe_reason_codes(portal, reason, rpc_code, expected):
+def test_container_failure_report_shows_only_safe_reason_codes(
+        portal, reason, rpc_code, profile_changed, expected):
     workspace = portal._workspace
 
     def digest(value):
@@ -1235,6 +1238,8 @@ def test_container_failure_report_shows_only_safe_reason_codes(portal, reason, r
     }
     if rpc_code:
         runtime_status["rpcCode"] = rpc_code
+    profile_files = ({**files, "profiles__data-science__default__workspace.yaml": "updated profile"}
+                     if profile_changed else files)
     app = {
         "metadata": {"labels": {"openshell.pattern/owner": "alice"}},
         "status": {"sync": {"status": "Synced"}, "health": {"status": "Healthy"},
@@ -1252,7 +1257,7 @@ def test_container_failure_report_shows_only_safe_reason_codes(portal, reason, r
             "data": {"status.json": json.dumps(runtime_status)},
         },
         "/api/v1/namespaces/saw-alice/configmaps/saw-bom-profiles": {
-            "metadata": {"uid": profile_uid}, "data": files,
+            "metadata": {"uid": profile_uid}, "data": profile_files,
         },
     }
     entry = {"name": "alice", "registration": "generation-1", "installationID": "installation-id",

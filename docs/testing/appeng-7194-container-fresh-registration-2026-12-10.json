@@ -1,0 +1,70 @@
+{
+  "ticket": "APPENG-7194",
+  "captured_at": "2026-12-10T13:27:49Z",
+  "cluster_context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "cluster_identity": "admin",
+  "rhdh_task_id": "0a8505fc-d1b7-4748-9562-66db53a39819",
+  "rhdh_stage": "Start the workspace runtime",
+  "workspace": "a7194-ct",
+  "registration": {
+    "intent_generation": 1,
+    "desired_state": "Running",
+    "profile_digest": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7",
+    "canonical_live_profile_digest": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7",
+    "profile_digest_matches": true
+  },
+  "runtime": {
+    "phase": "GenericReady",
+    "observed_generation": 1,
+    "reason": "CoreObserved",
+    "input_revision": "f20437378491c3efa6e140b477db6ea7d85b853a09fdf878593a86ddd6854a08"
+  },
+  "argo": {
+    "workspace_revision": "72dae463b22d9664e5fa39e5db6e5803498239d2",
+    "portal_application": "Synced/Healthy",
+    "runtime_application": "Synced/Healthy",
+    "bom_application": "Synced/Healthy",
+    "gateway_controller_and_relay_applications": "Synced/Healthy"
+  },
+  "sandboxes": [
+    {
+      "name": "default--notebook",
+      "ready": true,
+      "reason": "DependenciesReady",
+      "pod_phase": "Running"
+    },
+    {
+      "name": "cuda-dev--cuda-sandbox",
+      "ready": true,
+      "reason": "DependenciesReady",
+      "pod_phase": "Running"
+    }
+  ],
+  "gateway": {
+    "pod": "a7194-ct-gateway-0",
+    "ready": true,
+    "phase": "Running",
+    "image": "quay.io/opendatahub/odh-openshell-gateway@sha256:e4b89770ef55238cc45d9880614eda64b8ab9a76be5e6c81c63a350889eb0717",
+    "image_id": "quay.io/opendatahub/odh-openshell-gateway@sha256:d679f9256cb20dad3a16cd579cc8b1d2ec12fe9e74da509cc08d673297799e78"
+  },
+  "workspace_ui_routes": {
+    "admitted_count": 2,
+    "relay_pods_ready": ["4/4", "4/4"]
+  },
+  "automation_matrix": {
+    "cases_run_on_fresh_registration": 0,
+    "previous_registration_evidence_counts_for_fresh_registration": false,
+    "policy_change": "none; profile remains at default"
+  },
+  "owner_inspection_attempt": {
+    "result": "inconclusive_before_cluster_probe",
+    "reason": "implementation source must be committed before live tests",
+    "report": "appeng-7194-container-owner-inspection-owner-checks-d21e499a2019.json",
+    "process_tree_inspected": false,
+    "trusted_mount_inspected": false,
+    "gate_digest_compared": false
+  },
+  "credential_values_read": false,
+  "key_files_read": false,
+  "pipeline_logs_read": false
+}

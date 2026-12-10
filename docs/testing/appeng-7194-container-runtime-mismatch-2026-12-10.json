@@ -1,0 +1,191 @@
+{
+  "ticket": "APPENG-7194",
+  "captured_at": "2026-12-10T11:29:37Z",
+  "main_refresh": {
+    "upstream_main": "a01416feebca5ddacb195adee435266177e6f219",
+    "implementation_branch_behind": 0,
+    "implementation_branch_ahead": 44,
+    "merge_required": false
+  },
+  "task_id": "467df3fa-ab70-432d-b5e4-0f43b51963f2",
+  "task_status": "failed",
+  "task_stage": "Check the pipeline",
+  "failed_stage": "Start the workspace runtime",
+  "task_stage_elapsed": "15m",
+  "task_error": "not done after 15 minutes: Profile sandboxes running",
+  "cluster_context": "<provided-context>",
+  "cluster_identity": "admin",
+  "workspace": "a7194-ct",
+  "namespace": "saw-a7194-ct",
+  "runtime_intent": {
+    "generation": 2,
+    "desired_state": "Running",
+    "profile_ref_name": "saw-bom-profiles",
+    "profile_ref_sha256": "d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8",
+    "plan_sha256": "8dd4f73a32f51c85a2060c58830054f59c49664de78556e0553d19233c2234df"
+  },
+  "runtime_status": {
+    "phase": "Blocked",
+    "reason": "InputRevisionMismatch",
+    "observed_generation": null,
+    "input_revision": null
+  },
+  "profile_comparison": {
+    "profile_uid_matches": true,
+    "intent_data_sha256": "d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8",
+    "live_data_sha256": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7",
+    "data_hash_matches": false,
+    "live_data_matches_current_chart_render": true,
+    "time_of_update_known": false,
+    "cause": "The approved digest matches the previous chart render. The current chart adds allowHostExecutedAutomations=false to the data-science notebook sandbox."
+  },
+  "owner_site_approval": {
+    "secret": "saw-portal/saw-portal-container-sites",
+    "key": "container-sites.json",
+    "owner": "a7194-ct",
+    "profile": "data-science",
+    "current_digest": "d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8",
+    "required_digest": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7",
+    "status": "pending operator update",
+    "secret_value_read": true,
+    "secret_value_changed": true,
+    "filtered_read_auto_review": "rejected in an earlier attempt; the later in-memory update was user-authorized"
+  },
+  "approval_update": {
+    "captured_at": "2026-12-10T13:02:54Z",
+    "user_authorized": true,
+    "updated": true,
+    "updated_field": "a7194-ct.automaticEnrollment.approvedProfiles.data-science",
+    "previous_digest": "d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8",
+    "new_digest": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7",
+    "other_site_fields_preserved": true,
+    "secret_content_printed_or_saved": false,
+    "generator_rollout": "succeeded"
+  },
+  "followup_task": {
+    "task_id": "135e1986-a810-4141-bb19-82f3b4e106d8",
+    "status": "in progress",
+    "stage": "Provision the workspace runtime",
+    "registry_intent_generation": 3,
+    "application_intent_generation": 2,
+    "applicationset_error": "published intent does not belong to this workspace",
+    "runtime_intent_generation": 2,
+    "runtime_profile_digest": "d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8",
+    "runtime_status": "Blocked/InputRevisionMismatch",
+    "automation_cases_run": false
+  },
+  "profile_revision_review": {
+    "approved_revision": "ed4815fbd0c3fe5c68e36e52a14130fd04b1b779",
+    "approved_revision_digest": "d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8",
+    "current_revision": "72dae463b22d9664e5fa39e5db6e5803498239d2",
+    "current_revision_digest": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7",
+    "changed_profile_file": "charts/saw-bom/profiles/data-science/default/sandbox.yaml",
+    "change": "Added allowHostExecutedAutomations: false to the notebook sandbox."
+  },
+  "applications": [
+    {
+      "name": "portal-ws-a7194-ct",
+      "sync": "Synced",
+      "health": "Healthy",
+      "revision": "72dae463b22d9664e5fa39e5db6e5803498239d2"
+    },
+    {
+      "name": "saw-a7194-ct",
+      "sync": "Synced",
+      "health": "Healthy",
+      "revision": "72dae463b22d9664e5fa39e5db6e5803498239d2"
+    },
+    {
+      "name": "saw-a7194-ct-bom",
+      "sync": "Synced",
+      "health": "Healthy",
+      "revision": "72dae463b22d9664e5fa39e5db6e5803498239d2"
+    }
+  ],
+  "pods": [
+    {"name": "a7194-ct-gateway-0", "phase": "Running", "ready": true},
+    {"name": "default--notebook", "phase": "Running", "ready": true},
+    {"name": "cuda-dev--cuda-sandbox", "phase": "Running", "ready": true}
+  ],
+  "automation_matrix": {
+    "request_sent": false,
+    "cases_run": [],
+    "reason": "Runtime intent is blocked; do not treat this task as a test pass."
+  },
+  "local_fix": {
+    "status": "implemented, not deployed",
+    "files": [
+      "charts/saw-users/files/workspace.py",
+      "charts/openshell-rhdh/files/workspace.py",
+      "tests/portal/test_portal.py"
+    ],
+    "test_command": "uv run pytest -q tests/portal/test_portal.py -k container_failure_report_shows_only_safe_reason_codes",
+    "focused_result": "5 passed",
+    "affected_suites": "296 passed"
+  },
+  "commands": [
+    {
+      "command": "oc --context=<provided-context> whoami",
+      "exit_code": 0,
+      "stdout": "admin",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get configmap saw-runtime-intent -n saw-a7194-ct -o json | jq <generation, desiredState, profileRef name and digests>",
+      "exit_code": 0,
+      "stdout": "Generation 2; desired state Running; profile digest d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get configmap saw-runtime-status -n saw-a7194-ct -o json | jq <phase and reason>",
+      "exit_code": 0,
+      "stdout": "Blocked/InputRevisionMismatch.",
+      "stderr": ""
+    },
+    {
+      "command": "Read saw-bom-profiles data and compute kubernetes-runtime compiler.digest with uv",
+      "exit_code": 0,
+      "stdout": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7.",
+      "stderr": ""
+    },
+    {
+      "command": "Render charts/saw-bom at ed4815fbd0c3fe5c68e36e52a14130fd04b1b779 with the recorded profile inputs and compute compiler.digest",
+      "exit_code": 0,
+      "stdout": "d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8.",
+      "stderr": ""
+    },
+    {
+      "command": "Render charts/saw-bom at 72dae463b22d9664e5fa39e5db6e5803498239d2 with the recorded profile inputs and compute compiler.digest",
+      "exit_code": 0,
+      "stdout": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get applications.argoproj.io -A -o json | jq <workspace app status>",
+      "exit_code": 0,
+      "stdout": "All three workspace Applications are Synced and Healthy at 72dae463b22d9664e5fa39e5db6e5803498239d2.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get pods -n saw-a7194-ct -o json | jq <pod names, phase and readiness>",
+      "exit_code": 0,
+      "stdout": "Gateway, notebook and cuda-dev sandbox are Running and Ready.",
+      "stderr": ""
+    }
+  ],
+  "notes": [
+    "The task did not reach the automation matrix.",
+    "Eight earlier container default-policy cases passed before this failed registration task.",
+    "The profile UID matches the intent; the profile data digest does not.",
+    "The profile approval digest predates the kill-switch field; the current live data matches the pinned chart revision.",
+    "Provider credential values were not read. The owner site Secret was read in memory and not printed or saved for the user-authorized digest update.",
+    "No additional route, role, workspace registration, Argo resource or policy change was made during diagnosis."
+  ],
+  "status": "blocked",
+  "assessment": "The new profile digest cannot replace the old immutable enrollment in place. A fresh registration is required. Container opt-in, revocation and saved-job testing remain open. Criterion 7 remains deferred.",
+  "deletion": {
+    "started": false,
+    "requires_user_confirmation": true,
+    "default_effects": ["delete namespace saw-a7194-ct", "delete this registration's Vault keys"]
+  }
+}

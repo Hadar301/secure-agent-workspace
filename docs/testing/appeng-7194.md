@@ -1,22 +1,16 @@
 # APPENG-7194 regression evidence
 
-**Status:** Incomplete. The VM matrix and VM owner checks have evidence. The PR
-179 `precheck` case maps to the supported `--trigger-script` condition path.
-RHDH task `b3945638-92f8-4e8a-949a-49590a94ade8` created the container
-workspace. On 2026-12-10, Argo pinned its three workspace Applications to the
-container-enabled revision `72dae463b22d9664e5fa39e5db6e5803498239d2`. Argo
-reports them Synced and Healthy. The shared RHDH Application remains on
-`codex/197-vm-review-test`; the VM Applications remain pinned to
-`9c7b91e`. The container owner check passed process ancestry, startup, mount,
-and digest checks. A non-disclosing comparison confirmed that the live
-identity file matches the protected enrollment input. The expected digest now
-uses the gate implementation from `9c7b91e`; it matches the deployed tree.
-Eight container default-policy cases passed through the in-pod OpenClaw CLI.
-They cover script and command payloads, trigger and condition scripts, stream
-and on-exit actions, and ordinary `agentTurn` and `systemEvent` controls.
-These cases do not validate external OpenShell client access. Criterion 7
-remains deferred because that path needs a Gateway Route and an OpenShell
-`operator.admin` role.
+**Status:** Incomplete. The VM matrix and VM owner checks have evidence. The
+PR 179 `precheck` case maps to the supported `--trigger-script` condition
+path. RHDH task `0a8505fc-d1b7-4748-9562-66db53a39819` created a fresh
+container registration after the stale generation was deleted. Its runtime
+intent reached `GenericReady` at generation `1`. Both profile sandboxes are
+Ready, and the workspace and relay Applications are Synced and Healthy. The
+RHDH task page still shows **Start the workspace runtime**. No container
+matrix or owner check has passed on this fresh registration. Earlier
+container default-policy and owner evidence belongs to the deleted
+registration. Criterion 7 remains deferred. Its Gateway Route and external
+authorization are not enabled.
 An earlier config probe checked `/sandbox/.openclaw`, but the active container
 config is `/sandbox/workspace/.openclaw/openclaw.json` and is readable by the
 runtime UID. Commit `35880e8` adds backend-specific paths and the direct
@@ -423,6 +417,109 @@ The “never executed” result applies only to the controlled interval above. N
 historical process evidence is available.
 
 ## Open gaps
+
+### Latest container registration task
+
+The requested fetch of `upstream/main` completed at `2026-12-10T11:29:37Z`.
+It returned `a01416fe` (`2026-12-10`, PR #207). The implementation branch
+contains that commit and has no commits behind it, so there was no main-branch
+merge or conflict to resolve.
+
+RHDH task `467df3fa-ab70-432d-b5e4-0f43b51963f2` submitted the user's
+workspace update. At `2026-12-10T11:22:25Z`, RHDH was still waiting at
+**Start the workspace runtime** after 14 minutes. At `2026-12-10T11:23:17Z`,
+the pipeline failed after the 15-minute wait with `Profile sandboxes running`.
+It did not reach sandbox readiness. The cluster identity was `admin`. Argo reported the three
+`a7194-ct` Applications Synced and Healthy at revision
+`72dae463b22d9664e5fa39e5db6e5803498239d2`. The Gateway, notebook and
+`cuda-dev` sandbox Pods were Running and Ready.
+
+The runtime intent requested generation `2` in `Running` state. Runtime status
+reported `Blocked/InputRevisionMismatch`. The intent's profile digest was
+`d30f35e8b7b2d99165337af59d4456958ad221e7dabe787a13dd7fa0e31e6be8`; the live
+profile data digest, using the runtime's canonical JSON hash, was
+`4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7`. Its
+ConfigMap UID still matched the intent. A render at the prior chart revision
+`ed4815fbd0c3fe5c68e36e52a14130fd04b1b779` reproduced the approved digest
+`d30f35e8...`. The current chart revision `72dae463...` renders the live digest
+`4d638ff5...`. The only `data-science` profile change between those revisions
+adds `allowHostExecutedAutomations: false` to the notebook sandbox. The
+approval pin is stale because it predates the kill-switch setting. The live
+ConfigMap files match the current chart render.
+
+The default-policy container cases passed earlier on `2026-12-10T10:52:46Z`
+through `2026-12-10T10:59:46Z`. Eight cases have passing reports, including
+the script retry after an initial failed attempt. They ran in
+`saw-a7194-ct` against Gateway generation
+`ebedefde-a76a-4740-8521-575c59c8e314` and recorded the exact refusal, job
+inspection, absent canary, process startup, and trusted mount checks. These
+are prior default-policy results; they did not run in failed task
+`467df3fa-ab70-432d-b5e4-0f43b51963f2`.
+
+No automation matrix case ran in this task. The workspace remains at default
+policy. The user entered the credential through RHDH; this report does not
+contain it. No key file or Secret value was read.
+
+This failure exposed a portal status bug. `container_status` used the full
+profile digest check to decide whether a `Blocked` runtime belonged to the
+current registration. That hid `InputRevisionMismatch` and left the RHDH task
+polling until timeout. The local branch now reports a bound `Blocked` status
+as a failure even when the profile digest is stale. It exposes only the safe
+`InputRevisionMismatch` reason. The focused regression test passed, and the
+affected portal/container suites passed 296 tests with loopback access. This
+fix is not deployed to the shared RHDH Application. The approved profile
+digest was updated afterward, and fresh task
+`0a8505fc-d1b7-4748-9562-66db53a39819` uses it. Task
+`467df3fa-ab70-432d-b5e4-0f43b51963f2` still uses the deployed version. The
+redacted snapshot is
+[`container runtime mismatch`](appeng-7194-container-runtime-mismatch-2026-12-10.json).
+
+RHDH reads the owner approval from key `container-sites.json` in Secret
+`saw-portal/saw-portal-container-sites`. The required `data-science` approval
+digest is `4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7`.
+After the user authorized the update, an in-memory script changed only
+`a7194-ct.automaticEnrollment.approvedProfiles.data-science` and verified the
+same map with every other site field unchanged. It did not print or save the
+Secret contents. The `saw-workspaces-generator` Deployment rolled out
+successfully so new forms use the updated site.
+
+RHDH task `135e1986-a810-4141-bb19-82f3b4e106d8` registered intent
+generation `3`, but Argo still held generation `2`. The old immutable
+enrollment publication prevented the new profile digest from reaching the
+runtime. The user approved the documented delete. RHDH deletion task
+`972214c3-333c-4f44-96f5-bd0d32d5bfef` completed and removed the old
+namespace, Applications, registry entry, and registration Vault keys.
+
+The user then submitted the container/data-science form in RHDH task
+`0a8505fc-d1b7-4748-9562-66db53a39819` and entered the keys in the browser.
+The fresh intent uses generation `1`, desired state `Running`, and profile
+digest
+`4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7`. The
+canonical hash of the live profile ConfigMap matches this digest. At
+`2026-12-10T13:27:49Z`, runtime status was `GenericReady` for generation `1`.
+The `default--notebook` and `cuda-dev--cuda-sandbox` Sandboxes were Ready with
+`DependenciesReady`. The workspace, controller, gateway, identity, policy,
+audit, and relay Applications were Synced and Healthy at revision
+`72dae463b22d9664e5fa39e5db6e5803498239d2`. Both workspace UI Routes were
+admitted. This does not enable the Gateway Route for criterion 7.
+
+The RHDH task page still showed **Start the workspace runtime** after the
+cluster reported `GenericReady`. The portal task completion signal remains
+open. No automation matrix case has run on this fresh registration.
+The [fresh registration snapshot](appeng-7194-container-fresh-registration-2026-12-10.json)
+records the redacted cluster state.
+
+The first fresh owner-inspection attempt stopped before its cluster probes
+because the source guard found uncommitted implementation files. It did not
+inspect the process tree, mount, or gate digest. The result is inconclusive,
+not a test pass or a runtime failure. The redacted record is
+[`owner inspection source guard`](appeng-7194-container-owner-inspection-owner-checks-d21e499a2019.json).
+
+The prior eight container default-policy cases and earlier owner checks are
+historical. They used the deleted registration and do not count for task
+`0a8505fc-d1b7-4748-9562-66db53a39819`. Container default-policy cases,
+opt-in, revocation, and saved-job tests remain open. No test job or canary
+exists on the fresh registration.
 
 - Container opt-in, revocation, and saved-job cases remain open. The plan
   requires a fresh registration for each container policy change. The current
