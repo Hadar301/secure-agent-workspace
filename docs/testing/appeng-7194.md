@@ -15,6 +15,7 @@ criterion 8 can run without that Route.
 - Implementation branch: `codex/appeng-7194-regression`
 - Implementation commit: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Live test runner commit: `982e746104d96221ed7fc5d34b851c7ccf45e025`
+- Latest container owner runner commit: `7b26d8230239c5ccae8ea335d91559dca6ad9081`
 - Base: `upstream/main` at `2faed89361a96e2aace2fb8e5e38f7cca5844824`
 - Final VM source pin: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Temporary opt-in source pin: `dd68bfc549d2de77bb9fe6f04f92d68409ccd49b`
@@ -202,6 +203,13 @@ were `sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686`
 for the Agent container and
 `sha256:741df2416f00984feb6098c6d2a90022a0dccfff573aa7ce7697c07ac6833934`
 for the bootstrap init container.
+The separate OpenShell supervisor Pod owned by `default--notebook` was also
+Ready. Its image digest was
+`sha256:1ae54bf5a5e914eee6f311cd684712f7a69bc66cbcbd02bf1d2cb0b96fe46c67`.
+The matching gate preparation Job
+`gate-9d631774107f4b20-5acf6c3554` completed with one successful Pod at
+`2026-12-09T19:18:29Z`. This supports setup readiness. It does not count as an
+automation test or `saw-apply` pass.
 
 The independently computed live gate digest was
 `sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468`.
@@ -230,8 +238,12 @@ The Argo Application reports revision
 `ed4815fbd0c3fe5c68e36e52a14130fd04b1b779` on branch
 `codex/197-vm-review-test`, not the implementation pin. This does not explain
 the digest result by itself. The
-container owner report is
+first container owner report is
 [`evidence e6802a78abcf`](appeng-7194-container-owner-inspection-owner-checks-e6802a78abcf.json).
+The latest rerun is
+[`evidence 2136e0dcc51a`](appeng-7194-container-owner-inspection-owner-checks-2136e0dcc51a.json).
+It adds the separate supervisor image digest and the completed gate preparation
+Job. The trusted tree digest still fails to match.
 The earlier DNS failure [`a6dd60b05655`](appeng-7194-container-owner-inspection-owner-checks-a6dd60b05655.json),
 Pod selection failure [`d0c4b3aa980b`](appeng-7194-container-owner-inspection-owner-checks-d0c4b3aa980b.json),
 and PVC name failure [`3daef43f3445`](appeng-7194-container-owner-inspection-owner-checks-3daef43f3445.json)
