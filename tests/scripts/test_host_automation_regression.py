@@ -105,25 +105,113 @@ def test_cli_validation_requires_the_approved_cluster_and_prior_gateway_report(t
         live.validate_args(parser, wrong_cluster)
 
 
-def test_saved_job_canary_path_must_be_under_the_openclaw_workspace(tmp_path):
+@pytest.mark.parametrize(("backend", "gateway", "canary"), [
+    ("vm", "a7194-vm", "/sandbox/.openclaw/workspace/a7194-123abc/canary"),
+    ("container", "a7194-ct", "/sandbox/workspace/project/a7194-123abc/canary"),
+])
+def test_saved_job_canary_path_must_be_under_the_openclaw_workspace(
+        tmp_path, backend, gateway, canary):
     parser = live.build_parser()
     previous = tmp_path / "opt-in.json"
     previous.write_text("{}", encoding="utf-8")
     base = [
-        "--context", live.EXPECTED_CONTEXT, "--backend", "vm", "--gateway", "a7194-vm",
+        "--context", live.EXPECTED_CONTEXT, "--backend", backend, "--gateway", gateway,
         "--workspace", "default", "--sandbox", "notebook", "--phase", "default-policy",
         "--case", "saved-job", "--report-dir", str(tmp_path), "--job-id", "job-a7194",
         "--previous-report", str(previous),
     ]
-    canary = "/sandbox/.openclaw/workspace/a7194-123abc/canary"
+    if backend == "container":
+        base += ["--expected-gate-digest", "sha256:" + "a" * 64]
     accepted = parser.parse_args([*base, "--canary-path", canary])
     live.validate_args(parser, accepted)
     assert accepted.canary_path == canary
 
-    state_path = "/sandbox/.openclaw/state/a7194-123abc/canary"
-    rejected = parser.parse_args([*base, "--canary-path", state_path])
+    wrong_backend_path = ("/sandbox/workspace/project/a7194-123abc/canary"
+                          if backend == "vm" else "/sandbox/.openclaw/workspace/a7194-123abc/canary")
+    rejected = parser.parse_args([*base, "--canary-path", wrong_backend_path])
     with pytest.raises(SystemExit):
         live.validate_args(parser, rejected)
+
+
+def test_openclaw_paths_match_vm_and_container_startup():
+    assert live.openclaw_paths("vm") == (
+        "/sandbox", "/sandbox/.openclaw/openclaw.json", "/sandbox/.openclaw/workspace")
+    assert live.openclaw_paths("container") == (
+        "/sandbox/workspace", "/sandbox/workspace/.openclaw/openclaw.json",
+        "/sandbox/workspace/project")
+    vm_env = live.openclaw_env_prefix("vm")
+    assert "OPENCLAW_HOME=/sandbox" in vm_env
+    assert "TMPDIR=/sandbox/.openclaw/state" in vm_env
+    container_env = live.openclaw_env_prefix("container")
+    assert "OPENCLAW_HOME=/sandbox/workspace" in container_env
+    assert "OPENCLAW_CONFIG_PATH=/sandbox/workspace/.openclaw/openclaw.json" in container_env
+    assert "TMPDIR=/tmp SQLITE_TMPDIR=/tmp" in container_env
+    assert "/sandbox/.openclaw/state" not in container_env
+
+
+def test_container_runner_places_canaries_in_the_configured_agent_workspace(tmp_path):
+    args = SimpleNamespace(
+        case="command", phase="default-policy", backend="container", gateway="a7194-ct",
+        workspace="default", sandbox="default--notebook", context=live.EXPECTED_CONTEXT,
+        client="cli", container_direct_exec=False, session="isolated", report_dir=tmp_path,
+        job_id=None, canary_path=None,
+        namespace="saw-a7194-ct", owner=None, owner_subject=None,
+        expected_gate_digest=None, expected_policy=None, timeout=30, preserve_job=False,
+        runtime_image_digest=[],
+    )
+    runner = live.LiveRegression(args)
+    assert runner.openclaw_workspace == "/sandbox/workspace/project"
+    assert runner.canary_root.startswith("/sandbox/workspace/project/a7194-")
+
+
+def test_container_direct_exec_uses_selected_agent_pod_and_explicit_context():
+    parser = live.build_parser()
+    args = parser.parse_args([
+        "--context", live.EXPECTED_CONTEXT, "--backend", "container", "--gateway", "a7194-ct",
+        "--workspace", "default", "--sandbox", "default--notebook", "--phase", "default-policy",
+        "--case", "command", "--report-dir", "/tmp/a7194",
+        "--expected-gate-digest", "sha256:" + "a" * 64, "--container-direct-exec",
+    ])
+    live.validate_args(parser, args)
+    runner = live.LiveRegression.__new__(live.LiveRegression)
+    runner.args = args
+    runner.container_exec_pod = "default--notebook"
+    captured = {}
+
+    def fake_oc(*argv, **kwargs):
+        captured["argv"] = argv
+        captured["kwargs"] = kwargs
+        return SimpleNamespace(returncode=0, timed_out=False)
+
+    runner.oc = fake_oc
+    result = runner.remote("test -d /sandbox/workspace/project")
+    assert result.returncode == 0
+    assert captured["argv"] == (
+        "exec", "default--notebook", "-n", "saw-a7194-ct", "-c", "agent",
+        "--", "sh", "-c", "test -d /sandbox/workspace/project")
+
+
+def test_container_live_cases_require_the_profile_gate_digest():
+    parser = live.build_parser()
+    args = parser.parse_args([
+        "--context", live.EXPECTED_CONTEXT, "--backend", "container", "--gateway", "a7194-ct",
+        "--workspace", "default", "--sandbox", "default--notebook", "--phase", "default-policy",
+        "--case", "command", "--report-dir", "/tmp/a7194",
+    ])
+    with pytest.raises(SystemExit):
+        live.validate_args(parser, args)
+
+
+def test_container_direct_exec_cannot_claim_external_browser_access():
+    parser = live.build_parser()
+    args = parser.parse_args([
+        "--context", live.EXPECTED_CONTEXT, "--backend", "container", "--gateway", "a7194-ct",
+        "--workspace", "default", "--sandbox", "default--notebook", "--phase", "default-policy",
+        "--case", "command", "--client", "browser-agent", "--report-dir", "/tmp/a7194",
+        "--expected-gate-digest", "sha256:" + "a" * 64, "--container-direct-exec",
+    ])
+    with pytest.raises(SystemExit):
+        live.validate_args(parser, args)
 
 
 def test_portal_registration_maps_to_the_profile_default_workspace():
@@ -433,6 +521,10 @@ def test_stream_command_is_bounded_and_has_a_unique_canary_and_process_marker():
     assert "curl" not in source
 
 
+@pytest.mark.parametrize(("backend", "workspace_root"), [
+    ("vm", "/sandbox/.openclaw/workspace"),
+    ("container", "/sandbox/workspace/project"),
+])
 @pytest.mark.parametrize(("case", "canary_key"), [
     ("script", "primary"),
     ("trigger", "trigger"),
@@ -440,20 +532,21 @@ def test_stream_command_is_bounded_and_has_a_unique_canary_and_process_marker():
     ("stream", "payload"),
     ("on-exit", "payload"),
 ])
-def test_execution_fixtures_leave_success_checks_to_the_outer_canary_probe(case, canary_key):
+def test_execution_fixtures_leave_success_checks_to_the_outer_canary_probe(
+        case, canary_key, backend, workspace_root):
     runner = live.LiveRegression.__new__(live.LiveRegression)
-    runner.args = SimpleNamespace(case=case)
+    runner.args = SimpleNamespace(case=case, backend=backend)
     runner.run_id = "fixture-run"
     runner.canaries = {
-        "primary": "/sandbox/.openclaw/workspace/a7194-run/canary",
-        "trigger": "/sandbox/.openclaw/workspace/a7194-run/trigger-canary",
-        "payload": "/sandbox/.openclaw/workspace/a7194-run/payload-canary",
+        "primary": f"{workspace_root}/a7194-run/canary",
+        "trigger": f"{workspace_root}/a7194-run/trigger-canary",
+        "payload": f"{workspace_root}/a7194-run/payload-canary",
     }
 
     source = runner.fixture_source()
 
     assert "await write(" in source
-    relative_path = Path(runner.canaries[canary_key]).relative_to(live.OPENCLAW_WORKSPACE).as_posix()
+    relative_path = Path(runner.canaries[canary_key]).relative_to(runner.openclaw_workspace).as_posix()
     assert relative_path in source
     assert "await exec(" not in source
     assert "r.status" not in source
@@ -509,7 +602,7 @@ def test_trigger_script_replaces_the_unsupported_precheck_option():
 
 def test_trigger_script_capability_check_is_inconclusive_before_job_creation():
     runner = live.LiveRegression.__new__(live.LiveRegression)
-    runner.args = SimpleNamespace(client="cli", case="trigger")
+    runner.args = SimpleNamespace(client="cli", case="trigger", backend="vm")
     commands = []
     runner.remote = lambda command, **kwargs: (
         commands.append(command)
@@ -525,7 +618,7 @@ def test_trigger_script_capability_check_is_inconclusive_before_job_creation():
 
 def test_trigger_script_capability_check_accepts_the_supported_option():
     runner = live.LiveRegression.__new__(live.LiveRegression)
-    runner.args = SimpleNamespace(client="cli", case="trigger", session="isolated")
+    runner.args = SimpleNamespace(client="cli", case="trigger", session="isolated", backend="vm")
     runner.job_name = "a7194-vm-def-trigger-123456abcdef"
     runner.canaries = {"trigger": "/tmp/trigger-canary", "payload": "/tmp/payload-canary"}
     runner.script_path = "/tmp/fixture.js"

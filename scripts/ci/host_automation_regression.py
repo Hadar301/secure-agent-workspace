@@ -39,6 +39,9 @@ GATE_MOUNT = "/sandbox/.saw/trusted"
 CONTAINER_RUNTIME = "/.openshell/runtime/openshell-sandbox"
 LEGACY_SUPERVISOR = "/sandbox/.openclaw/state/saw-gateway-supervise.sh"
 OPENCLAW_WORKSPACE = "/sandbox/.openclaw/workspace"
+CONTAINER_OPENCLAW_HOME = "/sandbox/workspace"
+CONTAINER_OPENCLAW_CONFIG = "/sandbox/workspace/.openclaw/openclaw.json"
+CONTAINER_OPENCLAW_WORKSPACE = "/sandbox/workspace/project"
 OWNER_SCAN_SENTINEL = "A7194_OWNER_SCAN_COMPLETE"
 MAX_CAPTURE = 24_000
 SENSITIVE_ASSIGNMENT = re.compile(
@@ -62,6 +65,26 @@ class InconclusiveCase(RegressionError):
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def openclaw_paths(backend: str) -> tuple[str, str, str]:
+    """Return the OpenClaw home, config file, and agent workspace for a backend."""
+    if backend == "container":
+        return (CONTAINER_OPENCLAW_HOME, CONTAINER_OPENCLAW_CONFIG,
+                CONTAINER_OPENCLAW_WORKSPACE)
+    return ("/sandbox", "/sandbox/.openclaw/openclaw.json", OPENCLAW_WORKSPACE)
+
+
+def openclaw_env_prefix(backend: str) -> str:
+    """Set the same OpenClaw paths as the deployed backend startup."""
+    home, config, _ = openclaw_paths(backend)
+    common = ("set -eu; "
+              f"export HOME={shlex.quote(home)} OPENCLAW_HOME={shlex.quote(home)} "
+              f"OPENCLAW_CONFIG_PATH={shlex.quote(config)} OPENCLAW_NIX_MODE=0; ")
+    if backend == "container":
+        return common + "export TMPDIR=/tmp SQLITE_TMPDIR=/tmp; "
+    state = "/sandbox/.openclaw/state"
+    return common + f"export TMPDIR={state} SQLITE_TMPDIR={state}; "
 
 
 def redact(text: str, secret_values: Sequence[str] = ()) -> str:
@@ -739,6 +762,8 @@ def build_parser() -> argparse.ArgumentParser:
         "command", "script", "trigger", "condition", "stream", "on-exit",
         "saved-job", "agent-turn", "system-event", "owner-checks"))
     parser.add_argument("--client", choices=("cli", "gateway-rpc", "browser-agent"), default="cli")
+    parser.add_argument("--container-direct-exec", action="store_true",
+                        help="Run container cases with oc exec inside the selected Agent Sandbox")
     parser.add_argument("--session", choices=("main", "isolated", "named"))
     parser.add_argument("--report-dir", required=True, type=Path)
     parser.add_argument("--job-id", help="Existing test job ID for saved-job case")
@@ -862,10 +887,10 @@ class LiveRegression:
         self.job_name = f"a7194-{args.backend}-{args.phase[:3]}-{args.case[:8]}-{self.run_id}"
         if args.case == "saved-job" and args.canary_path:
             self.canary_root = str(Path(args.canary_path).parent)
-        elif args.case == "owner-checks":
+        elif args.case == "owner-checks" and args.backend == "vm":
             self.canary_root = f"/sandbox/.openclaw/state/a7194-{self.run_id}"
         else:
-            self.canary_root = f"{OPENCLAW_WORKSPACE}/a7194-{self.run_id}"
+            self.canary_root = f"{self.openclaw_workspace}/a7194-{self.run_id}"
         self.canaries: dict[str, str] = {}
         self.script_path = f"{self.canary_root}/fixture.js"
         self.report_path = args.report_dir / f"appeng-7194-{args.backend}-{args.phase}-{args.case}-{self.run_id}.json"
@@ -891,6 +916,7 @@ class LiveRegression:
             self.secret_values.append(args.owner_subject)
         self.recorder = Recorder(self.report, self.persist, self.secret_values)
         self.job_id: str | None = args.job_id
+        self.container_exec_pod: str | None = None
         self.create_acknowledged = False
         self.remote_files: list[str] = []
         self.remote_ready = False
@@ -907,6 +933,16 @@ class LiveRegression:
     @property
     def openshell(self) -> list[str]:
         return ["openshell", "--gateway", self.args.gateway, "--workspace", self.args.workspace]
+
+    @property
+    def openclaw_workspace(self) -> str:
+        return openclaw_paths(self.args.backend)[2]
+
+    def openclaw_cli(self, args: Sequence[str], *, allow_failure: bool = False,
+                     timeout: int | None = None, hidden_output: bool = False) -> Result:
+        command = openclaw_env_prefix(self.args.backend) + shlex.join(args)
+        return self.remote(command, allow_failure=allow_failure,
+                           timeout=timeout, hidden_output=hidden_output)
 
     def persist(self) -> None:
         self.args.report_dir.mkdir(parents=True, exist_ok=True)
@@ -958,21 +994,31 @@ class LiveRegression:
 
     def remote(self, shell: str, *, allow_failure: bool = False,
                timeout: int | None = None, hidden_output: bool = False) -> Result:
-        result = self.recorder.call([
-            *self.openshell, "sandbox", "exec", "-n", self.args.sandbox,
-            "--no-tty", "--no-login-shell", "--", "sh", "-c", shell,
-        ], timeout=timeout or self.args.timeout, hidden_output=hidden_output)
+        if self.args.backend == "container" and self.args.container_direct_exec:
+            if self.container_exec_pod is None:
+                pods = self.container_pods()
+                self.container_exec_pod = container_agent_pod_name(pods, self.args.sandbox)
+            namespace = self.args.namespace or f"saw-{self.args.workspace}"
+            result = self.oc("exec", self.container_exec_pod, "-n", namespace,
+                             "-c", "agent", "--", "sh", "-c", shell,
+                             timeout=timeout, hidden_output=hidden_output)
+        else:
+            result = self.recorder.call([
+                *self.openshell, "sandbox", "exec", "-n", self.args.sandbox,
+                "--no-tty", "--no-login-shell", "--", "sh", "-c", shell,
+            ], timeout=timeout or self.args.timeout, hidden_output=hidden_output)
         if not allow_failure:
-            require_exit(result, "sandbox exec")
+            label = ("container oc exec" if getattr(self.args, "container_direct_exec", False)
+                     else "sandbox exec")
+            require_exit(result, label)
         return result
 
     def list_jobs(self) -> list[dict[str, Any]]:
         if self.args.client == "gateway-rpc":
             result = self.rpc_call("cron.list", {"includeDisabled": True}, hidden_output=True)
             return parse_job_listing(result.stdout)
-        result = self.remote("export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state "
-                             "TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; "
-                             "openclaw automations list --all --json", hidden_output=True)
+        result = self.openclaw_cli(["openclaw", "automations", "list", "--all", "--json"],
+                                   hidden_output=True)
         return parse_job_listing(result.stdout)
 
     def check_identity_and_versions(self) -> None:
@@ -1003,6 +1049,21 @@ class LiveRegression:
         require_exit(version, "openshell version")
         self.report["versions"]["openshell"] = version.stdout.strip()
         self.persist()
+        if self.args.backend == "container" and self.args.container_direct_exec:
+            if self.args.client == "browser-agent":
+                raise InconclusiveCase(
+                    "browser-agent checks need the external Gateway Route and browser authorization")
+            pods = self.container_pods()
+            self.container_exec_pod = container_agent_pod_name(pods, self.args.sandbox)
+            self.report["access_path"] = (
+                "oc exec inside the Agent Sandbox; external OpenShell client authorization is not tested")
+            self.remote_ready = True
+            self.inspect_container_runtime(pods)
+            claw = self.openclaw_cli(["openclaw", "--version"])
+            require_exit(claw, "container OpenClaw version")
+            self.report["versions"]["openclaw"] = claw.stdout.strip()
+            self.persist()
+            return
         if self.args.backend == "container" and self.args.phase == "owner-inspection":
             pods = self.container_pods()
             pod_name = container_agent_pod_name(pods, self.args.sandbox)
@@ -1032,14 +1093,13 @@ class LiveRegression:
                 self.report["image_digests"], image_digests(sandbox_data))
             self.report["runtime_image_digest_evidence"] = (
                 "recorded" if self.report["image_digests"] else "no immutable digest exposed by sandbox metadata")
-        claw = self.remote("export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state "
-                           "TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; openclaw --version")
+        claw = self.openclaw_cli(["openclaw", "--version"])
         require_exit(claw, "OpenClaw version")
         self.report["versions"]["openclaw"] = claw.stdout.strip()
         self.persist()
 
-    def inspect_container_runtime(self) -> None:
-        parsed = self.container_pods()
+    def inspect_container_runtime(self, pods: dict[str, Any] | None = None) -> None:
+        parsed = pods if pods is not None else self.container_pods()
         failures, digests = verify_container_startup(parsed, self.expected_policy(), self.args.sandbox)
         generation = container_gateway_generation(parsed, self.args.sandbox)
         if not generation:
@@ -1258,7 +1318,8 @@ class LiveRegression:
         case = self.args.case
         def write_canary(key: str) -> str:
             try:
-                relative_path = Path(self.canaries[key]).relative_to(OPENCLAW_WORKSPACE).as_posix()
+                relative_path = Path(self.canaries[key]).relative_to(
+                    self.openclaw_workspace).as_posix()
             except ValueError as exc:
                 raise RegressionError("script canary must be inside the OpenClaw workspace") from exc
             marker = f"A7194_{self.run_id}_{key}"
@@ -1329,9 +1390,7 @@ class LiveRegression:
             return gateway_rpc_create(self.job_name, self.canaries["primary"], case=self.args.case,
                                       script=self.fixture_source(), session=self.args.session)
         if self.args.case in {"trigger", "condition"}:
-            help_result = self.remote("export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state "
-                                      "TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; "
-                                      "openclaw automations create --help")
+            help_result = self.openclaw_cli(["openclaw", "automations", "create", "--help"])
             require_exit(help_result, "OpenClaw automation help")
             if "--trigger-script" not in help_result.stdout:
                 raise InconclusiveCase("OpenClaw CLI does not expose --trigger-script")
@@ -1340,18 +1399,14 @@ class LiveRegression:
 
     def invoke_openclaw(self, args: Sequence[str], *, allow_failure: bool = False,
                         timeout: int | None = None) -> Result:
-        inner = "export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state " \
-                "TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; " + shlex.join(args)
-        return self.remote("set -o pipefail; " + inner, allow_failure=allow_failure, timeout=timeout)
+        return self.openclaw_cli(args, allow_failure=allow_failure, timeout=timeout)
 
     def rpc_call(self, method: str, params: dict[str, Any], *, allow_failure: bool = False,
                  timeout: int | None = None, hidden_output: bool = False) -> Result:
         args = ["openclaw", "gateway", "call", method, "--params",
                 json.dumps(params, separators=(",", ":")), "--json"]
-        inner = "export OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state " \
-                "TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0; " + shlex.join(args)
-        return self.remote("set -o pipefail; " + inner, allow_failure=allow_failure,
-                           timeout=timeout, hidden_output=hidden_output)
+        return self.openclaw_cli(args, allow_failure=allow_failure, timeout=timeout,
+                                 hidden_output=hidden_output)
 
     def command_case(self) -> None:
         phase = self.args.phase
@@ -1893,6 +1948,12 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--runtime-image-digest must use sha256:<64 lowercase hex>")
     if args.context != EXPECTED_CONTEXT:
         parser.error(f"--context must target the approved APPENG-7194 cluster: {EXPECTED_CONTEXT}")
+    if args.container_direct_exec and args.backend != "container":
+        parser.error("--container-direct-exec requires --backend container")
+    if args.backend == "container" and args.phase != "owner-inspection" and not args.expected_gate_digest:
+        parser.error("container live cases require --expected-gate-digest")
+    if args.container_direct_exec and args.client == "browser-agent":
+        parser.error("browser-agent cases cannot use --container-direct-exec")
     requested_session = args.session
     if args.case == "system-event":
         if requested_session not in (None, "main"):
@@ -1928,7 +1989,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             parser.error("saved-job default/revoked phase requires --job-id")
         if not args.canary_path:
             parser.error("saved-job default/revoked phase requires --canary-path from opt-in evidence")
-        if not re.fullmatch(r"/sandbox/\.openclaw/workspace/a7194-[A-Za-z0-9_-]+/canary", args.canary_path):
+        workspace_root = re.escape(openclaw_paths(args.backend)[2])
+        if not re.fullmatch(rf"{workspace_root}/a7194-[A-Za-z0-9_-]+/canary", args.canary_path):
             parser.error("--canary-path must be a recorded APPENG-7194 path under the OpenClaw workspace")
     if args.case == "saved-job" and args.phase not in {
             "default-policy", "explicit-opt-in", "revoked-opt-in"}:

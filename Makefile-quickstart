@@ -645,6 +645,7 @@ test-host-automations-live: ## Run one recorded APPENG-7194 case against a provi
 		$(if $(HOST_AUTOMATION_OWNER_SUBJECT),--owner-subject "$(HOST_AUTOMATION_OWNER_SUBJECT)") \
 		$(if $(HOST_AUTOMATION_EXPECTED_GATE_DIGEST),--expected-gate-digest "$(HOST_AUTOMATION_EXPECTED_GATE_DIGEST)") \
 		$(if $(HOST_AUTOMATION_EXPECTED_POLICY),--expected-policy "$(HOST_AUTOMATION_EXPECTED_POLICY)") \
+		$(if $(filter true,$(HOST_AUTOMATION_CONTAINER_DIRECT_EXEC)),--container-direct-exec) \
 		$(foreach digest,$(HOST_AUTOMATION_RUNTIME_IMAGE_DIGESTS),--runtime-image-digest "$(digest)") \
 		$(if $(filter true,$(HOST_AUTOMATION_PRESERVE_JOB)),--preserve-job)
 

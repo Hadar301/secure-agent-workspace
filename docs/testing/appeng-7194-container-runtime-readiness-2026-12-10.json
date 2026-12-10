@@ -1,0 +1,181 @@
+{
+  "ticket": "APPENG-7194",
+  "started_at": "2026-12-10T10:34:46Z",
+  "finished_at": "2026-12-10T10:44:34Z",
+  "implementation_branch": "codex/appeng-7194-regression",
+  "upstream_main": "a01416feebca5ddacb195adee435266177e6f219",
+  "cluster_context": "<provided-context>",
+  "cluster_identity": "admin",
+  "workspace": "a7194-ct",
+  "namespace": "saw-a7194-ct",
+  "openshell_cli_version": "0.1.10",
+  "applications": [
+    {
+      "name": "portal-ws-a7194-ct",
+      "sync": "Synced",
+      "health": "Healthy",
+      "revision": "72dae463b22d9664e5fa39e5db6e5803498239d2"
+    },
+    {
+      "name": "saw-a7194-ct",
+      "sync": "Synced",
+      "health": "Healthy",
+      "revision": "72dae463b22d9664e5fa39e5db6e5803498239d2"
+    },
+    {
+      "name": "saw-a7194-ct-bom",
+      "sync": "Synced",
+      "health": "Healthy",
+      "revision": "72dae463b22d9664e5fa39e5db6e5803498239d2"
+    }
+  ],
+  "pods": [
+    {
+      "name": "a7194-ct-gateway-0",
+      "ready": true,
+      "phase": "Running",
+      "image_id": "quay.io/opendatahub/odh-openshell-gateway@sha256:d679f9256cb20dad3a16cd579cc8b1d2ec12fe9e74da509cc08d673297799e78"
+    },
+    {
+      "name": "default--notebook",
+      "ready": true,
+      "phase": "Running",
+      "image_id": "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
+    }
+  ],
+  "runtime_identity": {
+    "uid": 1001060000,
+    "gid": 1001060000,
+    "supplemental_groups": [1001060000],
+    "fs_group": 1001060000,
+    "fs_group_change_policy": "OnRootMismatch"
+  },
+  "mounts": {
+    "workspace_pvc": "workspace-a7194-ct-9d631774",
+    "workspace_mount": "/sandbox/workspace",
+    "openclaw_home_is_volume_mount": false
+  },
+  "image_home_probe": {
+    "path": "/sandbox/.openclaw",
+    "uid": 1000,
+    "gid": 1000,
+    "mode": "0700",
+    "active_runtime_path": false
+  },
+  "active_runtime_config": {
+    "startup_source_revision": "72dae463b22d9664e5fa39e5db6e5803498239d2",
+    "home": "/sandbox/workspace",
+    "config_path": "/sandbox/workspace/.openclaw/openclaw.json",
+    "uid": 1001060000,
+    "gid": 1001060000,
+    "mode": "0600",
+    "readable": true,
+    "writable": true,
+    "contents_read": false
+  },
+  "runner_path_fix": {
+    "status": "implemented locally",
+    "container_home": "/sandbox/workspace",
+    "container_config": "/sandbox/workspace/.openclaw/openclaw.json",
+    "container_agent_workspace": "/sandbox/workspace/project",
+    "vm_paths_preserved": true,
+    "deployed": false
+  },
+  "gateway_client": {
+    "registered_locally": false,
+    "route_count_in_workspace_namespace": 0,
+    "sandbox_list_exit_code": 1,
+    "sandbox_list_error": "Unknown gateway 'a7194-ct'"
+  },
+  "automation_request_sent": false,
+  "job_ids": [],
+  "canary_results": {},
+  "status": "blocked",
+  "assessment": "The earlier EACCES probe used the image home, not the active container config. The deployed runtime config is readable and writable. The runner used VM paths for container cases; that path mismatch is fixed locally. Live automation remains blocked because the configured OpenShell CLI has no a7194-ct Gateway registration and the Gateway Route remains deferred.",
+  "commands": [
+    {
+      "command": "oc --context=<provided-context> whoami",
+      "exit_code": 0,
+      "stdout": "admin",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get application -n vp-gitops portal-ws-a7194-ct saw-a7194-ct saw-a7194-ct-bom -o custom-columns=NAME,SYNC,HEALTH,REVISION",
+      "exit_code": 0,
+      "stdout": "All three Applications are Synced and Healthy at 72dae463b22d9664e5fa39e5db6e5803498239d2.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get pods -n saw-a7194-ct -o custom-columns=NAME,PHASE,READY,IMAGEID",
+      "exit_code": 0,
+      "stdout": "Gateway and default--notebook are Running and Ready. Notebook image digest: sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> exec default--notebook -n saw-a7194-ct -c agent -- id",
+      "exit_code": 0,
+      "stdout": "uid=1001060000 gid=1001060000 groups=1001060000",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get pod default--notebook -n saw-a7194-ct -o jsonpath=<security-context-and-volume-mounts>",
+      "exit_code": 0,
+      "stdout": "runAsUser=1001060000; runAsGroup=1001060000; fsGroup=1001060000; supplementalGroupsPolicy=Strict; workspace PVC mounted at /sandbox/workspace; no /sandbox/.openclaw volume mount.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> exec default--notebook -n saw-a7194-ct -c agent -- stat -c '%u:%g %a' /sandbox/.openclaw",
+      "exit_code": 0,
+      "stdout": "1000:1000 700",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> exec default--notebook -n saw-a7194-ct -c agent -- stat -c '%u:%g %a' /sandbox/.openclaw/openclaw.json",
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "Permission denied; this is not the active container config path"
+    },
+    {
+      "command": "oc --context=<provided-context> exec default--notebook -n saw-a7194-ct -c agent -- stat -c '%u:%g %a' /sandbox/workspace/.openclaw/openclaw.json",
+      "exit_code": 0,
+      "stdout": "1001060000:1001060000 600",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> exec default--notebook -n saw-a7194-ct -c agent -- sh -c 'test -r <config> && test -w <config>'",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": "git show 72dae463b22d9664e5fa39e5db6e5803498239d2:kubernetes-runtime/saw_kubernetes/openclaw.sh | sed -n '3,4p'",
+      "exit_code": 0,
+      "stdout": "HOME and OPENCLAW_HOME are /sandbox/workspace; OPENCLAW_CONFIG_PATH is /sandbox/workspace/.openclaw/openclaw.json.",
+      "stderr": ""
+    },
+    {
+      "command": "oc --context=<provided-context> get routes -n saw-a7194-ct -o name",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "No resources found in saw-a7194-ct namespace."
+    },
+    {
+      "command": "openshell gateway list",
+      "exit_code": 0,
+      "stdout": "a7194-ct is not registered in the local CLI.",
+      "stderr": ""
+    },
+    {
+      "command": "openshell --gateway a7194-ct --workspace default sandbox list --names",
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "Unknown gateway 'a7194-ct'."
+    }
+  ],
+  "notes": [
+    "No OpenClaw config content, environment variable, Kubernetes Secret, credential, or token was read.",
+    "No ownership, mode, Gateway Route, registration, or Argo configuration was changed.",
+    "The previous EACCES result was caused by checking the inactive image home.",
+    "No host-automation command was sent. The active live matrix remains open because the local OpenShell CLI cannot reach this Gateway."
+  ]
+}

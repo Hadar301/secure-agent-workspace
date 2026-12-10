@@ -13,8 +13,10 @@ identity file matches the protected enrollment input. The expected digest now
 uses the gate implementation from `9c7b91e`; it matches the deployed tree.
 No container automation case has passed. Criterion 7 is deferred because it
 needs a Gateway Route and an OpenShell `operator.admin` role.
-The in-pod OpenClaw CLI also cannot read its config under the current
-directory ownership. This is an access failure, not a policy result.
+An earlier config probe checked `/sandbox/.openclaw`, but the active container
+config is `/sandbox/workspace/.openclaw/openclaw.json` and is readable by the
+runtime UID. The live runner used VM paths for container cases. A local fix now
+selects the container home and workspace paths; it has not been deployed.
 
 - Evidence date: 2026-12-10
 - Implementation branch: `codex/appeng-7194-regression`
@@ -23,7 +25,8 @@ directory ownership. This is an access failure, not a policy result.
 - Container pin GitOps commit: `a5b99f2c1805a65016a9b523cf8cb14bd1a87d02`
 - Live test runner commit: `982e746104d96221ed7fc5d34b851c7ccf45e025`
 - Latest container owner runner commit: `7b26d8230239c5ccae8ea335d91559dca6ad9081`
-- Base: `upstream/main` at `2faed89361a96e2aace2fb8e5e38f7cca5844824`
+- Historical live-test base: `upstream/main` at `2faed89361a96e2aace2fb8e5e38f7cca5844824`
+- Current branch base after refresh: `upstream/main` at `a01416feebca5ddacb195adee435266177e6f219`
 - Final VM source pin: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Temporary opt-in source pin: `dd68bfc549d2de77bb9fe6f04f92d68409ccd49b`
 - Temporary opt-in GitOps commit: `6f26f93e11dbbfc7298692c747d8eb660ea2d0e8`
@@ -55,6 +58,37 @@ and the passing rerun is kept in
 The runner treats authentication, parsing, transport, timeout, incomplete
 scan, and cleanup errors as failures. They cannot count as a successful
 refusal.
+
+## Main refresh and container readiness
+
+On 2026-12-10, `origin/main` and `upstream/main` both advanced to
+`a01416feebca5ddacb195adee435266177e6f219`. The feature branch rebased onto
+that commit without conflicts. After the container path correction, the
+runner, installer, and runtime suites passed 97 tests; two process-tree tests
+skipped on macOS. The Linux process-tree check passed separately. The chart
+and Make interface lint checks passed. The refreshed branch has not been
+deployed to the cluster.
+
+The live notebook and Gateway Pods are Running and Ready. The three container
+Applications remain Synced and Healthy at
+`72dae463b22d9664e5fa39e5db6e5803498239d2`; the notebook runs image digest
+`sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686`.
+The live chart revision sets the active config path to
+`/sandbox/workspace/.openclaw/openclaw.json`. It belongs to the assigned UID,
+has mode `0600`, and passed read/write checks. The earlier EACCES probe used
+the base image path and does not show an active config failure.
+
+The regression runner had VM paths for both backends. The local fix uses the
+container home `/sandbox/workspace` and canary workspace
+`/sandbox/workspace/project`. Focused tests pass. The local OpenShell CLI still
+has no `a7194-ct` Gateway registration, and there is no Gateway Route in the
+workspace namespace. The runner now has an explicit `--container-direct-exec`
+mode. It runs the OpenClaw CLI inside the selected Agent Sandbox Pod through
+the explicit cluster context. This can test the OpenClaw policy paths without
+the Route. It does not test external OpenShell client authorization or
+criterion 7. No route or role changed. The read-only readiness record is in
+[`container runtime readiness`](appeng-7194-container-runtime-readiness-2026-12-10.md)
+and its [JSON evidence](appeng-7194-container-runtime-readiness-2026-12-10.json).
 
 ## Cluster and workspace
 
@@ -185,11 +219,13 @@ supervisor model. The current verifier searches the Pod spec for
 `exec openclaw gateway run`; the live Pod spec contains only the
 `openshell-sandbox --bootstrap` wrapper.
 
-An `oc exec` version and help check succeeded. An `oc exec` job-list request
-failed with `EACCES` while reading `/sandbox/.openclaw/openclaw.json`. This is
-an access failure, not a kill-switch refusal. We did not change workspace file
-ownership. No automation case ran through the external CLI or direct Gateway
-RPC. Redacted task and runtime evidence is in
+An early `oc exec` job-list request did not set the deployed OpenClaw home.
+The CLI looked for `/sandbox/.openclaw/openclaw.json` and returned `EACCES`
+before it reached the Gateway. This is not a policy result. A later check used
+the active config path `/sandbox/workspace/.openclaw/openclaw.json` and listed
+one job without exposing its details. No job was created by that list check.
+No automation case ran through the external CLI or direct Gateway RPC at that
+time. Redacted task and runtime evidence is in
 [`container recovery evidence`](appeng-7194-container-recovery-2026-12-09.json).
 
 ## Container owner-side checks
@@ -357,18 +393,20 @@ historical process evidence is available.
   is needed for CLI, direct Gateway RPC, and browser-agent cases in criterion
   7. The cluster `admin` identity does not grant the separate OpenShell
   `operator.admin` role. The browser UI still reports browsing-only access.
-- The in-pod CLI cannot read `/sandbox/.openclaw/openclaw.json`. The agent and
-  Gateway run as UID `1001060000`; `/sandbox/.openclaw` belongs to UID/GID
-  `1000:1000` with mode `0700`. The request fails with `EACCES` before it
-  reaches OpenClaw. This cannot count as a refusal. See the
-  [redacted access evidence](appeng-7194-container-cli-access-check-2026-12-10.json)
+- The earlier `EACCES` result came from checking `/sandbox/.openclaw`, not the
+  active container config. The active config is readable and writable by the
+  assigned UID. The old access record is marked superseded in the
+  [path-check evidence](appeng-7194-container-cli-access-check-2026-12-10.json)
   and its [summary](appeng-7194-container-cli-access-check-2026-12-10.md).
-  No file contents or permissions were changed.
+- The local runner now selects backend-specific OpenClaw home, config, and
+  workspace paths. Focused tests pass, but this runner fix is not deployed. The
+  local OpenShell CLI still lacks an `a7194-ct` Gateway registration; the Route
+  stays deferred. See the
+  [readiness summary](appeng-7194-container-runtime-readiness-2026-12-10.md).
 - The browser UI now has a pending device approval request. The user approved
-  this exact device, but the documented `openclaw devices approve` command
-  failed with `EACCES` while reading `/sandbox/.openclaw/openclaw.json`. We did
-  not change file ownership or grant device access. Browser-agent tests remain
-  open.
+  this exact device. The earlier approval command used the VM home path and
+  did not process the request. Device approval and browser-agent tests remain
+  open with criterion 7.
 - The current live runner cannot submit container automation cases through the
   external OpenShell CLI until the documented passthrough Route is enabled. The
   owner-side read-only checks use `oc exec` and do not depend on that Route.
@@ -410,5 +448,12 @@ UV_CACHE_DIR=/private/tmp/appeng-7194-uv-cache uv run --locked --group dev pytes
 After the container recovery, the focused installer test file passed 12 tests
 and skipped its 2 `/proc` tests on macOS. The earlier Linux Python 3.12 run
 passed those same two process-tree tests.
+
+On 2026-12-10, after the main refresh and container path correction, the
+affected runner, installer, and runtime suites passed 97 tests; two
+`/proc` tests skipped on macOS. The corrected runner suite passed 76 tests.
+The two process-tree tests passed in an ephemeral Linux Python 3.12 container.
+`make lint` passed 148 Make interface tests, chart lint, rendered-shell checks,
+and shell syntax checks with GNU Make selected in `PATH`.
 
 This evidence does not mark APPENG-7194 complete.
