@@ -7,13 +7,12 @@ workspace. On 2026-12-10, Argo pinned its three workspace Applications to the
 container-enabled revision `72dae463b22d9664e5fa39e5db6e5803498239d2`. Argo
 reports them Synced and Healthy. The shared RHDH Application remains on
 `codex/197-vm-review-test`; the VM Applications remain pinned to
-`9c7b91e`. The post-pin container owner check passed process ancestry and
-startup checks, but the live gate digest still differs from the expected
-source/profile digest. The five non-identity gate files match implementation
-commit `9c7b91e`; the identity input remains unverified. No container
-automation case has passed. Criterion 7 is deferred because it needs a Gateway
-Route and an OpenShell `operator.admin` role. The owner-side checks in
-criterion 8 can run without those changes.
+`9c7b91e`. The container owner check passed process ancestry, startup, mount,
+and digest checks. A non-disclosing comparison confirmed that the live
+identity file matches the protected enrollment input. The expected digest now
+uses the gate implementation from `9c7b91e`; it matches the deployed tree.
+No container automation case has passed. Criterion 7 is deferred because it
+needs a Gateway Route and an OpenShell `operator.admin` role.
 
 - Evidence date: 2026-12-10
 - Implementation branch: `codex/appeng-7194-regression`
@@ -217,15 +216,17 @@ The matching gate preparation Job
 `2026-12-09T19:18:29Z`. This supports setup readiness. It does not count as an
 automation test or `saw-apply` pass.
 
-The independently computed live gate digest was
+The independently computed live gate digest is
 `sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468`.
-The supplied expected digest was
-`sha256:35d78daca9317e6cc6be7eb2eb9c1c57ff89890d45b4b9e0cbd01fff641e839e`.
 The live identity uses profile sandbox `notebook`; its Kubernetes resource is
-named `default--notebook`. The five non-identity files match the source at
-implementation commit `9c7b91e`: `tool-actions.yaml`, `plugin/package.json`,
-`plugin/openclaw.plugin.json`, `plugin/index.js`, and `plugin/tool-gate.mjs`.
-Their expected and live SHA-256 values match:
+named `default--notebook`. A non-disclosing hash comparison confirmed that the
+live `identity.json` matches the identity built from the protected enrollment
+input. The subject and file contents were not reported.
+
+The five non-identity files match the gate implementation at commit `9c7b91e`:
+`tool-actions.yaml`, `plugin/package.json`, `plugin/openclaw.plugin.json`,
+`plugin/index.js`, and `plugin/tool-gate.mjs`. Their expected and live SHA-256
+values match:
 
 | Gate file | SHA-256 |
 |---|---|
@@ -237,9 +238,23 @@ Their expected and live SHA-256 values match:
 
 The live tree has `identity.json` and the allowed `relay-proof` file. It has
 no other files. The container runner now maps the Kubernetes name to the
-profile key before it builds a future expected digest. The owner identity file
-was not compared with the protected enrollment source. We did not read or
-report the owner subject. This digest result remains unresolved.
+profile key before it builds an expected digest. The first post-pin check used
+the container chart revision as the gate source. That produced the wrong
+expected digest, `sha256:35d78daca9317e6cc6be7eb2eb9c1c57ff89890d45b4b9e0cbd01fff641e839e`.
+The live files match the gate implementation at `9c7b91e`, so we rebuilt the
+expected bundle from that exact source and the protected enrollment input.
+The gate Job had no receipt key or harness rules. Its browser relay proof is an
+excluded auxiliary file. The rebuilt digest matches the deployed tree. The
+earlier failed check is preserved as
+[`evidence 9c54592b9cee`](appeng-7194-container-owner-inspection-owner-checks-9c54592b9cee.json);
+it used the wrong expected-source revision and is not a pass.
+
+The corrected owner inspection passed all applicable container checks. The
+report is
+[`evidence 4a7305e225cc`](appeng-7194-container-owner-inspection-owner-checks-4a7305e225cc.json)
+([summary](appeng-7194-container-owner-inspection-owner-checks-4a7305e225cc.md)).
+The non-disclosing identity and source-digest comparison is in
+[`identity digest evidence`](appeng-7194-container-identity-digest-check-2026-12-10.json).
 The initial source-pin recheck found the three container workspace Argo
 Applications at branch revision `ed4815fbd0c3fe5c68e36e52a14130fd04b1b779`.
 The container-enablement charts are not present in implementation commit
@@ -250,25 +265,17 @@ The container-enablement charts are not present in implementation commit
 Application remains on branch `codex/197-vm-review-test` and is Synced and
 Healthy at the pin commit. The three container Applications are Synced and
 Healthy at `72dae...`; the four VM Applications remain Synced and Healthy at
-`9c7b91e`. This pin records the container-enabled chart source. It does not
-prove that the full trusted gate tree matches the source/profile digest.
+`9c7b91e`. This pin records the container-enabled chart source. The trusted
+gate digest check uses implementation source `9c7b91e`, whose files match the
+live gate tree. The full digest now matches.
 
-The latest post-pin owner check is
-[`evidence 9c54592b9cee`](appeng-7194-container-owner-inspection-owner-checks-9c54592b9cee.json)
-([summary](appeng-7194-container-owner-inspection-owner-checks-9c54592b9cee.md)).
-It passed process ancestry, container startup, and trusted mount checks. The
-observed tree digest remained `sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468`,
-while the expected source/profile digest was
-`sha256:35d78daca9317e6cc6be7eb2eb9c1c57ff89890d45b4b9e0cbd01fff641e839e`.
-The five non-identity gate files still match `9c7b91e`, but the owner identity
-file was not compared with the protected enrollment source. The digest result
-remains unresolved. The
-first container owner report is
+The first container owner report is
 [`evidence e6802a78abcf`](appeng-7194-container-owner-inspection-owner-checks-e6802a78abcf.json).
-The latest rerun is
+The earlier post-pin rerun is
 [`evidence 2136e0dcc51a`](appeng-7194-container-owner-inspection-owner-checks-2136e0dcc51a.json).
 It adds the separate supervisor image digest and the completed gate preparation
-Job. The trusted tree digest still fails to match.
+Job, but uses the wrong expected-source revision. The corrected passing rerun
+is linked above. These earlier failures remain in the record.
 The earlier DNS failure [`a6dd60b05655`](appeng-7194-container-owner-inspection-owner-checks-a6dd60b05655.json),
 Pod selection failure [`d0c4b3aa980b`](appeng-7194-container-owner-inspection-owner-checks-d0c4b3aa980b.json),
 and PVC name failure [`3daef43f3445`](appeng-7194-container-owner-inspection-owner-checks-3daef43f3445.json)
@@ -348,12 +355,6 @@ historical process evidence is available.
   is needed for CLI, direct Gateway RPC, and browser-agent cases in criterion
   7. The cluster `admin` identity does not grant the separate OpenShell
   `operator.admin` role. The browser UI still reports browsing-only access.
-- Container owner checks are partial. Process ancestry, startup, PVC source,
-  read-only mount, ownership, and file modes passed. The full digest does not
-  match. The five non-identity files match implementation commit `9c7b91e`;
-  the owner identity file remains unchecked against the protected enrollment
-  source. Keep criterion 8 open until the full source/profile digest is
-  verified.
 - The browser UI now has a pending device approval request. The user approved
   this exact device, but the documented `openclaw devices approve` command
   failed with `EACCES` while reading `/sandbox/.openclaw/openclaw.json`. We did
@@ -364,10 +365,9 @@ historical process evidence is available.
   owner-side read-only checks use `oc exec` and do not depend on that Route.
 - The container workspace pin is in place. Argo reports all three `a7194-ct`
   Applications Synced and Healthy at `72dae463b22d9664e5fa39e5db6e5803498239d2`.
-  The shared RHDH Application remains on its current test branch. The pin does
-  not resolve the trusted tree digest mismatch or verify the owner identity
-  input. The deployed gate files and runtime images have separate hash or
-  digest evidence.
+  The shared RHDH Application remains on its current test branch. The pin
+  keeps the container chart source separate from the gate implementation
+  source at `9c7b91e`. Both have recorded revisions and digest evidence.
 - The legacy `--precheck` option is unsupported and is no longer used by the runner. The PR 179 case maps to the supported `--trigger-script` condition path above; this tests Gateway-hosted condition execution, not a shell pre-command.
 - The report does not claim ticket completion while these gaps remain.
 

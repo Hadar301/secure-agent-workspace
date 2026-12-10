@@ -1,0 +1,33 @@
+{
+  "ticket": "APPENG-7194",
+  "started_at": "2026-12-10T08:47:02.425752Z",
+  "finished_at": "2026-12-10T08:47:06.377092Z",
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "workspace_registration": "a7194-ct",
+  "runtime_workspace": "default",
+  "profile_sandbox": "notebook",
+  "runtime_sandbox": "default--notebook",
+  "gate_preparation_job": "gate-9d631774107f4b20-5acf6c3554",
+  "gate_source_commit": "9c7b91e74798d51db0333ab735dc67a3db84dd97",
+  "bundle_inputs": {
+    "receipt_key_configured": false,
+    "harness_rules_applied": false,
+    "browser_proof_auxiliary_present": true
+  },
+  "secret_source": "saw-portal/saw-portal-container-sites (data held in memory only)",
+  "secret_values_persisted": false,
+  "identity_matches_enrollment": true,
+  "expected_tree_digest": "sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468",
+  "observed_tree_digest": "sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468",
+  "tree_digest_matches": true,
+  "mismatched_core_files": [],
+  "missing_core_files": [],
+  "unexpected_core_files": [],
+  "special_paths": [],
+  "status": "passed",
+  "notes": [
+    "The enrollment subject and identity file contents were not written to this report.",
+    "The protected Secret, Job, and identity file outputs were captured only in process memory.",
+    "The digest uses the repository tree algorithm and implementation source listed above."
+  ]
+}
