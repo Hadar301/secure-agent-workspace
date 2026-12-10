@@ -1,6 +1,7 @@
 sawUsers:
   workspaceRevisions:
     a7194-vm: 9c7b91e74798d51db0333ab735dc67a3db84dd97
+    a7194-ct: 72dae463b22d9664e5fa39e5db6e5803498239d2
 
 # Keep owner subjects and runtime identifiers in the cluster Secret. This
 # public Pattern values file only names the Secret consumed by RHDH.
