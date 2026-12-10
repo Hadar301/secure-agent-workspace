@@ -361,6 +361,9 @@ def test_container_startup_checks_selected_agent_sandbox_and_pinned_runtime_imag
     assert live.container_gate_mount_facts(pods, "default--notebook") == {
         "claimName": "saw-gate-a7194-ct-9d631774", "readOnly": True,
     }
+    assert live.container_profile_sandbox("default", "default--notebook") == "notebook"
+    with pytest.raises(live.RegressionError):
+        live.container_profile_sandbox("other", "default--notebook")
 
 
 def test_container_startup_rejects_missing_gateways_incomplete_lists_and_failed_bootstrap():

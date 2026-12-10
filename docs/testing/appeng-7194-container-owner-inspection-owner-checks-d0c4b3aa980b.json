@@ -1,0 +1,123 @@
+{
+  "backend": "container",
+  "canaries": {},
+  "case": "owner-checks",
+  "cleanup": {
+    "attempted": false,
+    "errors": []
+  },
+  "client": "cli",
+  "cluster_identity": "admin",
+  "commands": [
+    {
+      "argv": [
+        "git",
+        "branch",
+        "--show-current"
+      ],
+      "duration_seconds": 0.035,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T07:00:05Z",
+      "started_at": "2026-12-10T07:00:05Z",
+      "stderr": "",
+      "stdout": "codex/appeng-7194-regression\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "git",
+        "status",
+        "--porcelain",
+        "--",
+        "Makefile-quickstart",
+        "scripts/ci/host_automation_regression.py",
+        "scripts/openshell-saw-restart.sh",
+        "scripts/openshell-saw-vm-ssh.sh",
+        "tests/scripts/test_host_automation_regression.py",
+        "tests/installer/test_gateway_host_automations.py",
+        "tests/kubernetes_runtime/test_host_automations.py",
+        "docs/testing/appeng-7194.md"
+      ],
+      "duration_seconds": 0.039,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T07:00:05Z",
+      "started_at": "2026-12-10T07:00:05Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "whoami"
+      ],
+      "duration_seconds": 0.553,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T07:00:06Z",
+      "started_at": "2026-12-10T07:00:05Z",
+      "stderr": "",
+      "stdout": "admin\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--version"
+      ],
+      "duration_seconds": 0.423,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T07:00:06Z",
+      "started_at": "2026-12-10T07:00:06Z",
+      "stderr": "",
+      "stdout": "openshell 0.1.10\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "pods",
+        "-n",
+        "saw-a7194-ct",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 1.42,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T07:00:08Z",
+      "started_at": "2026-12-10T07:00:06Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 138917,
+      "stdout_sha256": "4e7d2a53b6740e62bab734fd43d3127b88582a0aea604d52377818432ef9e11c",
+      "timed_out": false
+    }
+  ],
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "errors": [
+    "RegressionError: expected one Pod for Sandbox default--notebook, found 2"
+  ],
+  "finished_at": "2026-12-10T07:00:08Z",
+  "gateway": "a7194-ct",
+  "image_digests": [],
+  "job_ids": [],
+  "namespace": "saw-a7194-ct",
+  "owner_checks": {},
+  "phase": "owner-inspection",
+  "run_id": "d0c4b3aa980b",
+  "sandbox": "default--notebook",
+  "session": "not-applicable",
+  "source_commit": "27807e35133bc9674255d9e1329035feaf2e6d7f",
+  "started_at": "2026-12-10T07:00:05Z",
+  "status": "failed",
+  "ticket": "APPENG-7194",
+  "updated_at": "2026-12-10T07:00:08Z",
+  "versions": {
+    "openshell": "openshell 0.1.10"
+  },
+  "workspace": "default"
+}

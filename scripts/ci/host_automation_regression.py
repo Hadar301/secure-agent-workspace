@@ -178,6 +178,14 @@ def container_gate_volume_matches(claim_name: Any, registration: str) -> bool:
             and re.fullmatch(rf"saw-gate-{re.escape(registration)}-[a-f0-9]{{8}}", claim_name) is not None)
 
 
+def container_profile_sandbox(workspace: str, sandbox_resource: str) -> str:
+    """Map a Kubernetes Sandbox name to its profile sandbox key."""
+    prefix = f"{workspace}--"
+    if not sandbox_resource.startswith(prefix) or not sandbox_resource[len(prefix):]:
+        raise RegressionError("container Sandbox name does not match its profile workspace")
+    return sandbox_resource[len(prefix):]
+
+
 def verify_gateway_probe(value: Any, expected_policy: str, backend: str = "vm") -> list[str]:
     """Check a structured owner probe. Empty or partial scans always fail."""
     failures: list[str] = []
@@ -1570,6 +1578,9 @@ class LiveRegression:
         if self.args.case != "owner-checks":
             raise RegressionError("owner-inspection phase requires --case owner-checks")
         expected_digest = self.expected_gate_digest()
+        if self.args.backend == "container":
+            self.report["owner_checks"]["profile_sandbox_name"] = container_profile_sandbox(
+                self.args.workspace, self.args.sandbox)
         legacy_failures: list[str] = []
         if self.args.backend == "vm":
             legacy_failures = self.controlled_legacy_supervisor_test(expected_digest)
@@ -1631,7 +1642,9 @@ class LiveRegression:
         try:
             import saw_core  # type: ignore[import-not-found]
             identity = saw_core.tool_gate_identity(self.args.owner, self.args.owner_subject,
-                                                   self.args.workspace, self.args.sandbox)
+                                                   self.args.workspace,
+                                                   (container_profile_sandbox(self.args.workspace, self.args.sandbox)
+                                                    if self.args.backend == "container" else self.args.sandbox))
             _tree, _source, digest, _policy_hash = saw_core.tool_gate_bundle(
                 installer, identity,
                 supervisor=(saw_core.gateway_supervisor_script(self.expected_policy() == "on")

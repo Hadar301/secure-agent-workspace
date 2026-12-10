@@ -2,18 +2,19 @@
 
 **Status:** Incomplete. The VM matrix and VM owner checks have evidence. The PR
 179 `precheck` case maps to the supported `--trigger-script` condition path.
-RHDH task `b3945638-92f8-4e8a-949a-49590a94ade8` now reports `a7194-ct` ready,
-and both container sandboxes are Ready. No container automation case has
-passed. The Gateway Route is absent, and the browser UI grants browsing only.
-The user approved the temporary Route and browser admin access. The Route is
-still blocked because the owner-site Secret cannot be inspected under the
-workspace security rules. The browser pairing request is pending; the approved
-CLI command failed because it could not read the OpenClaw config.
+RHDH task `b3945638-92f8-4e8a-949a-49590a94ade8` created the container
+workspace. On 2026-12-10, the container process ancestry, startup, and gate
+mount checks passed. The live gate digest did not match the expected
+source/profile digest. The five non-identity gate files match the
+implementation commit. The identity input remains unverified. No container
+automation case has passed. The Gateway Route is deferred. It is a prerequisite
+for ticket criterion 7, not a separate ticket item. The owner-side checks in
+criterion 8 can run without that Route.
 
-- Evidence date: 2026-12-09
+- Evidence date: 2026-12-10
 - Implementation branch: `codex/appeng-7194-regression`
 - Implementation commit: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
-- Live test runner commit: `5d276ec652779eac2d3a5abc8556194d3800c8a1`
+- Live test runner commit: `982e746104d96221ed7fc5d34b851c7ccf45e025`
 - Base: `upstream/main` at `2faed89361a96e2aace2fb8e5e38f7cca5844824`
 - Final VM source pin: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
 - Temporary opt-in source pin: `dd68bfc549d2de77bb9fe6f04f92d68409ccd49b`
@@ -164,12 +165,12 @@ two UI Routes for this workspace. The OpenClaw UI reports `Connected`, but its
 Automations page says `Browsing only. Automation changes require
 operator.admin access.` No automation job or canary was created.
 
-An owner probe completed its process scan, but it did not pass the container
-owner checks. It found one OpenClaw Gateway process with parent PID `1`, no
-trusted supervisor process, and no `saw-gateway-supervise.sh` at the VM-specific
-trusted path. The probe reported policy `on` because that file was absent; this
-does not prove that the container kill switch is on. It found a read-only mount
-at `/sandbox/.saw/trusted` and recorded tree digest
+The first owner probe used the VM supervisor model. It found one OpenClaw
+Gateway process with parent PID `1`, but it could not identify the Agent
+Sandbox runtime or confirm the container kill switch. The probe reported
+policy `on` because the VM supervisor file was absent; that did not prove the
+container kill switch was on. It found a read-only mount at
+`/sandbox/.saw/trusted` and recorded tree digest
 `sha256:3c2a7512f8303a953847034a9fdb8edd88df6be926bfd5e24b6348adc476042b`.
 The container verifier must inspect the Agent Sandbox bootstrap and its
 supervisor model. The current verifier searches the Pod spec for
@@ -182,6 +183,64 @@ an access failure, not a kill-switch refusal. We did not change workspace file
 ownership. No automation case ran through the external CLI or direct Gateway
 RPC. Redacted task and runtime evidence is in
 [`container recovery evidence`](appeng-7194-container-recovery-2026-12-09.json).
+
+## Container owner-side checks
+
+The owner check ran on 2026-12-10 through the explicit cluster context as
+`admin`. It used `oc exec` inside the Agent Sandbox, so it did not need an
+external Gateway Route. The live gate claim was
+`saw-gate-a7194-ct-9d631774`. The Agent container mounted that PVC read-only at
+`/sandbox/.saw/trusted`; the live mount was read-only. The gate directory and
+files had the expected runtime owner and modes.
+
+The completed process scan found the running OpenClaw Gateway. Its parent
+chain reached the PID 1 OpenShell sandbox runtime. The Gateway had the default
+kill switch exactly once with value `1`. The scan returned its completion
+sentinel. The Agent Sandbox Pod used the compiled OpenShell bootstrap command,
+was Ready, and had a successful bootstrap init container. The image digests
+were `sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686`
+for the Agent container and
+`sha256:741df2416f00984feb6098c6d2a90022a0dccfff573aa7ce7697c07ac6833934`
+for the bootstrap init container.
+
+The independently computed live gate digest was
+`sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468`.
+The supplied expected digest was
+`sha256:35d78daca9317e6cc6be7eb2eb9c1c57ff89890d45b4b9e0cbd01fff641e839e`.
+The live identity uses profile sandbox `notebook`; its Kubernetes resource is
+named `default--notebook`. The five non-identity files match the source at
+implementation commit `9c7b91e`: `tool-actions.yaml`, `plugin/package.json`,
+`plugin/openclaw.plugin.json`, `plugin/index.js`, and `plugin/tool-gate.mjs`.
+Their expected and live SHA-256 values match:
+
+| Gate file | SHA-256 |
+|---|---|
+| `tool-actions.yaml` | `246a8baf44a2c29d7bc02376061d43610fa21bea95041054566d670c5c87615c` |
+| `plugin/package.json` | `53a2291d96305d403646d133b29af18f621c3090d378e97c385f9975420bde2d` |
+| `plugin/openclaw.plugin.json` | `f280cf557f55be06706888c96aab8c907f24dee1f9783fef26865438b13856ba` |
+| `plugin/index.js` | `e47e99e67245d6255fcabb42634cad7e569286b60939a16943bbd639d0a100fc` |
+| `plugin/tool-gate.mjs` | `5ee615273d9f5d5cc1ffa2aa0a7446c35898503e697edc9a5c494ade5287a2bf` |
+
+The live tree has `identity.json` and the allowed `relay-proof` file. It has
+no other files. The container runner now maps the Kubernetes name to the
+profile key before it builds a future expected digest. The owner identity file
+was not compared with the protected enrollment source. We did not read or
+report the owner subject. This digest result remains unresolved.
+The Argo Application reports revision
+`ed4815fbd0c3fe5c68e36e52a14130fd04b1b779` on branch
+`codex/197-vm-review-test`, not the implementation pin. This does not explain
+the digest result by itself. The
+container owner report is
+[`evidence e6802a78abcf`](appeng-7194-container-owner-inspection-owner-checks-e6802a78abcf.json).
+The earlier DNS failure [`a6dd60b05655`](appeng-7194-container-owner-inspection-owner-checks-a6dd60b05655.json),
+Pod selection failure [`d0c4b3aa980b`](appeng-7194-container-owner-inspection-owner-checks-d0c4b3aa980b.json),
+and PVC name failure [`3daef43f3445`](appeng-7194-container-owner-inspection-owner-checks-3daef43f3445.json)
+are retained. They are failed attempts, not passes.
+
+The legacy supervisor fixture is a controlled VM launch check. This container
+uses the Agent Sandbox runtime wrapper and has no VM supervisor file. The
+container report marks that check not applicable. The earlier controlled VM
+interval remains the evidence for the legacy supervisor criterion.
 
 ## VM test matrix
 
@@ -248,24 +307,24 @@ historical process evidence is available.
 
 ## Open gaps
 
-- Container matrix and owner checks remain open. The recovered workspace is
-  ready, but its Gateway Route is absent and its browser account cannot change
-  automations without `operator.admin`. The user approved both changes on
-  2026-12-09. A filtered read of the owner-site Secret was rejected by the
-  automatic approval review. No Secret value was read or displayed. We did not
-  change the Secret or Route. See
-  [`container access evidence`](appeng-7194-container-access-2026-12-09.json).
-  The container owner probe also assumes the VM supervisor file and does not
-  verify the Agent Sandbox launch path. Do not count these results as passes.
+- Container automation matrix remains open. The Gateway Route is deferred. It
+  is needed for CLI, direct Gateway RPC, and browser-agent cases in criterion
+  7. The cluster `admin` identity does not grant the separate OpenShell
+  `operator.admin` role. The browser UI still reports browsing-only access.
+- Container owner checks are partial. Process ancestry, startup, PVC source,
+  read-only mount, ownership, and file modes passed. The full digest does not
+  match. The five non-identity files match implementation commit `9c7b91e`;
+  the owner identity file remains unchecked against the protected enrollment
+  source. Keep criterion 8 open until the full source/profile digest is
+  verified.
 - The browser UI now has a pending device approval request. The user approved
   this exact device, but the documented `openclaw devices approve` command
   failed with `EACCES` while reading `/sandbox/.openclaw/openclaw.json`. We did
   not change file ownership or grant device access. Browser-agent tests remain
   open.
-- The current live runner cannot reach this container through the external
-  OpenShell CLI until the documented passthrough Route is enabled. A direct
-  `oc exec` attempt could read the OpenClaw version and help but could not read
-  the workspace config, so it did not provide a valid fallback.
+- The current live runner cannot submit container automation cases through the
+  external OpenShell CLI until the documented passthrough Route is enabled. The
+  owner-side read-only checks use `oc exec` and do not depend on that Route.
 - The deployed Argo Applications report branch
   `codex/197-vm-review-test` at revision `ed4815f`. We have not yet verified
   that each generated test component pins to implementation commit
