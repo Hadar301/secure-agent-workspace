@@ -253,14 +253,23 @@ def test_cold_start_legacy_check_allows_no_gateway_before_boot():
         live.verify_legacy_prestart(result, "off"))
 
 
-def test_container_gateway_must_be_the_container_main_process():
-    result = {"scanComplete": True, "gateways": [{"pid": 7, "parentPid": 2, "trusted": False}],
-              "supervisors": [], "completionSentinel": live.OWNER_SCAN_SENTINEL,
-              "policy": "off", "gatewayBeforeSupervisor": True}
-    assert "a container Gateway is not the container's main process" in live.verify_gateway_probe(
-        result, "off", "container")
-    result["gateways"] = [{"pid": 1, "parentPid": 0, "trusted": False}]
+def test_container_gateway_must_descend_from_pid_one_runtime_with_expected_policy():
+    result = {
+        "scanComplete": True, "completionSentinel": live.OWNER_SCAN_SENTINEL,
+        "gateways": [{"pid": 52, "parentPid": 1, "trusted": True, "trustedRuntime": True,
+                      "killSwitchCount": 1, "killSwitchValue": "1",
+                      "parentChain": [{"pid": 1, "trustedRuntime": True}]}],
+        "runtimeWrappers": [{"pid": 1, "trustedExecutable": True}], "supervisors": [],
+        "policy": "off", "startupPolicyVerified": True,
+    }
     assert live.verify_gateway_probe(result, "off", "container") == []
+    result["gateways"][0]["parentChain"] = [{"pid": 2, "trustedRuntime": True}]
+    failures = live.verify_gateway_probe(result, "off", "container")
+    assert any("PID 1 OpenShell runtime" in failure for failure in failures)
+    result["gateways"][0]["parentChain"] = [{"pid": 1, "trustedRuntime": True}]
+    result["gateways"][0]["killSwitchCount"] = 0
+    failures = live.verify_gateway_probe(result, "off", "container")
+    assert any("kill-switch environment" in failure for failure in failures)
 
 
 def test_owner_scan_requires_completion_sentinel():
@@ -304,38 +313,86 @@ def test_unreadable_legacy_supervisor_checks_fail_closed():
     assert any("obsolete supervisor path" in item for item in failures)
 
 
-def test_container_startup_requires_one_switch_before_one_gateway_and_keeps_digests():
-    image_digest = "sha256:" + "d" * 64
-    command = "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\nexec openclaw gateway run"
-    pods = {"items": [{
-        "spec": {"containers": [{"command": ["sh", "-ec", command]}]},
-        "status": {"containerStatuses": [{"imageID": f"registry.example/image@{image_digest}"}]},
-    }]}
-    assert live.verify_container_startup(pods, "off") == ([], [image_digest])
-    late = {"items": [{"spec": {"containers": [{"command": [
-        "sh", "-ec", "exec openclaw gateway run\nexport OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1"]}]}}]}
-    failures, _ = live.verify_container_startup(late, "off")
-    assert any("after Gateway" in item for item in failures)
-    missing = {"items": [{"spec": {"containers": [{"command": ["exec openclaw gateway run"]}]}}]}
-    failures, _ = live.verify_container_startup(missing, "off")
-    assert any("wrong kill-switch count" in item for item in failures)
-    assert live.verify_container_startup({"items": []}, "off")[0]
+def agent_sandbox_pods():
+    agent_digest = "sha256:" + "d" * 64
+    bootstrap_digest = "sha256:" + "e" * 64
+    pod = {
+        "metadata": {"name": "sandbox-pod", "uid": "pod-uid",
+                     "ownerReferences": [{"kind": "Sandbox", "name": "default--notebook"}]},
+        "spec": {
+            "containers": [{"name": "agent", "command": [live.CONTAINER_RUNTIME, "--bootstrap"],
+                             "args": ["/.openshell/state/bootstrap/boundary.json"],
+                             "volumeMounts": [
+                                 {"name": "runtime", "mountPath": "/.openshell/runtime", "readOnly": True},
+                                 {"name": "gate", "mountPath": live.GATE_MOUNT, "readOnly": True},
+                             ]}],
+            "initContainers": [{"name": "openshell-sandbox-bootstrap"}],
+            "volumes": [{"name": "gate", "persistentVolumeClaim": {"claimName": "saw-gate-a7194-ct"}}],
+        },
+        "status": {
+            "phase": "Running", "conditions": [{"type": "Ready", "status": "True"}],
+            "containerStatuses": [{"name": "agent", "ready": True,
+                                   "imageID": f"registry.example/agent@{agent_digest}",
+                                   "containerID": "cri-o://agent-id",
+                                   "state": {"running": {"startedAt": "2026-12-10T10:00:00Z"}}}],
+            "initContainerStatuses": [{"name": "openshell-sandbox-bootstrap",
+                                       "imageID": f"registry.example/bootstrap@{bootstrap_digest}",
+                                       "state": {"terminated": {"exitCode": 0}}}],
+        },
+    }
+    return {"items": [pod]}, agent_digest, bootstrap_digest
+
+
+def test_container_startup_checks_selected_agent_sandbox_and_pinned_runtime_images():
+    pods, agent_digest, bootstrap_digest = agent_sandbox_pods()
+    assert live.verify_container_startup(pods, "off", "default--notebook") == (
+        [], sorted([agent_digest, bootstrap_digest]))
+    assert live.container_agent_pod_name(pods, "default--notebook") == "sandbox-pod"
+    assert live.container_gateway_generation(pods, "default--notebook") == [
+        "pod-uid/agent/cri-o://agent-id/2026-12-10T10:00:00Z"
+    ]
+    assert live.container_gate_mount_facts(pods, "default--notebook") == {
+        "claimName": "saw-gate-a7194-ct", "readOnly": True,
+    }
+
+
+def test_container_startup_rejects_missing_gateways_incomplete_lists_and_failed_bootstrap():
+    pods, _, _ = agent_sandbox_pods()
+    wrong_sandbox = live.verify_container_startup(pods, "off", "other-sandbox")[0]
+    assert any("expected one Agent Sandbox Pod" in failure for failure in wrong_sandbox)
+    incomplete = {**pods, "metadata": {"continue": "next"}}
+    failures, _ = live.verify_container_startup(incomplete, "off", "default--notebook")
+    assert any("paginated and incomplete" in failure for failure in failures)
+    failed = json.loads(json.dumps(pods))
+    failed["items"][0]["status"]["initContainerStatuses"][0]["state"]["terminated"]["exitCode"] = 1
+    failures, _ = live.verify_container_startup(failed, "off", "default--notebook")
+    assert any("did not exit successfully" in failure for failure in failures)
     assert live.verify_container_startup({"items": "invalid"}, "off")[0]
 
 
-def test_container_generation_uses_running_pod_and_gateway_container_identity():
-    pods = {"items": [{
-        "metadata": {"uid": "pod-uid"},
-        "spec": {"containers": [{"name": "gateway", "command": [
-            "sh", "-ec", "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\nexec openclaw gateway run",
-        ]}]},
-        "status": {"containerStatuses": [{
-            "name": "gateway", "ready": True, "containerID": "cri-o://container-id",
-            "state": {"running": {"startedAt": "2026-12-08T00:00:00Z"}},
-        }]},
-    }]}
-    assert live.container_gateway_generation(pods) == [
-        "pod-uid/gateway/cri-o://container-id/2026-12-08T00:00:00Z"
+def test_container_gate_mount_checks_read_only_pvc_owner_modes_and_digest():
+    digest = "sha256:" + "a" * 64
+    probe = {
+        "mount": {"mounted": True, "source": "/bundle | /dev/rbd3", "options": ["ro"]},
+        "volumeUid": 1001060000, "volumeGid": 1001060000, "volumeMode": "0755",
+        "gatewayUid": 1001060000, "gatewayGid": 1001060000,
+        "coreFileStats": [{"path": "identity.json", "uid": 1001060000, "gid": 1001060000,
+                            "mode": "0444"}],
+        "treeDigest": digest,
+    }
+    mount = {"claimName": "saw-gate-a7194-ct", "readOnly": True}
+    assert live.verify_container_gate_mount(probe, "saw-gate-a7194-ct", digest, mount) == []
+    failures = live.verify_container_gate_mount(
+        {**probe, "treeDigest": "sha256:" + "b" * 64}, "wrong-claim", digest,
+        {"claimName": "wrong-claim", "readOnly": False})
+    assert any("PVC read-only" in failure for failure in failures)
+    assert any("digest" in failure for failure in failures)
+
+
+def test_container_generation_requires_a_running_agent_container():
+    pods, _, _ = agent_sandbox_pods()
+    assert live.container_gateway_generation(pods, "default--notebook") == [
+        "pod-uid/agent/cri-o://agent-id/2026-12-10T10:00:00Z"
     ]
     pods["items"][0]["status"]["containerStatuses"][0]["state"] = {"waiting": {}}
     assert live.container_gateway_generation(pods) == []

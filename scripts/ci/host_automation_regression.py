@@ -36,6 +36,7 @@ REFUSALS = tuple(
 SWITCH_LINE = "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1"
 EXPECTED_CONTEXT = "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin"
 GATE_MOUNT = "/sandbox/.saw/trusted"
+CONTAINER_RUNTIME = "/.openshell/runtime/openshell-sandbox"
 LEGACY_SUPERVISOR = "/sandbox/.openclaw/state/saw-gateway-supervise.sh"
 OPENCLAW_WORKSPACE = "/sandbox/.openclaw/workspace"
 OWNER_SCAN_SENTINEL = "A7194_OWNER_SCAN_COMPLETE"
@@ -171,6 +172,11 @@ def volume_name(workspace: str, sandbox: str) -> str:
     return f"saw-gate-{workspace}-{sandbox}-{tag}"
 
 
+def container_gate_volume_name(workspace: str) -> str:
+    """Return the enrollment PVC name used by container workspaces."""
+    return f"saw-gate-{workspace}"
+
+
 def verify_gateway_probe(value: Any, expected_policy: str, backend: str = "vm") -> list[str]:
     """Check a structured owner probe. Empty or partial scans always fail."""
     failures: list[str] = []
@@ -189,10 +195,23 @@ def verify_gateway_probe(value: Any, expected_policy: str, backend: str = "vm") 
                or not any(isinstance(parent, dict) and parent.get("trustedSupervisor") is True
                           for parent in row["parentChain"]) for row in gateways):
             failures.append("Gateway parent PID chain does not identify the trusted supervisor")
-    elif backend == "container" and any(
-            not isinstance(row, dict) or (row.get("pid") != 1 and row.get("parentPid") != 1)
-            for row in gateways):
-        failures.append("a container Gateway is not the container's main process")
+    elif backend == "container":
+        if any(not isinstance(row, dict) or row.get("trustedRuntime") is not True for row in gateways):
+            failures.append("a container Gateway does not descend from the OpenShell sandbox runtime")
+        if any(not isinstance(row, dict) or not isinstance(row.get("parentChain"), list)
+               or not any(isinstance(parent, dict) and parent.get("pid") == 1
+                          and parent.get("trustedRuntime") is True
+                          for parent in row["parentChain"]) for row in gateways):
+            failures.append("container Gateway parent PID chain does not identify the PID 1 OpenShell runtime")
+        wrappers = value.get("runtimeWrappers")
+        if not isinstance(wrappers, list) or len(wrappers) != 1 or not isinstance(wrappers[0], dict) \
+                or wrappers[0].get("pid") != 1 or wrappers[0].get("trustedExecutable") is not True:
+            failures.append("the PID 1 OpenShell runtime process was not verified")
+        expected_count = 1 if expected_policy == "off" else 0
+        if any(not isinstance(row, dict) or row.get("killSwitchCount") != expected_count
+               or (expected_policy == "off" and row.get("killSwitchValue") != "1")
+               for row in gateways):
+            failures.append("container Gateway process has the wrong kill-switch environment")
     if backend == "vm":
         if not isinstance(supervisors, list) or not supervisors:
             failures.append("no trusted supervisor process was found")
@@ -200,8 +219,10 @@ def verify_gateway_probe(value: Any, expected_policy: str, backend: str = "vm") 
             failures.append("a supervisor runs outside the trusted mount")
     if value.get("policy") != expected_policy:
         failures.append(f"Gateway policy is {value.get('policy')!r}, expected {expected_policy!r}")
-    if value.get("gatewayBeforeSupervisor") is not True:
+    if backend == "vm" and value.get("gatewayBeforeSupervisor") is not True:
         failures.append("the supervisor does not set the policy before Gateway launch")
+    if backend == "container" and value.get("startupPolicyVerified") is not True:
+        failures.append("container launch did not verify the kill switch in the Gateway process")
     return failures
 
 
@@ -246,6 +267,101 @@ def verify_gate_mount(value: Any, expected_volume: str, expected_digest: str | N
     return failures
 
 
+def container_gate_mount_facts(pods: Any, expected_sandbox: str) -> dict[str, Any] | None:
+    """Return the Agent Sandbox PVC mount that supplies its trusted gate."""
+    if not isinstance(pods, dict) or not isinstance(pods.get("items"), list):
+        return None
+    matches: list[dict[str, Any]] = []
+    for pod in pods["items"]:
+        if not isinstance(pod, dict):
+            continue
+        metadata = pod.get("metadata", {})
+        owners = metadata.get("ownerReferences", []) if isinstance(metadata, dict) else []
+        if not any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
+                   and owner.get("name") == expected_sandbox for owner in owners):
+            continue
+        spec = pod.get("spec", {})
+        volumes = spec.get("volumes", []) if isinstance(spec, dict) else []
+        containers = spec.get("containers", []) if isinstance(spec, dict) else []
+        for container in containers if isinstance(containers, list) else []:
+            if not isinstance(container, dict) or container.get("name") != "agent":
+                continue
+            mounts = container.get("volumeMounts", [])
+            for mount in mounts if isinstance(mounts, list) else []:
+                if not isinstance(mount, dict) or mount.get("mountPath") != GATE_MOUNT:
+                    continue
+                volume = next((row for row in volumes if isinstance(row, dict)
+                               and row.get("name") == mount.get("name")), None)
+                pvc = (volume or {}).get("persistentVolumeClaim")
+                claim = pvc.get("claimName") if isinstance(pvc, dict) else None
+                matches.append({"claimName": claim, "readOnly": mount.get("readOnly") is True})
+    return matches[0] if len(matches) == 1 else None
+
+
+def container_agent_pod_name(pods: Any, expected_sandbox: str) -> str:
+    """Find the one Pod owned by the selected Agent Sandbox."""
+    if not isinstance(pods, dict) or not isinstance(pods.get("items"), list):
+        raise RegressionError("OpenShift Pod listing is not a complete items array")
+    metadata = pods.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("continue"):
+        raise RegressionError("OpenShift Pod listing is paginated and incomplete")
+    matches = []
+    for pod in pods["items"]:
+        if not isinstance(pod, dict):
+            raise RegressionError("OpenShift Pod listing has an invalid row")
+        metadata = pod.get("metadata", {})
+        owners = metadata.get("ownerReferences", []) if isinstance(metadata, dict) else []
+        if any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
+               and owner.get("name") == expected_sandbox for owner in owners):
+            name = metadata.get("name") if isinstance(metadata, dict) else None
+            if isinstance(name, str) and name:
+                matches.append(name)
+    if len(matches) != 1:
+        raise RegressionError(f"expected one Pod for Sandbox {expected_sandbox}, found {len(matches)}")
+    return matches[0]
+
+
+def verify_container_gate_mount(value: Any, expected_volume: str,
+                                expected_digest: str | None,
+                                pod_mount: dict[str, Any] | None) -> list[str]:
+    """Check the container gate PVC, ownership, read-only mount and bundle digest."""
+    failures: list[str] = []
+    if not isinstance(value, dict):
+        return ["trusted mount inspection returned invalid JSON"]
+    mount = value.get("mount")
+    if not isinstance(mount, dict) or mount.get("mounted") is not True:
+        failures.append("trusted path is not a mounted volume")
+    else:
+        options = mount.get("options")
+        if not isinstance(options, list) or "ro" not in options:
+            failures.append("trusted mount is not read-only")
+    if (not isinstance(pod_mount, dict)
+            or pod_mount.get("claimName") != expected_volume
+            or pod_mount.get("readOnly") is not True):
+        failures.append("Agent Sandbox does not mount the expected gate PVC read-only")
+    gateway_uid = value.get("gatewayUid")
+    gateway_gid = value.get("gatewayGid")
+    if type(gateway_uid) is not int or type(gateway_gid) is not int:
+        failures.append("Gateway runtime identity was not inspected")
+    elif value.get("volumeUid") != gateway_uid or value.get("volumeGid") != gateway_gid:
+        failures.append("trusted volume ownership does not match the Gateway runtime identity")
+    if value.get("volumeMode") != "0755":
+        failures.append("trusted volume mode is not 0755")
+    core_files = value.get("coreFileStats")
+    if not isinstance(core_files, list) or not core_files:
+        failures.append("trusted bundle files were not independently inspected")
+    elif any(not isinstance(row, dict) or type(row.get("uid")) is not int
+             or row.get("uid") != gateway_uid or row.get("gid") != gateway_gid
+             or row.get("mode") != "0444" for row in core_files):
+        failures.append("trusted bundle file ownership or mode is invalid")
+    actual_digest = value.get("treeDigest")
+    if not isinstance(actual_digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", actual_digest):
+        failures.append("trusted tree digest is missing or invalid")
+    elif expected_digest and actual_digest != expected_digest:
+        failures.append("trusted tree digest does not match the tested source and profile")
+    return failures
+
+
 def verify_legacy_prestart(value: Any, expected_policy: str) -> list[str]:
     """Check cold-start fixture state without requiring a Gateway before boot."""
     if not isinstance(value, dict) or value.get("scanComplete") is not True:
@@ -264,52 +380,102 @@ def verify_legacy_prestart(value: Any, expected_policy: str) -> list[str]:
     return failures
 
 
-def verify_container_startup(pods: Any, expected_policy: str) -> tuple[list[str], list[str]]:
-    """Return startup failures and image digests without retaining whole Pod specs."""
+def verify_container_startup(pods: Any, expected_policy: str,
+                             expected_sandbox: str | None = None) -> tuple[list[str], list[str]]:
+    """Check the selected Agent Sandbox launch and return its pinned image digests."""
     failures: list[str] = []
     digests: list[str] = []
     if not isinstance(pods, dict) or not isinstance(pods.get("items"), list):
         return ["OpenShift Pod listing is not a complete items array"], []
-    matches = 0
+    metadata = pods.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("continue"):
+        failures.append("OpenShift Pod listing is paginated and incomplete")
+    matches: list[dict[str, Any]] = []
     for pod in pods["items"]:
         if not isinstance(pod, dict):
             failures.append("OpenShift Pod listing has an invalid row")
             continue
-        statuses = pod.get("status", {}).get("containerStatuses", [])
-        for status in statuses if isinstance(statuses, list) else []:
-            image_id = status.get("imageID") if isinstance(status, dict) else None
-            if isinstance(image_id, str):
-                match = re.search(r"sha256:[0-9a-f]{64}", image_id)
-                if match:
-                    digests.append(match.group(0))
-        spec = pod.get("spec", {})
-        containers = spec.get("containers", []) if isinstance(spec, dict) else []
-        for container in containers if isinstance(containers, list) else []:
-            if not isinstance(container, dict):
-                continue
-            command = container.get("command") or []
-            args = container.get("args") or []
-            text = "\n".join(str(part) for part in [*command, *args])
-            if "exec openclaw gateway run" not in text:
-                continue
-            matches += 1
-            launch_at = text.find("exec openclaw gateway run")
-            switch_positions = [m.start() for m in re.finditer(re.escape(SWITCH_LINE), text)]
-            expected_count = 1 if expected_policy == "off" else 0
-            if len(switch_positions) != expected_count:
-                failures.append("container startup has the wrong kill-switch count")
-            if expected_policy == "off" and switch_positions and switch_positions[0] > launch_at:
-                failures.append("container startup sets the kill switch after Gateway execution")
-    if matches != 1:
-        failures.append(f"expected one compiled container Gateway launch, found {matches}")
-    unique_digests = sorted(set(digests))
-    if not unique_digests:
-        failures.append("no immutable container image digest was found")
-    return failures, unique_digests
+        owners = pod.get("metadata", {}).get("ownerReferences", [])
+        if any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
+               and (expected_sandbox is None or owner.get("name") == expected_sandbox)
+               for owner in owners):
+            matches.append(pod)
+    if len(matches) != 1:
+        wanted = expected_sandbox or "the selected"
+        failures.append(f"expected one Agent Sandbox Pod for {wanted}, found {len(matches)}")
+        return failures, []
+
+    pod = matches[0]
+    pod_status = pod.get("status", {})
+    pod_spec = pod.get("spec", {})
+    if not isinstance(pod_status, dict) or pod_status.get("phase") != "Running":
+        failures.append("Agent Sandbox Pod is not Running")
+    conditions = pod_status.get("conditions", []) if isinstance(pod_status, dict) else []
+    if not isinstance(conditions, list) or not any(
+            isinstance(item, dict) and item.get("type") == "Ready" and item.get("status") == "True"
+            for item in conditions):
+        failures.append("Agent Sandbox Pod is not Ready")
+    containers = pod_spec.get("containers", []) if isinstance(pod_spec, dict) else []
+    agents = [item for item in containers if isinstance(item, dict) and item.get("name") == "agent"] \
+        if isinstance(containers, list) else []
+    if len(agents) != 1:
+        failures.append("Agent Sandbox Pod does not have exactly one agent container")
+        agent: dict[str, Any] = {}
+    else:
+        agent = agents[0]
+    command = agent.get("command") or []
+    args = agent.get("args") or []
+    launch = "\n".join(str(part) for part in [*command, *args])
+    if CONTAINER_RUNTIME not in launch or "--bootstrap" not in launch:
+        failures.append("agent container does not use the compiled OpenShell sandbox bootstrap")
+    mounts = agent.get("volumeMounts", [])
+    if not isinstance(mounts, list):
+        mounts = []
+    for required_path in ("/.openshell/runtime", GATE_MOUNT):
+        candidates = [mount for mount in mounts if isinstance(mount, dict)
+                      and mount.get("mountPath") == required_path]
+        if len(candidates) != 1 or candidates[0].get("readOnly") is not True:
+            failures.append(f"agent container does not mount {required_path} read-only")
+
+    container_statuses = pod_status.get("containerStatuses", []) if isinstance(pod_status, dict) else []
+    agent_statuses = [item for item in container_statuses if isinstance(item, dict)
+                      and item.get("name") == "agent"] if isinstance(container_statuses, list) else []
+    if len(agent_statuses) != 1 or agent_statuses[0].get("ready") is not True:
+        failures.append("agent container is not Ready")
+    else:
+        image_id = agent_statuses[0].get("imageID")
+        match = re.search(r"sha256:[0-9a-f]{64}", image_id) if isinstance(image_id, str) else None
+        if not match:
+            failures.append("agent container has no immutable image digest")
+        else:
+            digests.append(match.group(0))
+
+    init_specs = pod_spec.get("initContainers", []) if isinstance(pod_spec, dict) else []
+    bootstrap_specs = [item for item in init_specs if isinstance(item, dict)
+                       and item.get("name") == "openshell-sandbox-bootstrap"] \
+        if isinstance(init_specs, list) else []
+    init_statuses = pod_status.get("initContainerStatuses", []) if isinstance(pod_status, dict) else []
+    bootstrap_statuses = [item for item in init_statuses if isinstance(item, dict)
+                          and item.get("name") == "openshell-sandbox-bootstrap"] \
+        if isinstance(init_statuses, list) else []
+    if len(bootstrap_specs) != 1 or len(bootstrap_statuses) != 1:
+        failures.append("successful openshell-sandbox-bootstrap init container was not found")
+    else:
+        terminated = bootstrap_statuses[0].get("state", {}).get("terminated")
+        if not isinstance(terminated, dict) or terminated.get("exitCode") != 0:
+            failures.append("openshell-sandbox-bootstrap init container did not exit successfully")
+        image_id = bootstrap_statuses[0].get("imageID")
+        match = re.search(r"sha256:[0-9a-f]{64}", image_id) if isinstance(image_id, str) else None
+        if not match:
+            failures.append("bootstrap init container has no immutable image digest")
+        else:
+            digests.append(match.group(0))
+
+    return failures, sorted(set(digests))
 
 
-def container_gateway_generation(pods: Any) -> list[str]:
-    """Return pod and container identities for the compiled Gateway process."""
+def container_gateway_generation(pods: Any, expected_sandbox: str | None = None) -> list[str]:
+    """Return the ready Agent Sandbox Pod/container generation identity."""
     if not isinstance(pods, dict) or not isinstance(pods.get("items"), list):
         raise RegressionError("OpenShift Pod listing is not a complete items array")
     result: list[str] = []
@@ -317,21 +483,19 @@ def container_gateway_generation(pods: Any) -> list[str]:
         if not isinstance(pod, dict):
             continue
         metadata = pod.get("metadata", {})
+        owners = metadata.get("ownerReferences", []) if isinstance(metadata, dict) else []
+        if not any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
+                   and (expected_sandbox is None or owner.get("name") == expected_sandbox)
+                   for owner in owners):
+            continue
         uid = metadata.get("uid") if isinstance(metadata, dict) else None
         spec = pod.get("spec", {})
         containers = spec.get("containers", []) if isinstance(spec, dict) else []
         statuses = pod.get("status", {}).get("containerStatuses", [])
         if not isinstance(uid, str) or not isinstance(containers, list) or not isinstance(statuses, list):
             continue
-        gateway_names = set()
-        for container in containers:
-            if not isinstance(container, dict):
-                continue
-            command = container.get("command") or []
-            args = container.get("args") or []
-            text = "\n".join(str(part) for part in [*command, *args])
-            if "exec openclaw gateway run" in text:
-                gateway_names.add(container.get("name"))
+        gateway_names = {container.get("name") for container in containers
+                         if isinstance(container, dict) and container.get("name") == "agent"}
         for status in statuses:
             if not isinstance(status, dict) or status.get("name") not in gateway_names:
                 continue
@@ -440,48 +604,74 @@ def _bounded(value: str) -> str:
     return value[-MAX_CAPTURE:] + "\n[truncated; see stdout_bytes in evidence]"
 
 
-def owner_probe_script(expected_volume: str, expected_policy: str, marker_path: str) -> str:
-    """Read live Gateway ancestry, launch policy, mount, and bundle digest."""
-    return r'''node -e 'const fs=require("fs"), path=require("path"), crypto=require("crypto");
-const gate="/sandbox/.saw/trusted", sup=gate+"/saw-gateway-supervise.sh", legacy="/sandbox/.openclaw/state/saw-gateway-supervise.sh", marker=MARKER;
-const read=(p)=>{try{return fs.readFileSync(p)}catch(e){return null}};
+def owner_probe_source(expected_policy: str, marker_path: str, backend: str) -> str:
+    """Return a filtered process, mount, and trusted-tree inspection script."""
+    return r'''const fs=require("fs"), path=require("path"), crypto=require("crypto");
+const gate="/sandbox/.saw/trusted", sup=gate+"/saw-gateway-supervise.sh", runtime="/.openshell/runtime/openshell-sandbox";
+const legacy="/sandbox/.openclaw/state/saw-gateway-supervise.sh", marker=MARKER, backend=BACKEND, expectedPolicy=POLICY;
 let unreadableProc=0;
 const procRead=(p)=>{try{return fs.readFileSync(p)}catch(e){if(e.code==="EACCES"||e.code==="EPERM")unreadableProc++;return null}};
 const cmd=(pid)=>{const b=procRead(`/proc/${pid}/cmdline`);return b?b.toString().replace(/\0/g," "):""};
-const ppid=(pid)=>{const s=procRead(`/proc/${pid}/status`);const m=s&&s.toString().match(/^PPid:\s*(\d+)/m);return m?Number(m[1]):0};
+const status=(pid)=>{const s=procRead(`/proc/${pid}/status`);return s?s.toString():""};
+const ppid=(pid)=>{const m=status(pid).match(/^PPid:\s*(\d+)/m);return m?Number(m[1]):0};
+const procIdentity=(pid)=>{const s=status(pid),u=s.match(/^Uid:\s+\d+\s+(\d+)/m),g=s.match(/^Gid:\s+\d+\s+(\d+)/m);return {uid:u?Number(u[1]):null,gid:g?Number(g[1]):null}};
 const startTicks=(pid)=>{try{const s=fs.readFileSync(`/proc/${pid}/stat`,"utf8"),i=s.lastIndexOf(")");return Number(s.slice(i+2).trim().split(/\s+/)[19])}catch(e){return null}};
+const switchEnv=(pid)=>{const b=procRead(`/proc/${pid}/environ`);if(!b)return {killSwitchCount:null,killSwitchValue:null};
+ const values=b.toString().split("\0").filter(x=>x.startsWith("OPENCLAW_DISABLE_CRON_HOST_EXECUTION=")).map(x=>x.split("=").slice(1).join("="));
+ return {killSwitchCount:values.length,killSwitchValue:values.length===1?values[0]:null};};
 const proc=fs.readdirSync("/proc").filter(x=>/^\d+$/.test(x));
-const gateways=[], supervisors=[];
+const gateways=[], supervisors=[], runtimeWrappers=[];
 for(const p of proc){const c=cmd(p);if(!c||c.includes("sh -c ")||c.includes("node -e "))continue;
- if(c.includes("openclaw gateway run")||c.includes("openclaw-gateway")){let trusted=false,parent=ppid(p),parentChain=[];
-  for(let i=0;i<12&&parent>1;i++){const parentCmd=cmd(String(parent)),trustedSupervisor=parentCmd.includes(sup);
-   parentChain.push({pid:parent,parentPid:ppid(String(parent)),trustedSupervisor});
-   if(trustedSupervisor){trusted=true;break;}parent=ppid(String(parent));}
-  gateways.push({pid:Number(p),trusted,parentPid:ppid(p),startTicks:startTicks(p),parentChain});}
+ if(c.includes("openclaw gateway run")||c.includes("openclaw-gateway")){let trustedSupervisor=false,trustedRuntime=false,parent=ppid(p),parentChain=[];
+  for(let i=0;i<12&&parent>0;i++){const parentCmd=cmd(String(parent)),isSupervisor=parentCmd.includes(sup),isRuntime=parentCmd.includes(runtime);
+   parentChain.push({pid:parent,parentPid:ppid(String(parent)),trustedSupervisor:isSupervisor,trustedRuntime:isRuntime});
+   if(isSupervisor)trustedSupervisor=true;if(isRuntime)trustedRuntime=true;if(isSupervisor||isRuntime)break;parent=ppid(String(parent));}
+  gateways.push({pid:Number(p),trusted:backend==="container"?trustedRuntime:trustedSupervisor,trustedRuntime,parentPid:ppid(p),startTicks:startTicks(p),...switchEnv(p),...procIdentity(p),parentChain});}
  if(c.includes("saw-gateway-supervise.sh")) supervisors.push({pid:Number(p),trusted:c.includes(sup)});
+ if(c.includes(runtime))runtimeWrappers.push({pid:Number(p),parentPid:ppid(p),trustedExecutable:c.includes(runtime)});
 }
-let script=read(sup);let body=script?script.toString():"";
-let count=(body.match(/^export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1$/gm)||[]).length;
-let launch=body.indexOf("openclaw gateway run"), switchAt=body.indexOf("export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1");
-let policy=count===1?"off":count===0?"on":"invalid";
-const stat=(p)=>{try{const s=fs.statSync(p);return {uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,"0")}}catch(e){return null}};
+let script=procRead(sup),body=script?script.toString():"";
+let scriptCount=(body.match(/^export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1$/gm)||[]).length;
+let launch=body.indexOf("openclaw gateway run"),switchAt=body.indexOf("export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1");
+let processPolicy="invalid";
+if(gateways.length&&gateways.every(x=>x.killSwitchCount===1&&x.killSwitchValue==="1"))processPolicy="off";
+else if(gateways.length&&gateways.every(x=>x.killSwitchCount===0))processPolicy="on";
+const policy=backend==="container"?processPolicy:(scriptCount===1?"off":scriptCount===0?"on":"invalid");
+const stat=(p)=>{try{const s=fs.lstatSync(p);return {uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,"0"),isFile:s.isFile(),isSymlink:s.isSymbolicLink()}}catch(e){return null}};
 const exists=(p)=>{try{fs.lstatSync(p);return true}catch(e){return e.code==="ENOENT"?false:null}};
 const escaped=gate.replace(/ /g,"\\040");let mount=null;
 for(const line of fs.readFileSync("/proc/self/mountinfo","utf8").split("\n")){
  const a=line.split(" "), sep=a.indexOf("-");if(a[4]!==escaped||sep<0)continue;
  mount={source:a[3]+" | "+a.slice(sep+2).join(" "),options:[...a[5].split(","),...a[sep+3].split(",")]};break;
 }
-let files=[];let invalid=false;
+let files=[],coreFileStats=[],auxiliaryFiles=[],invalid=false;
+const auxiliary=backend==="container"?new Set(["relay-proof","model.json"]):new Set([".saw-harness-revision"]);
 function walk(dir,rel=""){for(const name of fs.readdirSync(dir).sort()){
- if(!rel&&name===".saw-harness-revision")continue;const abs=path.join(dir,name),r=rel?rel+"/"+name:name,s=fs.lstatSync(abs);
- if(s.isSymbolicLink()){invalid=true;continue;} if(s.isDirectory())walk(abs,r);else if(s.isFile())files.push([r,crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex")]);else invalid=true;
+ const abs=path.join(dir,name),r=rel?rel+"/"+name:name,s=fs.lstatSync(abs);
+ if(!rel&&auxiliary.has(name)){if(s.isSymbolicLink()||!s.isFile())invalid=true;else auxiliaryFiles.push(name);continue;}
+ if(s.isSymbolicLink()){invalid=true;continue;}if(s.isDirectory()){const before=files.length;walk(abs,r);if(files.length===before)invalid=true;}else if(s.isFile()){
+  files.push([r,crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex")]);
+  coreFileStats.push({path:r,uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,"0")});
+ }else invalid=true;
 }}
 let treeDigest=null;try{walk(gate);if(!invalid){const d=crypto.createHash("sha256");for(const [rel,h] of files.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))d.update(rel+"\0"+h+"\n");treeDigest="sha256:"+d.digest("hex");}}catch(e){}
+const ids=gateways.map(x=>[x.uid,x.gid]),sameIdentity=ids.length&&ids.every(x=>x[0]===ids[0][0]&&x[1]===ids[0][1]);
 const legacyProcessPresent=proc.some(p=>{const c=cmd(p);return c&&!c.includes("sh -c ")&&!c.includes("node -e ")&&c.includes(legacy);});
-const result={scanComplete:unreadableProc===0,completionSentinel:"A7194_OWNER_SCAN_COMPLETE",unreadableProc,gateways,supervisors,policy,gatewayBeforeSupervisor:switchAt<0||launch<0?policy==="on":switchAt<launch,
+const result={scanComplete:unreadableProc===0,completionSentinel:"A7194_OWNER_SCAN_COMPLETE",unreadableProc,gateways,supervisors,runtimeWrappers,policy,
+ gatewayBeforeSupervisor:switchAt<0||launch<0?policy==="on":switchAt<launch,
+ startupPolicyVerified:backend==="container"&&gateways.length>0&&gateways.every(x=>expectedPolicy==="off"?x.killSwitchCount===1&&x.killSwitchValue==="1":x.killSwitchCount===0),
  mount:mount?{mounted:true,source:mount.source,options:mount.options}:{mounted:false},volumeUid:(stat(gate)||{}).uid,volumeGid:(stat(gate)||{}).gid,volumeMode:(stat(gate)||{}).mode,
- supervisorFile:stat(sup),treeDigest,legacyFilePresent:exists(legacy),legacyMarkerPresent:exists(marker),legacyProcessPresent};
-process.stdout.write(JSON.stringify(result));' '''.replace("MARKER", json.dumps(marker_path))
+ gatewayUid:sameIdentity?ids[0][0]:null,gatewayGid:sameIdentity?ids[0][1]:null,supervisorFile:stat(sup),treeDigest,coreFileStats,auxiliaryFiles,
+ legacyFilePresent:exists(legacy),legacyMarkerPresent:exists(marker),legacyProcessPresent};
+process.stdout.write(JSON.stringify(result));'''.replace("MARKER", json.dumps(marker_path)).replace(
+        "BACKEND", json.dumps(backend)).replace("POLICY", json.dumps(expected_policy))
+
+
+def owner_probe_script(expected_volume: str, expected_policy: str, marker_path: str,
+                       backend: str = "vm") -> str:
+    """Return a shell command for the VM owner probe."""
+    del expected_volume  # PVC identity is checked from the Pod spec for containers.
+    return "node -e " + shlex.quote(owner_probe_source(expected_policy, marker_path, backend))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -545,9 +735,10 @@ def create_case_command(case: str, job_name: str, canaries: dict[str, str], scri
                    f"touch {canaries['payload']}"]
     elif case == "stream":
         marker = f"a7194-stream-{job_name[-12:]}"
+        response_marker = "A7194_STREAM_" + job_name[-12:] + "\n"
         code = (f"const fs=require('fs');fs.writeFileSync({json.dumps(canaries['primary'])},'stream');"
                 f"process.title={json.dumps(marker)};"
-                f"process.stdout.write({json.dumps('A7194_STREAM_' + job_name[-12:] + '\n')});"
+                f"process.stdout.write({json.dumps(response_marker)});"
                 "setTimeout(()=>process.exit(0),120000)")
         stream = ["node", "-e", code]
         command = ["openclaw", "automations", "create", job_name, "--stream-command",
@@ -760,6 +951,16 @@ class LiveRegression:
         require_exit(version, "openshell version")
         self.report["versions"]["openshell"] = version.stdout.strip()
         self.persist()
+        if self.args.backend == "container" and self.args.phase == "owner-inspection":
+            pods = self.container_pods()
+            pod_name = container_agent_pod_name(pods, self.args.sandbox)
+            namespace = self.args.namespace or f"saw-{self.args.workspace}"
+            claw = self.oc("exec", pod_name, "-n", namespace, "-c", "agent", "--",
+                           "openclaw", "--version", hidden_output=True)
+            require_exit(claw, "container OpenClaw version")
+            self.report["versions"]["openclaw"] = claw.stdout.strip()
+            self.persist()
+            return
         names = self.recorder.call([*self.openshell, "sandbox", "list", "--names"], hidden_output=True)
         require_exit(names, "OpenShell sandbox listing")
         if self.args.sandbox not in names.stdout.splitlines():
@@ -786,17 +987,11 @@ class LiveRegression:
         self.persist()
 
     def inspect_container_runtime(self) -> None:
-        namespace = self.args.namespace or f"saw-{self.args.workspace}"
-        pods = self.oc("get", "pods", "-n", namespace, "-o", "json", hidden_output=True)
-        require_exit(pods, "container workspace Pod inspection")
-        try:
-            parsed = json.loads(pods.stdout)
-        except json.JSONDecodeError as exc:
-            raise RegressionError("OpenShift Pod listing JSON is invalid") from exc
-        failures, digests = verify_container_startup(parsed, self.expected_policy())
-        generation = container_gateway_generation(parsed)
+        parsed = self.container_pods()
+        failures, digests = verify_container_startup(parsed, self.expected_policy(), self.args.sandbox)
+        generation = container_gateway_generation(parsed, self.args.sandbox)
         if not generation:
-            failures.append("no running container Gateway identity was found")
+            failures.append("no running Agent Sandbox container identity was found")
         self.report["owner_checks"]["container_startup"] = "pass" if not failures else "fail"
         self.report["owner_checks"]["container_startup_errors"] = failures
         self.report["image_digests"] = digests
@@ -806,6 +1001,18 @@ class LiveRegression:
         if failures:
             raise RegressionError("container startup inspection failed: " + "; ".join(failures))
 
+    def container_pods(self) -> dict[str, Any]:
+        namespace = self.args.namespace or f"saw-{self.args.workspace}"
+        pods = self.oc("get", "pods", "-n", namespace, "-o", "json", hidden_output=True)
+        require_exit(pods, "container workspace Pod inspection")
+        try:
+            parsed = json.loads(pods.stdout)
+        except json.JSONDecodeError as exc:
+            raise RegressionError("OpenShift Pod listing JSON is invalid") from exc
+        if not isinstance(parsed, dict):
+            raise RegressionError("OpenShift Pod listing is not a JSON object")
+        return parsed
+
     def expected_policy(self) -> str:
         if self.args.phase in ("default-policy", "revoked-opt-in"):
             return "off"
@@ -813,11 +1020,19 @@ class LiveRegression:
             return "on"
         return self.args.expected_policy or "off"
 
-    def gateway_probe(self) -> dict[str, Any]:
+    def gateway_probe(self, pods: dict[str, Any] | None = None) -> dict[str, Any]:
         marker = f"{self.canary_root}/legacy-supervisor-executed"
-        script = owner_probe_script(volume_name(self.args.workspace, self.args.sandbox),
-                                    self.expected_policy(), marker)
-        result = self.remote(script, timeout=self.args.timeout)
+        if self.args.backend == "container":
+            pod_listing = pods if pods is not None else self.container_pods()
+            pod_name = container_agent_pod_name(pod_listing, self.args.sandbox)
+            namespace = self.args.namespace or f"saw-{self.args.workspace}"
+            source = owner_probe_source(self.expected_policy(), marker, "container")
+            result = self.oc("exec", pod_name, "-n", namespace, "-c", "agent", "--",
+                             "node", "-e", source, hidden_output=True)
+        else:
+            script = owner_probe_script(volume_name(self.args.workspace, self.args.sandbox),
+                                        self.expected_policy(), marker, "vm")
+            result = self.remote(script, timeout=self.args.timeout)
         require_exit(result, "Gateway owner process and trusted mount inspection")
         try:
             value = json.loads(result.stdout)
@@ -825,7 +1040,9 @@ class LiveRegression:
             raise RegressionError("owner inspection returned invalid JSON") from exc
         if not isinstance(value, dict):
             raise RegressionError("owner inspection did not return an object")
-        value["expectedVolume"] = volume_name(self.args.workspace, self.args.sandbox)
+        value["expectedVolume"] = (container_gate_volume_name(self.args.workspace)
+                                    if self.args.backend == "container"
+                                    else volume_name(self.args.workspace, self.args.sandbox))
         return value
 
     def vm_runtime_identity(self) -> dict[str, str]:
@@ -887,10 +1104,16 @@ class LiveRegression:
                                   timeout=timeout, env=self.host_vm_environment())
 
     def verify_current_gateway(self) -> dict[str, Any]:
-        probe = self.gateway_probe()
+        pods = self.container_pods() if self.args.backend == "container" else None
+        probe = self.gateway_probe(pods)
         process_failures = verify_gateway_probe(probe, self.expected_policy(), self.args.backend)
-        mount_failures = verify_gate_mount(probe, volume_name(self.args.workspace, self.args.sandbox),
-                                           self.args.expected_gate_digest)
+        if self.args.backend == "container":
+            mount_failures = verify_container_gate_mount(
+                probe, container_gate_volume_name(self.args.workspace), self.args.expected_gate_digest,
+                container_gate_mount_facts(pods, self.args.sandbox) if pods is not None else None)
+        else:
+            mount_failures = verify_gate_mount(probe, volume_name(self.args.workspace, self.args.sandbox),
+                                               self.args.expected_gate_digest)
         self.report["owner_checks"].update({
             "mount_and_digest": "pass" if not mount_failures else "fail",
             "mount_errors": mount_failures,
@@ -1335,10 +1558,16 @@ class LiveRegression:
         legacy_failures: list[str] = []
         if self.args.backend == "vm":
             legacy_failures = self.controlled_legacy_supervisor_test(expected_digest)
-        probe = self.gateway_probe()
+        pods = self.container_pods() if self.args.backend == "container" else None
+        probe = self.gateway_probe(pods)
         process_failures = verify_gateway_probe(probe, self.expected_policy(), self.args.backend)
-        mount_failures = verify_gate_mount(probe, volume_name(self.args.workspace, self.args.sandbox),
-                                           expected_digest)
+        if self.args.backend == "container":
+            mount_failures = verify_container_gate_mount(
+                probe, container_gate_volume_name(self.args.workspace), expected_digest,
+                container_gate_mount_facts(pods, self.args.sandbox) if pods is not None else None)
+        else:
+            mount_failures = verify_gate_mount(probe, volume_name(self.args.workspace, self.args.sandbox),
+                                               expected_digest)
         self.report["owner_checks"].update({
             "gateway_process_scan": "pass" if not process_failures else "fail",
             "gateway_process_errors": process_failures,
@@ -1350,16 +1579,15 @@ class LiveRegression:
             "legacy_marker_present": probe.get("legacyMarkerPresent"),
         })
         if self.args.backend == "container":
-            namespace = self.args.namespace or f"saw-{self.args.workspace}"
-            pods = self.oc("get", "pods", "-n", namespace, "-o", "json", hidden_output=True)
-            require_exit(pods, "container workspace Pod inspection")
-            try:
-                parsed = json.loads(pods.stdout)
-            except json.JSONDecodeError as exc:
-                raise RegressionError("OpenShift Pod listing JSON is invalid") from exc
-            startup_failures, digests = verify_container_startup(parsed, self.expected_policy())
+            parsed = pods if pods is not None else {}
+            startup_failures, digests = verify_container_startup(
+                parsed, self.expected_policy(), self.args.sandbox)
             self.report["owner_checks"]["container_startup"] = "pass" if not startup_failures else "fail"
             self.report["owner_checks"]["container_startup_errors"] = startup_failures
+            self.report["owner_checks"]["legacy_supervisor"] = (
+                "not applicable: Agent Sandbox uses the pinned OpenShell runtime wrapper")
+            self.report["owner_checks"]["container_runtime_ancestry"] = (
+                "pass" if not process_failures and not startup_failures else "fail")
             self.report["image_digests"] = digests
             failures = process_failures + mount_failures + startup_failures
         else:
@@ -1389,7 +1617,8 @@ class LiveRegression:
                                                    self.args.workspace, self.args.sandbox)
             _tree, _source, digest, _policy_hash = saw_core.tool_gate_bundle(
                 installer, identity,
-                supervisor=saw_core.gateway_supervisor_script(self.expected_policy() == "on"),
+                supervisor=(saw_core.gateway_supervisor_script(self.expected_policy() == "on")
+                            if self.args.backend == "vm" else None),
             )
         except Exception as exc:
             raise RegressionError(f"cannot build expected trusted bundle: {type(exc).__name__}") from exc
