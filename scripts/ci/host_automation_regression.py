@@ -277,12 +277,14 @@ def container_gate_mount_facts(pods: Any, expected_sandbox: str) -> dict[str, An
             continue
         metadata = pod.get("metadata", {})
         owners = metadata.get("ownerReferences", []) if isinstance(metadata, dict) else []
-        if not any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
-                   and owner.get("name") == expected_sandbox for owner in owners):
-            continue
         spec = pod.get("spec", {})
-        volumes = spec.get("volumes", []) if isinstance(spec, dict) else []
         containers = spec.get("containers", []) if isinstance(spec, dict) else []
+        has_agent = isinstance(containers, list) and any(
+            isinstance(container, dict) and container.get("name") == "agent" for container in containers)
+        if not any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
+                   and owner.get("name") == expected_sandbox for owner in owners) or not has_agent:
+            continue
+        volumes = spec.get("volumes", []) if isinstance(spec, dict) else []
         for container in containers if isinstance(containers, list) else []:
             if not isinstance(container, dict) or container.get("name") != "agent":
                 continue
@@ -311,8 +313,12 @@ def container_agent_pod_name(pods: Any, expected_sandbox: str) -> str:
             raise RegressionError("OpenShift Pod listing has an invalid row")
         metadata = pod.get("metadata", {})
         owners = metadata.get("ownerReferences", []) if isinstance(metadata, dict) else []
+        spec = pod.get("spec", {})
+        containers = spec.get("containers", []) if isinstance(spec, dict) else []
+        has_agent = isinstance(containers, list) and any(
+            isinstance(container, dict) and container.get("name") == "agent" for container in containers)
         if any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
-               and owner.get("name") == expected_sandbox for owner in owners):
+               and owner.get("name") == expected_sandbox for owner in owners) and has_agent:
             name = metadata.get("name") if isinstance(metadata, dict) else None
             if isinstance(name, str) and name:
                 matches.append(name)
@@ -399,6 +405,12 @@ def verify_container_startup(pods: Any, expected_policy: str,
         if any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
                and (expected_sandbox is None or owner.get("name") == expected_sandbox)
                for owner in owners):
+            spec = pod.get("spec", {})
+            containers = spec.get("containers", []) if isinstance(spec, dict) else []
+            if not isinstance(containers, list) or not any(
+                    isinstance(container, dict) and container.get("name") == "agent"
+                    for container in containers):
+                continue
             matches.append(pod)
     if len(matches) != 1:
         wanted = expected_sandbox or "the selected"

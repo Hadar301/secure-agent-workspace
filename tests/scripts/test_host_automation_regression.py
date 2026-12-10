@@ -340,7 +340,13 @@ def agent_sandbox_pods():
                                        "state": {"terminated": {"exitCode": 0}}}],
         },
     }
-    return {"items": [pod]}, agent_digest, bootstrap_digest
+    supervisor_pod = {
+        "metadata": {"name": "sandbox-supervisor", "uid": "supervisor-pod-uid",
+                     "ownerReferences": [{"kind": "Sandbox", "name": "default--notebook"}]},
+        "spec": {"containers": [{"name": "supervisor"}]},
+        "status": {"phase": "Running"},
+    }
+    return {"items": [pod, supervisor_pod]}, agent_digest, bootstrap_digest
 
 
 def test_container_startup_checks_selected_agent_sandbox_and_pinned_runtime_images():
