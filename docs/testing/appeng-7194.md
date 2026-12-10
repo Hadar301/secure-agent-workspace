@@ -3,17 +3,23 @@
 **Status:** Incomplete. The VM matrix and VM owner checks have evidence. The PR
 179 `precheck` case maps to the supported `--trigger-script` condition path.
 RHDH task `b3945638-92f8-4e8a-949a-49590a94ade8` created the container
-workspace. On 2026-12-10, the container process ancestry, startup, and gate
-mount checks passed. The live gate digest did not match the expected
-source/profile digest. The five non-identity gate files match the
-implementation commit. The identity input remains unverified. No container
-automation case has passed. The Gateway Route is deferred. It is a prerequisite
-for ticket criterion 7, not a separate ticket item. The owner-side checks in
-criterion 8 can run without that Route.
+workspace. On 2026-12-10, Argo pinned its three workspace Applications to the
+container-enabled revision `72dae463b22d9664e5fa39e5db6e5803498239d2`. Argo
+reports them Synced and Healthy. The shared RHDH Application remains on
+`codex/197-vm-review-test`; the VM Applications remain pinned to
+`9c7b91e`. The post-pin container owner check passed process ancestry and
+startup checks, but the live gate digest still differs from the expected
+source/profile digest. The five non-identity gate files match implementation
+commit `9c7b91e`; the identity input remains unverified. No container
+automation case has passed. Criterion 7 is deferred because it needs a Gateway
+Route and an OpenShell `operator.admin` role. The owner-side checks in
+criterion 8 can run without those changes.
 
 - Evidence date: 2026-12-10
 - Implementation branch: `codex/appeng-7194-regression`
 - Implementation commit: `9c7b91e74798d51db0333ab735dc67a3db84dd97`
+- Container workspace chart revision: `72dae463b22d9664e5fa39e5db6e5803498239d2`
+- Container pin GitOps commit: `a5b99f2c1805a65016a9b523cf8cb14bd1a87d02`
 - Live test runner commit: `982e746104d96221ed7fc5d34b851c7ccf45e025`
 - Latest container owner runner commit: `7b26d8230239c5ccae8ea335d91559dca6ad9081`
 - Base: `upstream/main` at `2faed89361a96e2aace2fb8e5e38f7cca5844824`
@@ -234,16 +240,29 @@ no other files. The container runner now maps the Kubernetes name to the
 profile key before it builds a future expected digest. The owner identity file
 was not compared with the protected enrollment source. We did not read or
 report the owner subject. This digest result remains unresolved.
-The 2026-12-10 source-pin recheck found the three container workspace Argo
-Applications `portal-ws-a7194-ct`, `saw-a7194-ct`, and `saw-a7194-ct-bom`
-Synced and Healthy at revision `ed4815fbd0c3fe5c68e36e52a14130fd04b1b779` on
-branch `codex/197-vm-review-test`. The live RHDH Helm values have no
-`a7194-ct` entry in `defaults.workspaceRevisions`, so these Applications are
-not pinned to a commit. The container-enablement chart changes on that branch
-are absent from implementation commit `9c7b91e`; pinning the whole workspace
-to `9c7b91e` would remove container support. The five deployed gate files match
-`9c7b91e`, but the full chart source remains branch-based. This does not
-explain the digest result by itself. The
+The initial source-pin recheck found the three container workspace Argo
+Applications at branch revision `ed4815fbd0c3fe5c68e36e52a14130fd04b1b779`.
+The container-enablement charts are not present in implementation commit
+`9c7b91e`, so we did not pin the workspace to that VM revision. GitOps commit
+`a5b99f2c1805a65016a9b523cf8cb14bd1a87d02` adds a per-workspace pin for
+`a7194-ct` to container-enabled revision
+`72dae463b22d9664e5fa39e5db6e5803498239d2`. The shared `openshell-rhdh`
+Application remains on branch `codex/197-vm-review-test` and is Synced and
+Healthy at the pin commit. The three container Applications are Synced and
+Healthy at `72dae...`; the four VM Applications remain Synced and Healthy at
+`9c7b91e`. This pin records the container-enabled chart source. It does not
+prove that the full trusted gate tree matches the source/profile digest.
+
+The latest post-pin owner check is
+[`evidence 9c54592b9cee`](appeng-7194-container-owner-inspection-owner-checks-9c54592b9cee.json)
+([summary](appeng-7194-container-owner-inspection-owner-checks-9c54592b9cee.md)).
+It passed process ancestry, container startup, and trusted mount checks. The
+observed tree digest remained `sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468`,
+while the expected source/profile digest was
+`sha256:35d78daca9317e6cc6be7eb2eb9c1c57ff89890d45b4b9e0cbd01fff641e839e`.
+The five non-identity gate files still match `9c7b91e`, but the owner identity
+file was not compared with the protected enrollment source. The digest result
+remains unresolved. The
 first container owner report is
 [`evidence e6802a78abcf`](appeng-7194-container-owner-inspection-owner-checks-e6802a78abcf.json).
 The latest rerun is
@@ -343,13 +362,12 @@ historical process evidence is available.
 - The current live runner cannot submit container automation cases through the
   external OpenShell CLI until the documented passthrough Route is enabled. The
   owner-side read-only checks use `oc exec` and do not depend on that Route.
-- The container workspace Argo Applications follow branch
-  `codex/197-vm-review-test` at revision
-  `ed4815fbd0c3fe5c68e36e52a14130fd04b1b779`. The live RHDH values have no
-  per-workspace revision pin for `a7194-ct`. Pin the tested chart source to a
-  commit that keeps container support and the APPENG-7194 changes together.
-  The deployed gate files and runtime images have separate hash or digest
-  evidence.
+- The container workspace pin is in place. Argo reports all three `a7194-ct`
+  Applications Synced and Healthy at `72dae463b22d9664e5fa39e5db6e5803498239d2`.
+  The shared RHDH Application remains on its current test branch. The pin does
+  not resolve the trusted tree digest mismatch or verify the owner identity
+  input. The deployed gate files and runtime images have separate hash or
+  digest evidence.
 - The legacy `--precheck` option is unsupported and is no longer used by the runner. The PR 179 case maps to the supported `--trigger-script` condition path above; this tests Gateway-hosted condition execution, not a shell pre-command.
 - The report does not claim ticket completion while these gaps remain.
 
