@@ -316,6 +316,7 @@ def test_unreadable_legacy_supervisor_checks_fail_closed():
 def agent_sandbox_pods():
     agent_digest = "sha256:" + "d" * 64
     bootstrap_digest = "sha256:" + "e" * 64
+    supervisor_digest = "sha256:" + "f" * 64
     pod = {
         "metadata": {"name": "sandbox-pod", "uid": "pod-uid",
                      "ownerReferences": [{"kind": "Sandbox", "name": "default--notebook"}]},
@@ -345,15 +346,19 @@ def agent_sandbox_pods():
         "metadata": {"name": "sandbox-supervisor", "uid": "supervisor-pod-uid",
                      "ownerReferences": [{"kind": "Sandbox", "name": "default--notebook"}]},
         "spec": {"containers": [{"name": "supervisor"}]},
-        "status": {"phase": "Running"},
+        "status": {
+            "phase": "Running", "conditions": [{"type": "Ready", "status": "True"}],
+            "containerStatuses": [{"name": "supervisor", "ready": True,
+                                   "imageID": f"registry.example/supervisor@{supervisor_digest}"}],
+        },
     }
-    return {"items": [pod, supervisor_pod]}, agent_digest, bootstrap_digest
+    return {"items": [pod, supervisor_pod]}, agent_digest, bootstrap_digest, supervisor_digest
 
 
 def test_container_startup_checks_selected_agent_sandbox_and_pinned_runtime_images():
-    pods, agent_digest, bootstrap_digest = agent_sandbox_pods()
+    pods, agent_digest, bootstrap_digest, supervisor_digest = agent_sandbox_pods()
     assert live.verify_container_startup(pods, "off", "default--notebook") == (
-        [], sorted([agent_digest, bootstrap_digest]))
+        [], sorted([agent_digest, bootstrap_digest, supervisor_digest]))
     assert live.container_agent_pod_name(pods, "default--notebook") == "sandbox-pod"
     assert live.container_gateway_generation(pods, "default--notebook") == [
         "pod-uid/agent/cri-o://agent-id/2026-12-10T10:00:00Z"
@@ -367,7 +372,7 @@ def test_container_startup_checks_selected_agent_sandbox_and_pinned_runtime_imag
 
 
 def test_container_startup_rejects_missing_gateways_incomplete_lists_and_failed_bootstrap():
-    pods, _, _ = agent_sandbox_pods()
+    pods, _, _, _ = agent_sandbox_pods()
     wrong_sandbox = live.verify_container_startup(pods, "off", "other-sandbox")[0]
     assert any("expected one Agent Sandbox Pod" in failure for failure in wrong_sandbox)
     incomplete = {**pods, "metadata": {"continue": "next"}}
@@ -378,6 +383,10 @@ def test_container_startup_rejects_missing_gateways_incomplete_lists_and_failed_
     failures, _ = live.verify_container_startup(failed, "off", "default--notebook")
     assert any("did not exit successfully" in failure for failure in failures)
     assert live.verify_container_startup({"items": "invalid"}, "off")[0]
+    missing_supervisor = json.loads(json.dumps(pods))
+    missing_supervisor["items"].pop()
+    failures, _ = live.verify_container_startup(missing_supervisor, "off", "default--notebook")
+    assert any("OpenShell supervisor Pod" in failure for failure in failures)
 
 
 def test_container_gate_mount_checks_read_only_pvc_owner_modes_and_digest():
@@ -403,7 +412,7 @@ def test_container_gate_mount_checks_read_only_pvc_owner_modes_and_digest():
 
 
 def test_container_generation_requires_a_running_agent_container():
-    pods, _, _ = agent_sandbox_pods()
+    pods, _, _, _ = agent_sandbox_pods()
     assert live.container_gateway_generation(pods, "default--notebook") == [
         "pod-uid/agent/cri-o://agent-id/2026-12-10T10:00:00Z"
     ]

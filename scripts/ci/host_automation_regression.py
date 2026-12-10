@@ -405,28 +405,59 @@ def verify_container_startup(pods: Any, expected_policy: str,
     metadata = pods.get("metadata")
     if isinstance(metadata, dict) and metadata.get("continue"):
         failures.append("OpenShift Pod listing is paginated and incomplete")
-    matches: list[dict[str, Any]] = []
+    agent_pods: list[dict[str, Any]] = []
+    supervisor_pods: list[dict[str, Any]] = []
     for pod in pods["items"]:
         if not isinstance(pod, dict):
             failures.append("OpenShift Pod listing has an invalid row")
             continue
         owners = pod.get("metadata", {}).get("ownerReferences", [])
-        if any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
-               and (expected_sandbox is None or owner.get("name") == expected_sandbox)
-               for owner in owners):
-            spec = pod.get("spec", {})
-            containers = spec.get("containers", []) if isinstance(spec, dict) else []
-            if not isinstance(containers, list) or not any(
-                    isinstance(container, dict) and container.get("name") == "agent"
-                    for container in containers):
-                continue
-            matches.append(pod)
-    if len(matches) != 1:
+        if not any(isinstance(owner, dict) and owner.get("kind") == "Sandbox"
+                   and (expected_sandbox is None or owner.get("name") == expected_sandbox)
+                   for owner in owners):
+            continue
+        spec = pod.get("spec", {})
+        containers = spec.get("containers", []) if isinstance(spec, dict) else []
+        names = {container.get("name") for container in containers if isinstance(container, dict)} \
+            if isinstance(containers, list) else set()
+        if "agent" in names:
+            agent_pods.append(pod)
+        if "supervisor" in names:
+            supervisor_pods.append(pod)
+    if len(agent_pods) != 1:
         wanted = expected_sandbox or "the selected"
-        failures.append(f"expected one Agent Sandbox Pod for {wanted}, found {len(matches)}")
+        failures.append(f"expected one Agent Sandbox Pod for {wanted}, found {len(agent_pods)}")
+        return failures, []
+    if len(supervisor_pods) != 1:
+        wanted = expected_sandbox or "the selected"
+        failures.append(f"expected one OpenShell supervisor Pod for {wanted}, found {len(supervisor_pods)}")
         return failures, []
 
-    pod = matches[0]
+    supervisor_pod = supervisor_pods[0]
+    supervisor_status = supervisor_pod.get("status", {})
+    if not isinstance(supervisor_status, dict) or supervisor_status.get("phase") != "Running":
+        failures.append("OpenShell supervisor Pod is not Running")
+    supervisor_conditions = supervisor_status.get("conditions", []) if isinstance(supervisor_status, dict) else []
+    if not isinstance(supervisor_conditions, list) or not any(
+            isinstance(item, dict) and item.get("type") == "Ready" and item.get("status") == "True"
+            for item in supervisor_conditions):
+        failures.append("OpenShell supervisor Pod is not Ready")
+    supervisor_statuses = supervisor_status.get("containerStatuses", []) \
+        if isinstance(supervisor_status, dict) else []
+    supervisor_statuses = [item for item in supervisor_statuses if isinstance(item, dict)
+                           and item.get("name") == "supervisor"] \
+        if isinstance(supervisor_statuses, list) else []
+    if len(supervisor_statuses) != 1 or supervisor_statuses[0].get("ready") is not True:
+        failures.append("OpenShell supervisor container is not Ready")
+    else:
+        image_id = supervisor_statuses[0].get("imageID")
+        match = re.search(r"sha256:[0-9a-f]{64}", image_id) if isinstance(image_id, str) else None
+        if not match:
+            failures.append("OpenShell supervisor container has no immutable image digest")
+        else:
+            digests.append(match.group(0))
+
+    pod = agent_pods[0]
     pod_status = pod.get("status", {})
     pod_spec = pod.get("spec", {})
     if not isinstance(pod_status, dict) or pod_status.get("phase") != "Running":
