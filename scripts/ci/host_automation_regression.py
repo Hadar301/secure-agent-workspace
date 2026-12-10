@@ -172,9 +172,10 @@ def volume_name(workspace: str, sandbox: str) -> str:
     return f"saw-gate-{workspace}-{sandbox}-{tag}"
 
 
-def container_gate_volume_name(workspace: str) -> str:
-    """Return the enrollment PVC name used by container workspaces."""
-    return f"saw-gate-{workspace}"
+def container_gate_volume_matches(claim_name: Any, registration: str) -> bool:
+    """Check a gate PVC name against this registration and its generated suffix."""
+    return (isinstance(claim_name, str)
+            and re.fullmatch(rf"saw-gate-{re.escape(registration)}-[a-f0-9]{{8}}", claim_name) is not None)
 
 
 def verify_gateway_probe(value: Any, expected_policy: str, backend: str = "vm") -> list[str]:
@@ -327,7 +328,7 @@ def container_agent_pod_name(pods: Any, expected_sandbox: str) -> str:
     return matches[0]
 
 
-def verify_container_gate_mount(value: Any, expected_volume: str,
+def verify_container_gate_mount(value: Any, registration: str,
                                 expected_digest: str | None,
                                 pod_mount: dict[str, Any] | None) -> list[str]:
     """Check the container gate PVC, ownership, read-only mount and bundle digest."""
@@ -342,7 +343,7 @@ def verify_container_gate_mount(value: Any, expected_volume: str,
         if not isinstance(options, list) or "ro" not in options:
             failures.append("trusted mount is not read-only")
     if (not isinstance(pod_mount, dict)
-            or pod_mount.get("claimName") != expected_volume
+            or not container_gate_volume_matches(pod_mount.get("claimName"), registration)
             or pod_mount.get("readOnly") is not True):
         failures.append("Agent Sandbox does not mount the expected gate PVC read-only")
     gateway_uid = value.get("gatewayUid")
@@ -1052,7 +1053,7 @@ class LiveRegression:
             raise RegressionError("owner inspection returned invalid JSON") from exc
         if not isinstance(value, dict):
             raise RegressionError("owner inspection did not return an object")
-        value["expectedVolume"] = (container_gate_volume_name(self.args.workspace)
+        value["expectedVolume"] = (f"saw-gate-{self.args.gateway}-<generation>"
                                     if self.args.backend == "container"
                                     else volume_name(self.args.workspace, self.args.sandbox))
         return value
@@ -1120,9 +1121,11 @@ class LiveRegression:
         probe = self.gateway_probe(pods)
         process_failures = verify_gateway_probe(probe, self.expected_policy(), self.args.backend)
         if self.args.backend == "container":
+            pod_mount = container_gate_mount_facts(pods, self.args.sandbox) if pods is not None else None
             mount_failures = verify_container_gate_mount(
-                probe, container_gate_volume_name(self.args.workspace), self.args.expected_gate_digest,
-                container_gate_mount_facts(pods, self.args.sandbox) if pods is not None else None)
+                probe, self.args.gateway, self.args.expected_gate_digest, pod_mount)
+            self.report["owner_checks"]["trusted_volume_claim"] = (
+                pod_mount.get("claimName") if isinstance(pod_mount, dict) else None)
         else:
             mount_failures = verify_gate_mount(probe, volume_name(self.args.workspace, self.args.sandbox),
                                                self.args.expected_gate_digest)
@@ -1574,9 +1577,11 @@ class LiveRegression:
         probe = self.gateway_probe(pods)
         process_failures = verify_gateway_probe(probe, self.expected_policy(), self.args.backend)
         if self.args.backend == "container":
+            pod_mount = container_gate_mount_facts(pods, self.args.sandbox) if pods is not None else None
             mount_failures = verify_container_gate_mount(
-                probe, container_gate_volume_name(self.args.workspace), expected_digest,
-                container_gate_mount_facts(pods, self.args.sandbox) if pods is not None else None)
+                probe, self.args.gateway, expected_digest, pod_mount)
+            self.report["owner_checks"]["trusted_volume_claim"] = (
+                pod_mount.get("claimName") if isinstance(pod_mount, dict) else None)
         else:
             mount_failures = verify_gate_mount(probe, volume_name(self.args.workspace, self.args.sandbox),
                                                expected_digest)

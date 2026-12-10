@@ -327,7 +327,8 @@ def agent_sandbox_pods():
                                  {"name": "gate", "mountPath": live.GATE_MOUNT, "readOnly": True},
                              ]}],
             "initContainers": [{"name": "openshell-sandbox-bootstrap"}],
-            "volumes": [{"name": "gate", "persistentVolumeClaim": {"claimName": "saw-gate-a7194-ct"}}],
+            "volumes": [{"name": "gate", "persistentVolumeClaim": {
+                "claimName": "saw-gate-a7194-ct-9d631774"}}],
         },
         "status": {
             "phase": "Running", "conditions": [{"type": "Ready", "status": "True"}],
@@ -358,7 +359,7 @@ def test_container_startup_checks_selected_agent_sandbox_and_pinned_runtime_imag
         "pod-uid/agent/cri-o://agent-id/2026-12-10T10:00:00Z"
     ]
     assert live.container_gate_mount_facts(pods, "default--notebook") == {
-        "claimName": "saw-gate-a7194-ct", "readOnly": True,
+        "claimName": "saw-gate-a7194-ct-9d631774", "readOnly": True,
     }
 
 
@@ -378,6 +379,7 @@ def test_container_startup_rejects_missing_gateways_incomplete_lists_and_failed_
 
 def test_container_gate_mount_checks_read_only_pvc_owner_modes_and_digest():
     digest = "sha256:" + "a" * 64
+    claim_name = "saw-gate-a7194-ct-9d631774"
     probe = {
         "mount": {"mounted": True, "source": "/bundle | /dev/rbd3", "options": ["ro"]},
         "volumeUid": 1001060000, "volumeGid": 1001060000, "volumeMode": "0755",
@@ -386,10 +388,12 @@ def test_container_gate_mount_checks_read_only_pvc_owner_modes_and_digest():
                             "mode": "0444"}],
         "treeDigest": digest,
     }
-    mount = {"claimName": "saw-gate-a7194-ct", "readOnly": True}
-    assert live.verify_container_gate_mount(probe, "saw-gate-a7194-ct", digest, mount) == []
+    mount = {"claimName": claim_name, "readOnly": True}
+    assert live.verify_container_gate_mount(probe, "a7194-ct", digest, mount) == []
+    assert live.container_gate_volume_matches(claim_name, "a7194-ct")
+    assert not live.container_gate_volume_matches("saw-gate-a7194-vm-9d631774", "a7194-ct")
     failures = live.verify_container_gate_mount(
-        {**probe, "treeDigest": "sha256:" + "b" * 64}, "wrong-claim", digest,
+        {**probe, "treeDigest": "sha256:" + "b" * 64}, "a7194-ct", digest,
         {"claimName": "wrong-claim", "readOnly": False})
     assert any("PVC read-only" in failure for failure in failures)
     assert any("digest" in failure for failure in failures)
