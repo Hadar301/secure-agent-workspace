@@ -4,13 +4,18 @@
 PR 179 `precheck` case maps to the supported `--trigger-script` condition
 path. RHDH task `0a8505fc-d1b7-4748-9562-66db53a39819` created a fresh
 container registration after the stale generation was deleted. Its runtime
-intent reached `GenericReady` at generation `1`. Both profile sandboxes are
-Ready, and the workspace and relay Applications are Synced and Healthy. The
-RHDH task page still shows **Start the workspace runtime**. No container
-matrix or owner check has passed on this fresh registration. Earlier
-container default-policy and owner evidence belongs to the deleted
-registration. Criterion 7 remains deferred. Its Gateway Route and external
-authorization are not enabled.
+intent reached `GenericReady` at generation `1`, and both profile sandboxes
+were Ready. The new enrollment job then failed its reviewed-reference check.
+The site approval now matches the current policy, but the registration has an
+immutable approval from the old policy and needs another fresh registration.
+Argo now reports the root workspace Application as OutOfSync/Progressing; the
+portal and BOM Applications are Synced and Healthy at revision `7b1cc8f`.
+The last recorded RHDH task page showed **Start the workspace runtime**. No
+container matrix or owner check has passed on this fresh registration. Earlier
+passing container default-policy and owner evidence belongs to deleted
+registrations.
+Criterion 7 remains deferred. Its Gateway Route and external authorization
+are not enabled.
 An earlier config probe checked `/sandbox/.openclaw`, but the active container
 config is `/sandbox/workspace/.openclaw/openclaw.json` and is readable by the
 runtime UID. Commit `35880e8` adds backend-specific paths and the direct
@@ -515,6 +520,14 @@ inspect the process tree, mount, or gate digest. The result is inconclusive,
 not a test pass or a runtime failure. The redacted record is
 [`owner inspection source guard`](appeng-7194-container-owner-inspection-owner-checks-d21e499a2019.json).
 
+A later owner inspection on `2026-12-10T13:40:42Z` passed the Gateway process
+scan, container startup, and runtime ancestry checks. It failed the trusted
+tree digest check: the tested source/profile expected
+`sha256:35d78daca9317e6cc6be7eb2eb9c1c57ff89890d45b4b9e0cbd01fff641e839e`, while
+the deployed tree was `sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468`.
+This is a failed owner check, not a pass. Its redacted report is
+[`owner digest mismatch`](appeng-7194-container-owner-inspection-owner-checks-6aa666e0e7ba.md).
+
 The prior eight container default-policy cases and earlier owner checks are
 historical. They used the deleted registration and do not count for task
 `0a8505fc-d1b7-4748-9562-66db53a39819`. Container default-policy cases,
@@ -547,11 +560,12 @@ exists on the fresh registration.
   run until the documented passthrough Route and OpenShell authorization are
   available. The owner checks and the default-policy cases above use `oc exec`
   and do not depend on that Route.
-- The container workspace pin is in place. Argo reports all three `a7194-ct`
-  Applications Synced and Healthy at `72dae463b22d9664e5fa39e5db6e5803498239d2`.
-  The shared RHDH Application remains on its current test branch. The pin
-  keeps the container chart source separate from the gate implementation
-  source at `9c7b91e`. Both have recorded revisions and digest evidence.
+- The container workspace pin is now `7b1cc8f70e02e9295623a769a286f8e6181649a1`.
+  The portal and BOM Applications are Synced and Healthy. The root workspace
+  Application is OutOfSync/Progressing while enrollment is blocked. The
+  shared RHDH Application remains on its current test branch. The pin keeps
+  the container chart source separate from the gate implementation source.
+  Both have recorded revisions and digest evidence.
 - The legacy `--precheck` option is unsupported and is no longer used by the runner. The PR 179 case maps to the supported `--trigger-script` condition path above; this tests Gateway-hosted condition execution, not a shell pre-command.
 - The report does not claim ticket completion while these gaps remain.
 
@@ -598,3 +612,39 @@ The in-pod default-policy matrix passed eight cases. Each report records its
 OpenClaw and OpenShell versions, image digests, exact test result, and cleanup.
 
 This evidence does not mark APPENG-7194 complete.
+
+## Container enrollment reference mismatch — 2026-12-10
+
+RHDH run `0a8505fc-d1b7-4748-9562-66db53a39819` created a new registration
+after the earlier registration was deleted. The RHDH create PipelineRun
+succeeded, but the new enrollment job did not complete. It reports
+`BoundaryError UnapprovedRegistrationResource:validation`. The job has one
+active retry and one failed attempt. No automation case ran on this
+registration.
+
+The new job uses the runtime image built from source commit
+`7b1cc8f70e02e9295623a769a286f8e6181649a1`, pinned by digest
+`sha256:cb54519fd16e93ec0ea018959f4775c299721e33d6005f3a2f9aba1e6f6074bb`.
+The site approval and candidate each contain 21 fingerprints. Only the
+`validation` fingerprint differed. I reviewed the live admission policy against
+the chart template: it fails closed, selects only `saw-a7194-ct`, applies only
+to Pod CREATE and UPDATE, pins the gate preparation image, and keeps the
+registered-slot, helper-secret, and Pod-update guards. Its observed generation
+matches its current generation.
+
+I updated only the `a7194-ct` site approval in the cluster Secret. A redacted
+comparison confirms that all 21 fingerprints now match the candidate. The
+workspace generator restarted and its rollout succeeded. The existing
+registration has an immutable `binding.json`, so the current registration
+cannot accept the new validation fingerprint. The next enrollment attempt must
+use a new registration. The owner must delete and recreate `a7194-ct` through
+RHDH and enter its provider credentials for the new registration. The browser
+task tab is not available to this automation session, so it did not submit
+that destructive RHDH request.
+
+This is a blocked enrollment precondition, not a pass. Keep the failed job and
+the immutable binding until the RHDH delete workflow removes this test
+registration. The filtered error, policy checks, image pin, and reference
+comparison are recorded in
+[`container enrollment evidence`](appeng-7194-container-enrollment-precondition-20261210.md)
+and its [JSON record](appeng-7194-container-enrollment-precondition-20261210.json).

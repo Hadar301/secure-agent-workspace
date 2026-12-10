@@ -1,0 +1,49 @@
+{
+  "ticket": "APPENG-7194",
+  "case": "enrollment-precondition",
+  "status": "blocked",
+  "backend": "container",
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "workspace": "a7194-ct",
+  "registration": "e6a601fdce9c49a2",
+  "rhdhTask": "0a8505fc-d1b7-4748-9562-66db53a39819",
+  "sourceCommit": "7b1cc8f70e02e9295623a769a286f8e6181649a1",
+  "job": {
+    "name": "enroll-e6a601fdce9c49a2-66cd4affb502",
+    "createdAt": "2026-12-10T13:48:40Z",
+    "active": 1,
+    "failedAttempts": 1,
+    "succeeded": 0,
+    "matchingErrorLines": 6,
+    "redactedError": "BoundaryError UnapprovedRegistrationResource:validation",
+    "image": "image-registry.openshift-image-registry.svc:5000/saw-component-builds/saw-kubernetes-runtime@sha256:cb54519fd16e93ec0ea018959f4775c299721e33d6005f3a2f9aba1e6f6074bb"
+  },
+  "approval": {
+    "currentFingerprintCount": 21,
+    "candidateFingerprintCount": 21,
+    "changedKeysBeforeUpdate": ["validation"],
+    "matchesCandidateAfterUpdate": true,
+    "immutableBinding": true,
+    "bindingDataKeys": ["binding.json"]
+  },
+  "policyReview": {
+    "failurePolicy": "Fail",
+    "namespace": "saw-a7194-ct",
+    "operations": ["CREATE", "UPDATE"],
+    "resources": ["pods"],
+    "validationCount": 27,
+    "helperSecretGuard": true,
+    "pinnedPreparationImage": true,
+    "registeredSlotVolumeGuard": true,
+    "podUpdateGuard": true,
+    "observedGenerationMatches": true
+  },
+  "siteReferenceUpdated": true,
+  "workspaceGeneratorRollout": "succeeded",
+  "automationCasesRun": 0,
+  "cleanup": {
+    "performed": false,
+    "errors": []
+  },
+  "evidenceCheckedAt": "2026-12-10T14:02:44Z"
+}
