@@ -11,12 +11,16 @@ reports them Synced and Healthy. The shared RHDH Application remains on
 and digest checks. A non-disclosing comparison confirmed that the live
 identity file matches the protected enrollment input. The expected digest now
 uses the gate implementation from `9c7b91e`; it matches the deployed tree.
-No container automation case has passed. Criterion 7 is deferred because it
-needs a Gateway Route and an OpenShell `operator.admin` role.
+Eight container default-policy cases passed through the in-pod OpenClaw CLI.
+They cover script and command payloads, trigger and condition scripts, stream
+and on-exit actions, and ordinary `agentTurn` and `systemEvent` controls.
+These cases do not validate external OpenShell client access. Criterion 7
+remains deferred because that path needs a Gateway Route and an OpenShell
+`operator.admin` role.
 An earlier config probe checked `/sandbox/.openclaw`, but the active container
 config is `/sandbox/workspace/.openclaw/openclaw.json` and is readable by the
-runtime UID. The live runner used VM paths for container cases. A local fix now
-selects the container home and workspace paths; it has not been deployed.
+runtime UID. Commit `35880e8` adds backend-specific paths and the direct
+in-pod test mode. The container cases below used that committed runner.
 
 - Evidence date: 2026-12-10
 - Implementation branch: `codex/appeng-7194-regression`
@@ -63,11 +67,11 @@ refusal.
 
 On 2026-12-10, `origin/main` and `upstream/main` both advanced to
 `a01416feebca5ddacb195adee435266177e6f219`. The feature branch rebased onto
-that commit without conflicts. After the container path correction, the
-runner, installer, and runtime suites passed 97 tests; two process-tree tests
-skipped on macOS. The Linux process-tree check passed separately. The chart
-and Make interface lint checks passed. The refreshed branch has not been
-deployed to the cluster.
+that commit without conflicts. After the container path correction and
+direct-exec mode, the runner, installer, and runtime suites passed 100 tests;
+two process-tree tests skipped on macOS. The Linux process-tree check passed
+separately. The chart and Make interface lint checks passed. The refreshed
+branch has not been deployed to the cluster.
 
 The live notebook and Gateway Pods are Running and Ready. The three container
 Applications remain Synced and Healthy at
@@ -86,9 +90,40 @@ workspace namespace. The runner now has an explicit `--container-direct-exec`
 mode. It runs the OpenClaw CLI inside the selected Agent Sandbox Pod through
 the explicit cluster context. This can test the OpenClaw policy paths without
 the Route. It does not test external OpenShell client authorization or
-criterion 7. No route or role changed. The read-only readiness record is in
+criterion 7. No route or role changed. All eight default-policy cases passed
+through this mode. The read-only readiness record is in
 [`container runtime readiness`](appeng-7194-container-runtime-readiness-2026-12-10.md)
 and its [JSON evidence](appeng-7194-container-runtime-readiness-2026-12-10.json).
+
+### Container default-policy matrix
+
+These cases ran on 2026-12-10 from implementation commit `35880e8`. Before
+each case, the runner checked the cluster identity, Agent Sandbox startup,
+Gateway process ancestry, kill-switch value, trusted read-only mount, and
+source/profile digest. The host-execution cases received the exact OpenClaw
+`cron.add` refusal. The runner checked the job list and found no test job. It
+found each canary absent and completed cleanup without errors. The ordinary
+controls completed with unique response markers and had all tools disabled.
+
+| Container path | Result | Evidence |
+|---|---|---|
+| Script payload | Pass: exact refusal; canary absent | [script `7ab65c5f374a`](appeng-7194-container-default-policy-script-7ab65c5f374a.json) |
+| Command payload | Pass: exact refusal; canary absent | [command `dc3be5a6eb8c`](appeng-7194-container-default-policy-command-dc3be5a6eb8c.json) |
+| Trigger script | Pass: exact refusal; trigger and payload canaries absent | [trigger `7040d142f5e9`](appeng-7194-container-default-policy-trigger-7040d142f5e9.json) |
+| Shell condition | Pass: exact refusal; trigger and payload canaries absent | [condition `6b04b3338adc`](appeng-7194-container-default-policy-condition-6b04b3338adc.json) |
+| Bounded stream | Pass: exact refusal; canaries absent | [stream `d306fbbc51ee`](appeng-7194-container-default-policy-stream-d306fbbc51ee.json) |
+| On-exit action | Pass: exact refusal; canaries absent | [on-exit `38855e914ed7`](appeng-7194-container-default-policy-on-exit-38855e914ed7.json) |
+| Ordinary `agentTurn` | Pass: completed with unique marker; tools disabled | [agentTurn `d45407034d4e`](appeng-7194-container-default-policy-agent-turn-d45407034d4e.json) |
+| Ordinary `systemEvent` | Pass: completed with unique marker; tools disabled | [systemEvent `e375a28798a8`](appeng-7194-container-default-policy-system-event-e375a28798a8.json) |
+
+The first script attempt failed at the cluster `whoami` check because DNS did
+not resolve. It sent no automation request. That failure remains in
+[`DNS attempt `45ef9a3feeb4`](appeng-7194-container-default-policy-script-45ef9a3feeb4.json).
+The same case passed on retry with cluster network access.
+
+The runner used `oc exec` inside the selected Agent Sandbox. It did not test
+external Gateway authentication, browser access, or the owner-side CLI path.
+It made no Argo, Route, or role changes.
 
 ## Cluster and workspace
 
@@ -389,27 +424,32 @@ historical process evidence is available.
 
 ## Open gaps
 
-- Container automation matrix remains open. The Gateway Route is deferred. It
-  is needed for CLI, direct Gateway RPC, and browser-agent cases in criterion
-  7. The cluster `admin` identity does not grant the separate OpenShell
-  `operator.admin` role. The browser UI still reports browsing-only access.
+- Container opt-in, revocation, and saved-job cases remain open. The plan
+  requires a fresh registration for each container policy change. The current
+  `a7194-ct` registration remains at default policy. No test job or canary
+  remains from the default-policy runs.
+- Criterion 7 remains deferred. The Gateway Route is absent. External CLI,
+  direct Gateway RPC, and browser-agent cases still need that Route and an
+  OpenShell `operator.admin` role. The direct `oc exec` checks above do not
+  prove those user access paths. No Route or role changed.
 - The earlier `EACCES` result came from checking `/sandbox/.openclaw`, not the
   active container config. The active config is readable and writable by the
   assigned UID. The old access record is marked superseded in the
   [path-check evidence](appeng-7194-container-cli-access-check-2026-12-10.json)
   and its [summary](appeng-7194-container-cli-access-check-2026-12-10.md).
-- The local runner now selects backend-specific OpenClaw home, config, and
-  workspace paths. Focused tests pass, but this runner fix is not deployed. The
-  local OpenShell CLI still lacks an `a7194-ct` Gateway registration; the Route
-  stays deferred. See the
+- The local runner selects backend-specific OpenClaw home, config, and
+  workspace paths. It has an explicit in-pod mode for policy tests. The local
+  OpenShell CLI still lacks an `a7194-ct` Gateway registration; the Route stays
+  deferred. See the
   [readiness summary](appeng-7194-container-runtime-readiness-2026-12-10.md).
 - The browser UI now has a pending device approval request. The user approved
   this exact device. The earlier approval command used the VM home path and
   did not process the request. Device approval and browser-agent tests remain
   open with criterion 7.
-- The current live runner cannot submit container automation cases through the
-  external OpenShell CLI until the documented passthrough Route is enabled. The
-  owner-side read-only checks use `oc exec` and do not depend on that Route.
+- External container CLI, direct Gateway RPC, and browser-agent cases cannot
+  run until the documented passthrough Route and OpenShell authorization are
+  available. The owner checks and the default-policy cases above use `oc exec`
+  and do not depend on that Route.
 - The container workspace pin is in place. Argo reports all three `a7194-ct`
   Applications Synced and Healthy at `72dae463b22d9664e5fa39e5db6e5803498239d2`.
   The shared RHDH Application remains on its current test branch. The pin
@@ -449,11 +489,15 @@ After the container recovery, the focused installer test file passed 12 tests
 and skipped its 2 `/proc` tests on macOS. The earlier Linux Python 3.12 run
 passed those same two process-tree tests.
 
-On 2026-12-10, after the main refresh and container path correction, the
-affected runner, installer, and runtime suites passed 97 tests; two
-`/proc` tests skipped on macOS. The corrected runner suite passed 76 tests.
+On 2026-12-10, after the main refresh, container path correction, and
+direct-exec mode, the affected runner, installer, and runtime suites passed
+100 tests; two `/proc` tests skipped on macOS. The corrected runner suite
+passed 79 tests.
 The two process-tree tests passed in an ephemeral Linux Python 3.12 container.
 `make lint` passed 148 Make interface tests, chart lint, rendered-shell checks,
 and shell syntax checks with GNU Make selected in `PATH`.
+
+The in-pod default-policy matrix passed eight cases. Each report records its
+OpenClaw and OpenShell versions, image digests, exact test result, and cleanup.
 
 This evidence does not mark APPENG-7194 complete.

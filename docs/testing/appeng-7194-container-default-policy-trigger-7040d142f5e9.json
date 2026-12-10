@@ -1,0 +1,447 @@
+{
+  "access_path": "oc exec inside the Agent Sandbox; external OpenShell client authorization is not tested",
+  "backend": "container",
+  "canaries": {
+    "payload": "absent",
+    "primary": "absent",
+    "trigger": "absent"
+  },
+  "canary_paths": {
+    "payload": "/sandbox/workspace/project/a7194-7040d142f5e9/payload-canary",
+    "primary": "/sandbox/workspace/project/a7194-7040d142f5e9/canary",
+    "trigger": "/sandbox/workspace/project/a7194-7040d142f5e9/trigger-canary"
+  },
+  "case": "trigger",
+  "cleanup": {
+    "attempted": true,
+    "errors": []
+  },
+  "client": "cli",
+  "cluster_identity": "admin",
+  "commands": [
+    {
+      "argv": [
+        "git",
+        "branch",
+        "--show-current"
+      ],
+      "duration_seconds": 0.038,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:29Z",
+      "started_at": "2026-12-10T10:54:29Z",
+      "stderr": "",
+      "stdout": "codex/appeng-7194-regression\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "git",
+        "status",
+        "--porcelain",
+        "--",
+        "Makefile-quickstart",
+        "scripts/ci/host_automation_regression.py",
+        "scripts/openshell-saw-restart.sh",
+        "scripts/openshell-saw-vm-ssh.sh",
+        "tests/scripts/test_host_automation_regression.py",
+        "tests/installer/test_gateway_host_automations.py",
+        "tests/kubernetes_runtime/test_host_automations.py",
+        "docs/testing/appeng-7194.md"
+      ],
+      "duration_seconds": 0.043,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:29Z",
+      "started_at": "2026-12-10T10:54:29Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "whoami"
+      ],
+      "duration_seconds": 0.523,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:30Z",
+      "started_at": "2026-12-10T10:54:29Z",
+      "stderr": "",
+      "stdout": "admin\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "openshell",
+        "--version"
+      ],
+      "duration_seconds": 0.052,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:30Z",
+      "started_at": "2026-12-10T10:54:30Z",
+      "stderr": "",
+      "stdout": "openshell 0.1.10\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "pods",
+        "-n",
+        "saw-a7194-ct",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 1.29,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:31Z",
+      "started_at": "2026-12-10T10:54:30Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 138917,
+      "stdout_sha256": "4e7d2a53b6740e62bab734fd43d3127b88582a0aea604d52377818432ef9e11c",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; export HOME=/sandbox/workspace OPENCLAW_HOME=/sandbox/workspace OPENCLAW_CONFIG_PATH=/sandbox/workspace/.openclaw/openclaw.json OPENCLAW_NIX_MODE=0; export TMPDIR=/tmp SQLITE_TMPDIR=/tmp; openclaw --version"
+      ],
+      "duration_seconds": 1.788,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:33Z",
+      "started_at": "2026-12-10T10:54:31Z",
+      "stderr": "",
+      "stdout": "OpenClaw 2026.11.8 (2d4ab29)\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "get",
+        "pods",
+        "-n",
+        "saw-a7194-ct",
+        "-o",
+        "json"
+      ],
+      "duration_seconds": 1.298,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:34Z",
+      "started_at": "2026-12-10T10:54:33Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 138917,
+      "stdout_sha256": "4e7d2a53b6740e62bab734fd43d3127b88582a0aea604d52377818432ef9e11c",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "node",
+        "-e",
+        "const fs=require(\"fs\"), path=require(\"path\"), crypto=require(\"crypto\");\nconst gate=\"/sandbox/.saw/trusted\", sup=gate+\"/saw-gateway-supervise.sh\", runtime=\"/.openshell/runtime/openshell-sandbox\";\nconst legacy=\"/sandbox/.openclaw/state/saw-gateway-supervise.sh\", marker=\"/sandbox/workspace/project/a7194-7040d142f5e9/legacy-supervisor-executed\", backend=\"container\", expectedPolicy=\"off\";\nlet unreadableProc=0;\nconst procRead=(p)=>{try{return fs.readFileSync(p)}catch(e){if(e.code===\"EACCES\"||e.code===\"EPERM\")unreadableProc++;return null}};\nconst cmd=(pid)=>{const b=procRead(`/proc/${pid}/cmdline`);return b?b.toString().replace(/\\0/g,\" \"):\"\"};\nconst status=(pid)=>{const s=procRead(`/proc/${pid}/status`);return s?s.toString():\"\"};\nconst ppid=(pid)=>{const m=status(pid).match(/^PPid:\\s*(\\d+)/m);return m?Number(m[1]):0};\nconst procIdentity=(pid)=>{const s=status(pid),u=s.match(/^Uid:\\s+\\d+\\s+(\\d+)/m),g=s.match(/^Gid:\\s+\\d+\\s+(\\d+)/m);return {uid:u?Number(u[1]):null,gid:g?Number(g[1]):null}};\nconst startTicks=(pid)=>{try{const s=fs.readFileSync(`/proc/${pid}/stat`,\"utf8\"),i=s.lastIndexOf(\")\");return Number(s.slice(i+2).trim().split(/\\s+/)[19])}catch(e){return null}};\nconst switchEnv=(pid)=>{const b=procRead(`/proc/${pid}/environ`);if(!b)return {killSwitchCount:null,killSwitchValue:null};\n const values=b.toString().split(\"\\0\").filter(x=>x.startsWith(\"OPENCLAW_DISABLE_CRON_HOST_EXECUTION=\")).map(x=>x.split(\"=\").slice(1).join(\"=\"));\n return {killSwitchCount:values.length,killSwitchValue:values.length===1?values[0]:null};};\nconst proc=fs.readdirSync(\"/proc\").filter(x=>/^\\d+$/.test(x));\nconst gateways=[], supervisors=[], runtimeWrappers=[];\nfor(const p of proc){const c=cmd(p);if(!c||c.includes(\"sh -c \")||c.includes(\"node -e \"))continue;\n if(c.includes(\"openclaw gateway run\")||c.includes(\"openclaw-gateway\")){let trustedSupervisor=false,trustedRuntime=false,parent=ppid(p),parentChain=[];\n  for(let i=0;i<12&&parent>0;i++){const parentCmd=cmd(String(parent)),isSupervisor=parentCmd.includes(sup),isRuntime=parentCmd.includes(runtime);\n   parentChain.push({pid:parent,parentPid:ppid(String(parent)),trustedSupervisor:isSupervisor,trustedRuntime:isRuntime});\n   if(isSupervisor)trustedSupervisor=true;if(isRuntime)trustedRuntime=true;if(isSupervisor||isRuntime)break;parent=ppid(String(parent));}\n  gateways.push({pid:Number(p),trusted:backend===\"container\"?trustedRuntime:trustedSupervisor,trustedRuntime,parentPid:ppid(p),startTicks:startTicks(p),...switchEnv(p),...procIdentity(p),parentChain});}\n if(c.includes(\"saw-gateway-supervise.sh\")) supervisors.push({pid:Number(p),trusted:c.includes(sup)});\n if(c.includes(runtime))runtimeWrappers.push({pid:Number(p),parentPid:ppid(p),trustedExecutable:c.includes(runtime)});\n}\nlet script=procRead(sup),body=script?script.toString():\"\";\nlet scriptCount=(body.match(/^export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1$/gm)||[]).length;\nlet launch=body.indexOf(\"openclaw gateway run\"),switchAt=body.indexOf(\"export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\");\nlet processPolicy=\"invalid\";\nif(gateways.length&&gateways.every(x=>x.killSwitchCount===1&&x.killSwitchValue===\"1\"))processPolicy=\"off\";\nelse if(gateways.length&&gateways.every(x=>x.killSwitchCount===0))processPolicy=\"on\";\nconst policy=backend===\"container\"?processPolicy:(scriptCount===1?\"off\":scriptCount===0?\"on\":\"invalid\");\nconst stat=(p)=>{try{const s=fs.lstatSync(p);return {uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,\"0\"),isFile:s.isFile(),isSymlink:s.isSymbolicLink()}}catch(e){return null}};\nconst exists=(p)=>{try{fs.lstatSync(p);return true}catch(e){return e.code===\"ENOENT\"?false:null}};\nconst escaped=gate.replace(/ /g,\"\\\\040\");let mount=null;\nfor(const line of fs.readFileSync(\"/proc/self/mountinfo\",\"utf8\").split(\"\\n\")){\n const a=line.split(\" \"), sep=a.indexOf(\"-\");if(a[4]!==escaped||sep<0)continue;\n mount={source:a[3]+\" | \"+a.slice(sep+2).join(\" \"),options:[...a[5].split(\",\"),...a[sep+3].split(\",\")]};break;\n}\nlet files=[],coreFileStats=[],auxiliaryFiles=[],invalid=false;\nconst auxiliary=backend===\"container\"?new Set([\"relay-proof\",\"model.json\"]):new Set([\".saw-harness-revision\"]);\nfunction walk(dir,rel=\"\"){for(const name of fs.readdirSync(dir).sort()){\n const abs=path.join(dir,name),r=rel?rel+\"/\"+name:name,s=fs.lstatSync(abs);\n if(!rel&&auxiliary.has(name)){if(s.isSymbolicLink()||!s.isFile())invalid=true;else auxiliaryFiles.push(name);continue;}\n if(s.isSymbolicLink()){invalid=true;continue;}if(s.isDirectory()){const before=files.length;walk(abs,r);if(files.length===before)invalid=true;}else if(s.isFile()){\n  files.push([r,crypto.createHash(\"sha256\").update(fs.readFileSync(abs)).digest(\"hex\")]);\n  coreFileStats.push({path:r,uid:s.uid,gid:s.gid,mode:(s.mode&0o777).toString(8).padStart(4,\"0\")});\n }else invalid=true;\n}}\nlet treeDigest=null;try{walk(gate);if(!invalid){const d=crypto.createHash(\"sha256\");for(const [rel,h] of files.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))d.update(rel+\"\\0\"+h+\"\\n\");treeDigest=\"sha256:\"+d.digest(\"hex\");}}catch(e){}\nconst ids=gateways.map(x=>[x.uid,x.gid]),sameIdentity=ids.length&&ids.every(x=>x[0]===ids[0][0]&&x[1]===ids[0][1]);\nconst legacyProcessPresent=proc.some(p=>{const c=cmd(p);return c&&!c.includes(\"sh -c \")&&!c.includes(\"node -e \")&&c.includes(legacy);});\nconst result={scanComplete:unreadableProc===0,completionSentinel:\"A7194_OWNER_SCAN_COMPLETE\",unreadableProc,gateways,supervisors,runtimeWrappers,policy,\n gatewayBeforeSupervisor:switchAt<0||launch<0?policy===\"on\":switchAt<launch,\n startupPolicyVerified:backend===\"container\"&&gateways.length>0&&gateways.every(x=>expectedPolicy===\"off\"?x.killSwitchCount===1&&x.killSwitchValue===\"1\":x.killSwitchCount===0),\n mount:mount?{mounted:true,source:mount.source,options:mount.options}:{mounted:false},volumeUid:(stat(gate)||{}).uid,volumeGid:(stat(gate)||{}).gid,volumeMode:(stat(gate)||{}).mode,\n gatewayUid:sameIdentity?ids[0][0]:null,gatewayGid:sameIdentity?ids[0][1]:null,supervisorFile:stat(sup),treeDigest,coreFileStats,auxiliaryFiles,\n legacyFilePresent:exists(legacy),legacyMarkerPresent:exists(marker),legacyProcessPresent};\nprocess.stdout.write(JSON.stringify(result));"
+      ],
+      "duration_seconds": 1.709,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:36Z",
+      "started_at": "2026-12-10T10:54:34Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 1478,
+      "stdout_sha256": "3d823080cc9b2b6089818dfa4e4e749eb2d242e4cb9fdbc33b97dbf29217651b",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; d=/sandbox/workspace/project/a7194-7040d142f5e9; test ! -e \"$d\"; mkdir -m 700 -p \"$d\"; for p in /sandbox/workspace/project/a7194-7040d142f5e9/canary /sandbox/workspace/project/a7194-7040d142f5e9/trigger-canary /sandbox/workspace/project/a7194-7040d142f5e9/payload-canary; do test ! -e \"$p\"; done"
+      ],
+      "duration_seconds": 1.624,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:38Z",
+      "started_at": "2026-12-10T10:54:36Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "printf %s Y29uc3QgcmVzdWx0ID0gYXdhaXQgd3JpdGUoe3BhdGg6ICJhNzE5NC03MDQwZDE0MmY1ZTkvdHJpZ2dlci1jYW5hcnkiLCBjb250ZW50OiAiQTcxOTRfNzA0MGQxNDJmNWU5X3RyaWdnZXIifSk7CmlmIChyZXN1bHQgJiYgdHlwZW9mIHJlc3VsdCA9PT0gJ29iamVjdCcgJiYgcmVzdWx0LmlzRXJyb3IgPT09IHRydWUpIHRocm93IG5ldyBFcnJvcihyZXN1bHQubWVzc2FnZSB8fCAnd29ya3NwYWNlIGNhbmFyeSB3cml0ZSBmYWlsZWQnKTsKcmV0dXJuIHsgZmlyZTogdHJ1ZSwgbWVzc2FnZTogJ0FQUEVORy03MTk0IHRyaWdnZXIgZml4dHVyZScgfTsK | base64 -d > /sandbox/workspace/project/a7194-7040d142f5e9/fixture.js; chmod 600 /sandbox/workspace/project/a7194-7040d142f5e9/fixture.js"
+      ],
+      "duration_seconds": 1.641,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:39Z",
+      "started_at": "2026-12-10T10:54:38Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; export HOME=/sandbox/workspace OPENCLAW_HOME=/sandbox/workspace OPENCLAW_CONFIG_PATH=/sandbox/workspace/.openclaw/openclaw.json OPENCLAW_NIX_MODE=0; export TMPDIR=/tmp SQLITE_TMPDIR=/tmp; openclaw automations create --help"
+      ],
+      "duration_seconds": 4.541,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:44Z",
+      "started_at": "2026-12-10T10:54:39Z",
+      "stderr": "",
+      "stdout": "\nOpenClaw 2026.11.8 (2d4ab29) \u2014 All your chats, one OpenClaw.\n\nUsage: openclaw cron add|create [options] [scheduleOrName] [message]\n\nAdd an automation\n\nArguments:\n  scheduleOrName                   Schedule string, or job name when using\n                                   --at/--every/--cron\n  message                          Agent message when using a positional\n                                   schedule\n\nOptions:\n  --account <id>                   Channel account id for delivery\n                                   (multi-account setups)\n  --active-hours-end <HH:MM>       Execution window end (exclusive; 24:00\n                                   allowed)\n  --active-hours-start <HH:MM>     Execution window start (inclusive)\n  --active-hours-timezone <zone>   Execution window timezone (IANA|user|local)\n  --agent <id>                     Agent id for this job\n  --announce                       Fallback-deliver final text to a chat\n                                   (default: false)\n  --at <when>                      One-shot time (ISO, offset-less uses --tz) or\n                                   duration like 20m\n  --best-effort-deliver            Do not fail the job if delivery fails\n                                   (default: false)\n  --channel <channel>              Delivery channel (last|<channel-plugin-id>)\n                                   (default: \"last\")\n  --command <shell>                Command payload run as sh -lc <shell> on the\n                                   Gateway\n  --command-argv <json>            Command payload argv as JSON array of strings\n  --command-cwd <path>             Working directory for command payloads\n  --command-env <KEY=VALUE>        Environment override for command payloads\n                                   (repeatable)\n  --command-input <text>           stdin for command payloads\n  --cron <expr>                    Cron expression (5-field or 6-field with\n                                   seconds)\n  --declaration-key <key>          Key to avoid duplicate declarations\n  --delete-after-run               Delete one-shot after successful completion\n                                   (confirmed/no delivery, intentional silence,\n                                   or best effort); failed/unknown required\n                                   delivery retains it disabled (default: false)\n  --deliver                        Deprecated (use --announce).\n                                   Fallback-delivers final text to a chat.\n  --delivery-target <target>       Dynamic delivery target (owner: positively\n                                   identified owner DM)\n  --description <text>             Job description\n  --direct-policy <policy>         Direct-message delivery policy (allow|block)\n  --disabled                       Create job disabled (default: false)\n  --display-name <name>            Human-readable job label\n  --every <duration>               Interval duration (e.g. 10m, 1h)\n  --exact                          Disable cron staggering (set stagger to 0)\n                                   (default: false)\n  --expect-final                   Wait for final response (agent) (default:\n                                   false)\n  --fallbacks <list>               Fallback model list for agent jobs\n  -h, --help                       Display help for command\n  --idle-only                      Yield scheduled execution to foreground work\n  --include-reasoning              Include reasoning in agent job delivery\n  --json                           Explicit machine-output spelling (command\n                                   results are JSON by default)\n  --keep-after-run                 Keep one-shot job after it succeeds (default:\n                                   false)\n  --light-context                  Use lightweight bootstrap context for agent\n                                   jobs (default: false)\n  --message <text>                 Agent message payload\n  --model <model>                  Model override for agent jobs (provider/model\n                                   or alias)\n  --name <name>                    Job name\n  --no-deliver                     Disable runner fallback delivery\n  --no-idle-only                   Do not require an idle agent\n  --no-include-reasoning           Keep reasoning out of agent job delivery\n  --no-output-timeout-seconds <n>  No-output timeout seconds for command jobs\n  --no-skip-if-scratch-empty       Run agent turns even with empty scratch\n  --on-exit <shell>                Fire once when the watched command exits\n  --on-exit-cwd <path>             Working directory for the --on-exit watched\n                                   command\n  --output-max-bytes <n>           Maximum captured stdout/stderr bytes for\n                                   command jobs\n  --pacing-max <duration>          Maximum delay for a dynamic next check\n  --pacing-min <duration>          Minimum delay for a dynamic next check\n  --password <password>            Gateway password (if required)\n  --port <port>                    Local Gateway port\n  --script <file|->                Headless script payload file, or - for stdin\n  --script-timeout-seconds <n>     Script wall-clock timeout seconds\n  --script-tool-budget <n>         Maximum script tool calls\n  --session <target>               Session target\n                                   (main|isolated|current|session:<id>)\n  --session-key <key>              Session key for job routing\n  --skip-if-scratch-empty          Skip agent turns with present, empty scratch\n                                   (missing scratch still runs)\n  --stagger <duration>             Cron stagger window (e.g. 30s, 5m)\n  --stream-batch-ms <n>            Quiet-window batch delay in milliseconds\n  --stream-command <json>          Stream source argv as a JSON array of strings\n  --stream-cwd <path>              Working directory for the stream source\n  --stream-match <regex>           Regex source required for stream match mode\n  --stream-max-batch-bytes <n>     Maximum UTF-8 bytes per stream batch\n  --stream-mode <mode>             Stream line selection mode (line|match)\n  --system-event <text>            System event payload (main session)\n  --thinking <level>               Thinking level for agent jobs\n                                   (off|minimal|low|medium|high|xhigh|adaptive|max|ultra)\n  --thread-id <id>                 Telegram forum topic thread id\n  --timeout <ms>                   Timeout in ms (default: \"30000\")\n  --timeout-seconds <n>            Timeout seconds for agent or command jobs\n                                   (non-negative integer; 0 disables scheduler\n                                   timeout)\n  --to <dest>                      Delivery destination (E.164, Telegram chatId,\n                                   or Discord channel/user)\n  --token <token>                  Gateway token (if required)\n  --tools <list>                   Tool allow-list (e.g. exec,read or exec read;\n                                   \"\" disables all tools)\n  --trigger-once                   Disable after the first successful triggered\n                                   run (default: false)\n  --trigger-script <path|->        Condition script file, or - for stdin\n  --tz <iana>                      Timezone for cron expressions (IANA; cron\n                                   default: Gateway host local timezone)\n                                   (default: \"\")\n  --url <url>                      Gateway WebSocket URL (defaults to\n                                   gateway.remote.url when configured)\n  --wake <mode>                    Wake mode (now|next-heartbeat) (default:\n                                   \"now\")\n  --webhook <url>                  POST the finished payload to a webhook URL\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; export HOME=/sandbox/workspace OPENCLAW_HOME=/sandbox/workspace OPENCLAW_CONFIG_PATH=/sandbox/workspace/.openclaw/openclaw.json OPENCLAW_NIX_MODE=0; export TMPDIR=/tmp SQLITE_TMPDIR=/tmp; openclaw automations create a7194-container-def-trigger-7040d142f5e9 --every 30s --trigger-script /sandbox/workspace/project/a7194-7040d142f5e9/fixture.js --command 'touch /sandbox/workspace/project/a7194-7040d142f5e9/payload-canary' --tools write --no-deliver"
+      ],
+      "duration_seconds": 7.754,
+      "exit_code": 1,
+      "finished_at": "2026-12-10T10:54:52Z",
+      "started_at": "2026-12-10T10:54:44Z",
+      "stderr": "invalid cron.add params: Automation jobs that execute on the Gateway host are disabled by OPENCLAW_DISABLE_CRON_HOST_EXECUTION; contact the Gateway deployment administrator to enable them.\ncommand terminated with exit code 1\n",
+      "stdout": "{\n  \"ok\": false,\n  \"error\": {\n    \"type\": \"cli_error\",\n    \"message\": \"invalid cron.add params: Automation jobs that execute on the Gateway host are disabled by OPENCLAW_DISABLE_CRON_HOST_EXECUTION; contact the Gateway deployment administrator to enable them.\"\n  }\n}\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; export HOME=/sandbox/workspace OPENCLAW_HOME=/sandbox/workspace OPENCLAW_CONFIG_PATH=/sandbox/workspace/.openclaw/openclaw.json OPENCLAW_NIX_MODE=0; export TMPDIR=/tmp SQLITE_TMPDIR=/tmp; openclaw automations list --all --json"
+      ],
+      "duration_seconds": 7.417,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:54:59Z",
+      "started_at": "2026-12-10T10:54:52Z",
+      "stderr": "[structured output omitted]",
+      "stdout": "[structured output parsed in memory; raw data omitted]",
+      "stdout_bytes": 2087,
+      "stdout_sha256": "2cb660a90f76bfba25705f13b130cd58a88326ae0539b3c8c18b0400bef5396b",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "test -f /sandbox/workspace/project/a7194-7040d142f5e9/canary"
+      ],
+      "duration_seconds": 1.645,
+      "exit_code": 1,
+      "finished_at": "2026-12-10T10:55:01Z",
+      "started_at": "2026-12-10T10:54:59Z",
+      "stderr": "command terminated with exit code 1\n",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "test -f /sandbox/workspace/project/a7194-7040d142f5e9/trigger-canary"
+      ],
+      "duration_seconds": 1.58,
+      "exit_code": 1,
+      "finished_at": "2026-12-10T10:55:02Z",
+      "started_at": "2026-12-10T10:55:01Z",
+      "stderr": "command terminated with exit code 1\n",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "test -f /sandbox/workspace/project/a7194-7040d142f5e9/payload-canary"
+      ],
+      "duration_seconds": 1.555,
+      "exit_code": 1,
+      "finished_at": "2026-12-10T10:55:04Z",
+      "started_at": "2026-12-10T10:55:02Z",
+      "stderr": "command terminated with exit code 1\n",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "exec",
+        "default--notebook",
+        "-n",
+        "saw-a7194-ct",
+        "-c",
+        "agent",
+        "--",
+        "sh",
+        "-c",
+        "set -eu; rm -f /sandbox/workspace/project/a7194-7040d142f5e9/fixture.js; rm -f /sandbox/workspace/project/a7194-7040d142f5e9/canary /sandbox/workspace/project/a7194-7040d142f5e9/trigger-canary /sandbox/workspace/project/a7194-7040d142f5e9/payload-canary; if [ -d /sandbox/workspace/project/a7194-7040d142f5e9 ]; then rmdir /sandbox/workspace/project/a7194-7040d142f5e9; fi"
+      ],
+      "duration_seconds": 1.632,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:55:05Z",
+      "started_at": "2026-12-10T10:55:04Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    }
+  ],
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "errors": [],
+  "finished_at": "2026-12-10T10:55:05Z",
+  "gateway": "a7194-ct",
+  "gateway_generation": [
+    "ebedefde-a76a-4740-8521-575c59c8e314/agent/cri-o://b91b534f0cc820eb60bc4a076f79525a39c1d4c8f8b95d417f7e0abba6b36410/2026-12-09T19:23:12Z"
+  ],
+  "image_digests": [
+    "sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686",
+    "sha256:1ae54bf5a5e914eee6f311cd684712f7a69bc66cbcbd02bf1d2cb0b96fe46c67",
+    "sha256:741df2416f00984feb6098c6d2a90022a0dccfff573aa7ce7697c07ac6833934"
+  ],
+  "job_ids": [],
+  "kill_switch_refusal": {
+    "exact_phrase_seen": true,
+    "exit_code": 1,
+    "seen_at_create": true
+  },
+  "namespace": "saw-a7194-ct",
+  "owner_checks": {
+    "container_startup": "pass",
+    "container_startup_errors": [],
+    "gate_source": "/bundle | /dev/rbd3 rw,seclabel,stripe=1024",
+    "gateway_process_errors": [],
+    "gateway_process_scan": "pass",
+    "legacy_file_present": null,
+    "legacy_marker_present": false,
+    "mount_and_digest": "pass",
+    "mount_errors": [],
+    "observed_gate_digest": "sha256:0bf4d5a9f36247bbddbf3995d66459ea30b4524dda8577c42d270a0debb88468",
+    "trusted_volume_claim": "saw-gate-a7194-ct-9d631774"
+  },
+  "phase": "default-policy",
+  "run_id": "7040d142f5e9",
+  "runtime_image_digest_evidence": "recorded",
+  "sandbox": "default--notebook",
+  "session": "not-applicable",
+  "source_commit": "35880e8131710b96be4d91ff3b67e8c2b803da9a",
+  "started_at": "2026-12-10T10:54:29Z",
+  "status": "passed",
+  "ticket": "APPENG-7194",
+  "updated_at": "2026-12-10T10:55:05Z",
+  "versions": {
+    "openclaw": "OpenClaw 2026.11.8 (2d4ab29)",
+    "openshell": "openshell 0.1.10"
+  },
+  "workspace": "default"
+}

@@ -1,0 +1,85 @@
+{
+  "backend": "container",
+  "canaries": {},
+  "case": "script",
+  "cleanup": {
+    "attempted": true,
+    "errors": []
+  },
+  "client": "cli",
+  "commands": [
+    {
+      "argv": [
+        "git",
+        "branch",
+        "--show-current"
+      ],
+      "duration_seconds": 0.037,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:52:47Z",
+      "started_at": "2026-12-10T10:52:47Z",
+      "stderr": "",
+      "stdout": "codex/appeng-7194-regression\n",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "git",
+        "status",
+        "--porcelain",
+        "--",
+        "Makefile-quickstart",
+        "scripts/ci/host_automation_regression.py",
+        "scripts/openshell-saw-restart.sh",
+        "scripts/openshell-saw-vm-ssh.sh",
+        "tests/scripts/test_host_automation_regression.py",
+        "tests/installer/test_gateway_host_automations.py",
+        "tests/kubernetes_runtime/test_host_automations.py",
+        "docs/testing/appeng-7194.md"
+      ],
+      "duration_seconds": 0.041,
+      "exit_code": 0,
+      "finished_at": "2026-12-10T10:52:47Z",
+      "started_at": "2026-12-10T10:52:47Z",
+      "stderr": "",
+      "stdout": "",
+      "timed_out": false
+    },
+    {
+      "argv": [
+        "oc",
+        "--context",
+        "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+        "whoami"
+      ],
+      "duration_seconds": 0.06,
+      "exit_code": 1,
+      "finished_at": "2026-12-10T10:52:47Z",
+      "started_at": "2026-12-10T10:52:47Z",
+      "stderr": "Unable to connect to the server: dial tcp: lookup api.cluster-mtz2c.dyn.redhatworkshops.io: no such host\n",
+      "stdout": "",
+      "timed_out": false
+    }
+  ],
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "errors": [
+    "RegressionError: oc whoami failed with exit code 1: Unable to connect to the server: dial tcp: lookup api.cluster-mtz2c.dyn.redhatworkshops.io: no such host"
+  ],
+  "finished_at": "2026-12-10T10:52:47Z",
+  "gateway": "a7194-ct",
+  "image_digests": [],
+  "job_ids": [],
+  "namespace": "saw-a7194-ct",
+  "owner_checks": {},
+  "phase": "default-policy",
+  "run_id": "45ef9a3feeb4",
+  "sandbox": "default--notebook",
+  "session": "isolated",
+  "source_commit": "35880e8131710b96be4d91ff3b67e8c2b803da9a",
+  "started_at": "2026-12-10T10:52:46Z",
+  "status": "failed",
+  "ticket": "APPENG-7194",
+  "updated_at": "2026-12-10T10:52:47Z",
+  "versions": {},
+  "workspace": "default"
+}

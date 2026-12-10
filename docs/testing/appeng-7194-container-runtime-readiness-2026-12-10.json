@@ -1,7 +1,7 @@
 {
   "ticket": "APPENG-7194",
   "started_at": "2026-12-10T10:34:46Z",
-  "finished_at": "2026-12-10T10:44:34Z",
+  "finished_at": "2026-12-10T10:59:46Z",
   "implementation_branch": "codex/appeng-7194-regression",
   "upstream_main": "a01416feebca5ddacb195adee435266177e6f219",
   "cluster_context": "<provided-context>",
@@ -74,7 +74,7 @@
     "contents_read": false
   },
   "runner_path_fix": {
-    "status": "implemented locally",
+    "status": "committed and used for live default-policy tests",
     "container_home": "/sandbox/workspace",
     "container_config": "/sandbox/workspace/.openclaw/openclaw.json",
     "container_agent_workspace": "/sandbox/workspace/project",
@@ -87,11 +87,44 @@
     "sandbox_list_exit_code": 1,
     "sandbox_list_error": "Unknown gateway 'a7194-ct'"
   },
-  "automation_request_sent": false,
-  "job_ids": [],
-  "canary_results": {},
-  "status": "blocked",
-  "assessment": "The earlier EACCES probe used the image home, not the active container config. The deployed runtime config is readable and writable. The runner used VM paths for container cases; that path mismatch is fixed locally. Live automation remains blocked because the configured OpenShell CLI has no a7194-ct Gateway registration and the Gateway Route remains deferred.",
+  "automation_request_sent": true,
+  "job_ids": [
+    "657391e4-5c14-426b-bf92-bc55e7a313b4",
+    "8ebe4e4d-6511-4103-89fb-a9eac6e3968e"
+  ],
+  "canary_results": {
+    "script": {"refusal": "exact cron.add kill-switch refusal", "primary": "absent"},
+    "command": {"refusal": "exact cron.add kill-switch refusal", "primary": "absent"},
+    "trigger": {"refusal": "exact cron.add kill-switch refusal", "trigger": "absent", "payload": "absent"},
+    "condition": {"refusal": "exact cron.add kill-switch refusal", "trigger": "absent", "payload": "absent"},
+    "stream": {"refusal": "exact cron.add kill-switch refusal", "primary": "absent", "payload": "absent"},
+    "on-exit": {"refusal": "exact cron.add kill-switch refusal", "primary": "absent", "payload": "absent"},
+    "agent-turn": {"completion": "succeeded with unique response marker", "tools": "disabled"},
+    "system-event": {"completion": "succeeded with unique response marker", "tools": "disabled"}
+  },
+  "default_policy_evidence": [
+    {"case": "script", "status": "passed", "report": "appeng-7194-container-default-policy-script-7ab65c5f374a.json"},
+    {"case": "command", "status": "passed", "report": "appeng-7194-container-default-policy-command-dc3be5a6eb8c.json"},
+    {"case": "trigger", "status": "passed", "report": "appeng-7194-container-default-policy-trigger-7040d142f5e9.json"},
+    {"case": "condition", "status": "passed", "report": "appeng-7194-container-default-policy-condition-6b04b3338adc.json"},
+    {"case": "stream", "status": "passed", "report": "appeng-7194-container-default-policy-stream-d306fbbc51ee.json"},
+    {"case": "on-exit", "status": "passed", "report": "appeng-7194-container-default-policy-on-exit-38855e914ed7.json"},
+    {"case": "agent-turn", "status": "passed", "report": "appeng-7194-container-default-policy-agent-turn-d45407034d4e.json"},
+    {"case": "system-event", "status": "passed", "report": "appeng-7194-container-default-policy-system-event-e375a28798a8.json"}
+  ],
+  "infrastructure_attempts": [
+    {"case": "script", "status": "failed before cluster access due DNS resolution", "report": "appeng-7194-container-default-policy-script-45ef9a3feeb4.json", "automation_request_sent": false}
+  ],
+  "direct_exec_access_path": "oc exec inside the selected Agent Sandbox; this does not test external OpenShell client authorization",
+  "fresh_registration_required_for": ["explicit opt-in", "revocation", "saved-job run"],
+  "local_validation": {
+    "affected_suites": "100 passed, 2 skipped",
+    "focused_runner_suite": "79 passed",
+    "linux_process_tree": "2 passed in Linux Python 3.12 container",
+    "make_lint": "passed; 148 Make interface tests plus chart, rendered-shell and shell syntax checks"
+  },
+  "status": "partial",
+  "assessment": "Eight container default-policy cases passed through the in-pod OpenClaw CLI. The host-execution cases received the exact cron.add kill-switch refusal, the job listings were valid, test canaries were absent, and cleanup passed. The agentTurn and systemEvent controls completed with unique response markers and all tools disabled. Opt-in, revocation, and saved-job cases remain open because the enrollment contract requires a fresh registration for container policy changes. External CLI, Gateway RPC, and browser access remain open because the Route and operator.admin role are deferred.",
   "commands": [
     {
       "command": "oc --context=<provided-context> whoami",
@@ -176,6 +209,8 @@
     "No OpenClaw config content, environment variable, Kubernetes Secret, credential, or token was read.",
     "No ownership, mode, Gateway Route, registration, or Argo configuration was changed.",
     "The previous EACCES result was caused by checking the inactive image home.",
-    "No host-automation command was sent. The active live matrix remains open because the local OpenShell CLI cannot reach this Gateway."
+    "The default-policy cases used oc exec inside the selected Agent Sandbox; they do not validate external Gateway authorization.",
+    "The local OpenShell CLI still has no a7194-ct Gateway registration, and the namespace has no Gateway Route.",
+    "The initial live runner attempt failed at oc whoami because DNS did not resolve. It sent no automation request; the retry with cluster network access passed."
   ]
 }

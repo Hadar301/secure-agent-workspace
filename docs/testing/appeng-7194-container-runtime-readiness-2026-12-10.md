@@ -1,7 +1,7 @@
 # APPENG-7194 container runtime readiness
 
-- Status: **blocked**
-- Captured: `2026-12-10T10:34:46Z` to `2026-12-10T10:44:34Z`
+- Status: **partial**
+- Captured: `2026-12-10T10:34:46Z` to `2026-12-10T10:59:46Z`
 - Cluster identity: `admin`
 - Workspace and namespace: `a7194-ct` / `saw-a7194-ct`
 - OpenShell CLI: `0.1.10`
@@ -17,10 +17,27 @@
 - That active config belongs to `1001060000:1001060000`, has mode `0600`, and passed read and write checks.
 - The earlier `EACCES` check used `/sandbox/.openclaw`, the image home. It is not the active container config path.
 - The workspace PVC mounts at `/sandbox/workspace`. It does not mount `/sandbox/.openclaw`.
-- The runner used VM paths for both backends. The local fix uses `/sandbox/workspace` for container config and `/sandbox/workspace/project` for container canaries. VM paths remain unchanged.
+- The runner used VM paths for both backends. Commit `35880e8` fixes the container config path to `/sandbox/workspace` and the canary workspace to `/sandbox/workspace/project`. VM paths remain unchanged.
 - The local OpenShell CLI has no `a7194-ct` Gateway registration. The namespace has no Gateway Route. `sandbox list` returned `Unknown gateway` before it reached the cluster.
-- No automation request ran. No job ID or canary result exists. The runner fix is not deployed.
+- The runner has an explicit `--container-direct-exec` mode. It runs OpenClaw commands inside the selected Agent Sandbox with `oc exec` and the deployed config environment. This tests OpenClaw policy. It does not test external OpenShell authorization.
 
-The earlier config access blocker was a wrong-path diagnosis. The live matrix remains open because the local CLI cannot reach the Gateway while the Route is deferred. No config content, credential, or Secret value was read. No permissions, Routes, registrations, or Argo resources changed.
+## Container default-policy matrix
+
+Eight cases passed on 2026-12-10 from source commit `35880e8131710b96be4d91ff3b67e8c2b803da9a`. Each case checked the Gateway process ancestry, startup policy, trusted read-only mount, source/profile digest, job state, canary state, and cleanup.
+
+| Case | Result | Evidence |
+|---|---|---|
+| Script payload | Exact refusal; canary absent | [script report](appeng-7194-container-default-policy-script-7ab65c5f374a.json) |
+| Command payload | Exact refusal; canary absent | [command report](appeng-7194-container-default-policy-command-dc3be5a6eb8c.json) |
+| Trigger script | Exact refusal; canaries absent | [trigger report](appeng-7194-container-default-policy-trigger-7040d142f5e9.json) |
+| Shell condition | Exact refusal; canaries absent | [condition report](appeng-7194-container-default-policy-condition-6b04b3338adc.json) |
+| Bounded stream | Exact refusal; canaries absent | [stream report](appeng-7194-container-default-policy-stream-d306fbbc51ee.json) |
+| On-exit action | Exact refusal; canaries absent | [on-exit report](appeng-7194-container-default-policy-on-exit-38855e914ed7.json) |
+| Ordinary `agentTurn` | Completed with unique marker; tools disabled; test job removed | [agentTurn report](appeng-7194-container-default-policy-agent-turn-d45407034d4e.json) |
+| Ordinary `systemEvent` | Completed with unique marker; tools disabled; test job removed | [systemEvent report](appeng-7194-container-default-policy-system-event-e375a28798a8.json) |
+
+The first runner attempt failed at `oc whoami` because cluster DNS did not resolve. It sent no automation request. The failed report remains at [DNS attempt](appeng-7194-container-default-policy-script-45ef9a3feeb4.json). The retry used cluster network access and passed.
+
+The earlier config access blocker was a wrong-path diagnosis. The active container config is readable. The default-policy matrix passed through the in-pod CLI. Opt-in, revocation, and saved-job cases remain open because the enrollment contract requires a fresh registration for each container policy change. External CLI, Gateway RPC, and browser-agent checks remain deferred with criterion 7. No config content, credential, or Secret value was read. No permissions, Routes, registrations, or Argo resources changed.
 
 The JSON file beside this summary records redacted commands, outputs, exit codes, and immutable image digests.
