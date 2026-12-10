@@ -13,6 +13,8 @@ identity file matches the protected enrollment input. The expected digest now
 uses the gate implementation from `9c7b91e`; it matches the deployed tree.
 No container automation case has passed. Criterion 7 is deferred because it
 needs a Gateway Route and an OpenShell `operator.admin` role.
+The in-pod OpenClaw CLI also cannot read its config under the current
+directory ownership. This is an access failure, not a policy result.
 
 - Evidence date: 2026-12-10
 - Implementation branch: `codex/appeng-7194-regression`
@@ -355,6 +357,13 @@ historical process evidence is available.
   is needed for CLI, direct Gateway RPC, and browser-agent cases in criterion
   7. The cluster `admin` identity does not grant the separate OpenShell
   `operator.admin` role. The browser UI still reports browsing-only access.
+- The in-pod CLI cannot read `/sandbox/.openclaw/openclaw.json`. The agent and
+  Gateway run as UID `1001060000`; `/sandbox/.openclaw` belongs to UID/GID
+  `1000:1000` with mode `0700`. The request fails with `EACCES` before it
+  reaches OpenClaw. This cannot count as a refusal. See the
+  [redacted access evidence](appeng-7194-container-cli-access-check-2026-12-10.json)
+  and its [summary](appeng-7194-container-cli-access-check-2026-12-10.md).
+  No file contents or permissions were changed.
 - The browser UI now has a pending device approval request. The user approved
   this exact device, but the documented `openclaw devices approve` command
   failed with `EACCES` while reading `/sandbox/.openclaw/openclaw.json`. We did
