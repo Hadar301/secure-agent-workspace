@@ -1,21 +1,15 @@
 # APPENG-7194 regression evidence
 
-**Status:** Incomplete. The VM matrix and VM owner checks have evidence. The
-PR 179 `precheck` case maps to the supported `--trigger-script` condition
-path. RHDH task `0a8505fc-d1b7-4748-9562-66db53a39819` created a fresh
-container registration after the stale generation was deleted. Its runtime
-intent reached `GenericReady` at generation `1`, and both profile sandboxes
-were Ready. The new enrollment job then failed its reviewed-reference check.
-The site approval now matches the current policy, but the registration has an
-immutable approval from the old policy and needs another fresh registration.
-Argo now reports the root workspace Application as OutOfSync/Progressing; the
-portal and BOM Applications are Synced and Healthy at revision `7b1cc8f`.
-The last recorded RHDH task page showed **Start the workspace runtime**. No
-container matrix or owner check has passed on this fresh registration. Earlier
-passing container default-policy and owner evidence belongs to deleted
-registrations.
-Criterion 7 remains deferred. Its Gateway Route and external authorization
-are not enabled.
+**Status:** Incomplete. The VM matrix and owner checks passed. The fresh
+container registration from RHDH task
+`8b839f71-7788-45cf-a39c-53fb3dc65e1a` reached `GenericReady`. Its container
+owner checks passed. All eight default-policy cases passed on that registration.
+The opt-in, revocation, and saved-job cases remain open because each container
+policy change needs a fresh registration. Criterion 7 remains deferred. The
+Gateway Route and external authorization are not enabled.
+The PR 179 `precheck` case maps to the supported `--trigger-script` condition
+path. The latest in-pod tests use the direct cluster context and do not test
+external CLI, RPC, or browser access.
 An earlier config probe checked `/sandbox/.openclaw`, but the active container
 config is `/sandbox/workspace/.openclaw/openclaw.json` and is readable by the
 runtime UID. Commit `35880e8` adds backend-specific paths and the direct
@@ -94,7 +88,7 @@ through this mode. The read-only readiness record is in
 [`container runtime readiness`](appeng-7194-container-runtime-readiness-2026-12-10.md)
 and its [JSON evidence](appeng-7194-container-runtime-readiness-2026-12-10.json).
 
-### Container default-policy matrix
+### Historical container default-policy matrix
 
 These cases ran on 2026-12-10 from implementation commit `35880e8`. Before
 each case, the runner checked the cluster identity, Agent Sandbox startup,
@@ -120,9 +114,60 @@ not resolve. It sent no automation request. That failure remains in
 [`DNS attempt `45ef9a3feeb4`](appeng-7194-container-default-policy-script-45ef9a3feeb4.json).
 The same case passed on retry with cluster network access.
 
-The runner used `oc exec` inside the selected Agent Sandbox. It did not test
-external Gateway authentication, browser access, or the owner-side CLI path.
-It made no Argo, Route, or role changes.
+These reports belong to the earlier registration, which has since been
+deleted. The runner used `oc exec` inside the selected Agent Sandbox. It did
+not test external Gateway authentication, browser access, or the owner-side
+CLI path. It made no Argo, Route, or role changes.
+
+### Fresh container registration and default-policy matrix
+
+RHDH task `8b839f71-7788-45cf-a39c-53fb3dc65e1a` deleted the prior registration
+and created a fresh container registration, `a5c7e895b59881e2`, in namespace
+`saw-a7194-ct`. The delete and create PipelineRuns completed successfully.
+The workspace runtime reached `GenericReady`; both profile sandboxes were
+Ready. The three workspace Applications were Synced and Healthy at revision
+`7b1cc8f70e02e9295623a769a286f8e6181649a1`.
+
+The fresh owner inspection passed the process scan, container startup,
+runtime ancestry, read-only mount, and source/profile digest checks. The
+trusted tree digest matched
+`sha256:35d78daca9317e6cc6be7eb2eb9c1c57ff89890d45b4b9e0cbd01fff641e839e`.
+The report also records the image digests, versions, completion sentinel, and
+cleanup status: [owner inspection
+`714db9550475`](appeng-7194-container-owner-inspection-owner-checks-714db9550475.json).
+
+All eight default-policy cases passed between `2026-12-10T17:13:04Z` and
+`2026-12-10T17:20:02Z`. OpenClaw returned the exact kill-switch refusal for
+every host-executed path. Each valid job listing completed, no blocked job
+was saved, and every relevant canary stayed absent. Both control runs
+completed with a unique response marker. Every report records successful
+cleanup with no cleanup errors.
+
+| Container path | Result | Evidence |
+|---|---|---|
+| Script payload | Pass: exact refusal; canary absent | [script `cf64b382d59f`](appeng-7194-container-default-policy-script-cf64b382d59f.json) |
+| Command payload | Pass: exact refusal; canary absent | [command `a6863c10b92a`](appeng-7194-container-default-policy-command-a6863c10b92a.json) |
+| Trigger script | Pass: exact refusal; trigger and payload canaries absent | [trigger `edcc50827674`](appeng-7194-container-default-policy-trigger-edcc50827674.json) |
+| Shell condition | Pass: exact refusal; trigger and payload canaries absent | [condition `ae43f7d1f23c`](appeng-7194-container-default-policy-condition-ae43f7d1f23c.json) |
+| Bounded stream | Pass: exact refusal; canaries absent | [stream `bf627450a68e`](appeng-7194-container-default-policy-stream-bf627450a68e.json) |
+| On-exit action | Pass: exact refusal; canaries absent | [on-exit `9979efca559c`](appeng-7194-container-default-policy-on-exit-9979efca559c.json) |
+| Ordinary `agentTurn` control | Pass: completed with unique marker; tools disabled | [agentTurn `161244951727`](appeng-7194-container-default-policy-agent-turn-161244951727.json) |
+| Ordinary `systemEvent` control | Pass: completed with unique marker; tools disabled | [systemEvent `c96ef9ead0a2`](appeng-7194-container-default-policy-system-event-c96ef9ead0a2.json) |
+
+The PR 179 `precheck` path used the supported `--trigger-script` case on
+OpenClaw `2026.11.8 (2d4ab29)`. The report confirms the condition and payload
+fixture reached OpenClaw, which refused the job under default policy. No image
+change was needed. This does not test an unsupported shell pre-command.
+
+The cases ran through `oc exec` in the selected Agent Sandbox. They do not
+cover the external Gateway CLI, direct Gateway RPC, or browser agent paths in
+criterion 7. The user deferred that criterion. No Route or role changed.
+
+The policy tests still need a fresh registration with
+`allowHostExecutedAutomations: true`, then another fresh registration after
+revocation. The setting belongs to the sandbox profile in the deployed
+workspace chart; the RHDH form selects the profile but does not edit this
+Boolean. Follow the documented [container re-enrollment procedure](../container-installation.md#re-enrollment-after-a-compiled-plan-change).
 
 ## Cluster and workspace
 
