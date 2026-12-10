@@ -169,6 +169,31 @@ revocation. The setting belongs to the sandbox profile in the deployed
 workspace chart; the RHDH form selects the profile but does not edit this
 Boolean. Follow the documented [container re-enrollment procedure](../container-installation.md#re-enrollment-after-a-compiled-plan-change).
 
+### Container opt-in profile preparation
+
+I prepared a test-only profile revision for the next `a7194-ct` registration.
+Commit `6b74a22002cea5f60dbc8757510880d66951b16a` sets
+`allowHostExecutedAutomations: true` for the `data-science` notebook. Its
+rendered ConfigMap digest is
+`71656afa6dab75a801a5643a9be6b7597071deacd7fa360ce0618b07e4641196`. Commit
+`cebf9bec24239768b1c3e5ee33bbb99f07bd0490` restores `false` and is the branch
+tip. I published both revisions on
+`codex/appeng-7194-container-matrix`. The existing remote branch with the
+`codex/appeng-7194-regression` name has separate commits, so I did not replace
+it.
+
+The owner site Secret now pins `a7194-ct` to the opt-in revision and its
+matching digest. The update changed only those two fields in the `a7194-ct`
+site entry. The workspace generator rolled out with one ready replica. The
+current registration remains on the default revision and has not changed; no
+opt-in case has run yet. The redacted preparation record is in
+[`container opt-in setup`](appeng-7194-container-opt-in-setup-2026-12-10.json).
+
+The next step is a fresh RHDH create/update request for `a7194-ct`, using the
+Container backend and `data-science` profile. The enrollment must use a new
+registration and Vault path. After the opt-in cases pass, the site pin will
+move to the restoring commit and a fresh registration will test revocation.
+
 ## Cluster and workspace
 
 The supplied context returned `admin` on the requested API server. RHDH created

@@ -1,0 +1,31 @@
+{
+  "ticket": "APPENG-7194",
+  "status": "ready_for_fresh_rhdh_registration",
+  "verified_at": "2026-12-10T17:27:00Z",
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "cluster_identity": "admin",
+  "workspace": "a7194-ct",
+  "registration_before_reenrollment": "a5c7e895b59881e2",
+  "container_namespace": "saw-a7194-ct",
+  "profile": "data-science",
+  "profile_sandbox": "default/notebook",
+  "opt_in_revision": "6b74a22002cea5f60dbc8757510880d66951b16a",
+  "opt_in_profile_digest": "71656afa6dab75a801a5643a9be6b7597071deacd7fa360ce0618b07e4641196",
+  "default_revision": "cebf9bec24239768b1c3e5ee33bbb99f07bd0490",
+  "default_profile_digest": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7",
+  "published_branch": "codex/appeng-7194-container-matrix",
+  "site_update": {
+    "fields_changed": [
+      "a7194-ct.automaticEnrollment.revision",
+      "a7194-ct.automaticEnrollment.approvedProfiles.data-science"
+    ],
+    "other_site_fields_unchanged": true,
+    "workspace_generator_rollout": "1/1 ready"
+  },
+  "current_registration": {
+    "revision": "7b1cc8f70e02e9295623a769a286f8e6181649a1",
+    "policy": "off",
+    "status": "unchanged_until_fresh_rhdh_registration"
+  },
+  "next_action": "Owner submits a fresh Container/data-science RHDH request. New enrollment uses a new registration and Vault path."
+}
