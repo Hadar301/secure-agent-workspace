@@ -182,17 +182,33 @@ tip. I published both revisions on
 `codex/appeng-7194-regression` name has separate commits, so I did not replace
 it.
 
-The owner site Secret now pins `a7194-ct` to the opt-in revision and its
-matching digest. The update changed only those two fields in the `a7194-ct`
-site entry. The workspace generator rolled out with one ready replica. The
-current registration remains on the default revision and has not changed; no
-opt-in case has run yet. The redacted preparation record is in
+The owner site Secret pins `a7194-ct` to the opt-in revision and matching
+digest. The update changed only those two fields. The workspace generator
+rolled out with one ready replica. The redacted preparation record is in
 [`container opt-in setup`](appeng-7194-container-opt-in-setup-2026-12-10.json).
 
+RHDH task `6ff6c4cb-bb68-414b-a7d7-a7f83490d15a` submitted an update against
+the existing registration. Pipeline `saw-create-cfgp6` kept registration
+`a5c7e895b59881e2` and the default profile digest
+`4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7`. The
+site approval now expected the opt-in digest. The Argo ApplicationSet reported
+`published intent does not belong to this workspace`. The pipeline timed out
+at `2026-12-10T18:00:29Z`. This was not an opt-in test.
+
+The user then submitted delete task
+`8c2cdce8-bd5b-4a71-82e7-ce25f495f0b8`. Pipeline `saw-delete-x445n` succeeded
+at `2026-12-13T17:27:28Z`; unregister, Argo removal, and finish tasks all
+passed. The `saw-a7194-ct` namespace and its Argo Applications are gone. The
+RHDH ApplicationSet is Healthy and reports that all Applications generated
+successfully. The owner site still pins the opt-in profile. No replacement
+registration exists yet. Redacted evidence is in
+[`container re-enrollment`](appeng-7194-container-reenrollment-2026-12-13.json).
+
 The next step is a fresh RHDH create/update request for `a7194-ct`, using the
-Container backend and `data-science` profile. The enrollment must use a new
-registration and Vault path. After the opt-in cases pass, the site pin will
-move to the restoring commit and a fresh registration will test revocation.
+Container backend and `data-science` profile. The new enrollment needs new
+provider credentials in its new Vault path. After the opt-in cases pass, the
+site pin will move to the restoring commit and a fresh registration will test
+revocation.
 
 ## Cluster and workspace
 

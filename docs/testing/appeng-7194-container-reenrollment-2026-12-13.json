@@ -1,0 +1,43 @@
+{
+  "ticket": "APPENG-7194",
+  "updated_at": "2026-12-13T17:27:28Z",
+  "context": "default/api-cluster-mtz2c-dyn-redhatworkshops-io:6443/admin",
+  "cluster_identity": "admin",
+  "workspace": "a7194-ct",
+  "failed_update_attempt": {
+    "rhdh_task": "6ff6c4cb-bb68-414b-a7d7-a7f83490d15a",
+    "pipeline_run": "saw-create-cfgp6",
+    "started_at": "2026-12-10T17:29:55Z",
+    "completed_at": "2026-12-10T18:00:29Z",
+    "status": "failed",
+    "stage": "wait-vm",
+    "registration": "a5c7e895b59881e2",
+    "application_revision": "7b1cc8f70e02e9295623a769a286f8e6181649a1",
+    "intent_profile_digest": "4d638ff500726b25a7cf4aa694424ae3dd3dd70fd3b9e5125db8e45ed3ef88b7",
+    "site_approved_profile_digest": "71656afa6dab75a801a5643a9be6b7597071deacd7fa360ce0618b07e4641196",
+    "application_set_error": "published intent does not belong to this workspace",
+    "opt_in_case_ran": false
+  },
+  "delete": {
+    "rhdh_task": "8c2cdce8-bd5b-4a71-82e7-ce25f495f0b8",
+    "pipeline_run": "saw-delete-x445n",
+    "started_at": "2026-12-13T17:25:22Z",
+    "completed_at": "2026-12-13T17:27:28Z",
+    "status": "succeeded",
+    "tasks": {
+      "unregister": "succeeded",
+      "argo-cd-removes": "succeeded",
+      "finish": "succeeded"
+    },
+    "workspace_namespace_absent": true,
+    "workspace_applications": [],
+    "rhdh_application": "Synced/Healthy",
+    "application_set": "Healthy: all applications generated successfully"
+  },
+  "site_pin": {
+    "revision": "6b74a22002cea5f60dbc8757510880d66951b16a",
+    "profile_digest": "71656afa6dab75a801a5643a9be6b7597071deacd7fa360ce0618b07e4641196",
+    "verified_after_delete": true
+  },
+  "next_action": "Owner submits a fresh Container/data-science RHDH create request and enters provider credentials into RHDH."
+}
