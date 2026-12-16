@@ -1,7 +1,7 @@
 sawUsers:
   workspaceRevisions:
     a7194-vm: 9c7b91e74798d51db0333ab735dc67a3db84dd97
-    a7194-ct: 681df5ce389f9d2b5c5b36a611d582e668cb374f
+    a7194-ct: cebf9bec24239768b1c3e5ee33bbb99f07bd0490
 
 
 # Keep owner subjects and runtime identifiers in the cluster Secret. This
